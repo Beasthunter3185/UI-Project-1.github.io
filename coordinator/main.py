@@ -1,0 +1,68 @@
+"""Application factory and Uvicorn entry point: python -m coordinator.main"""
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+
+from . import leases, routes, telemetry
+from .config import Settings, load_settings
+from .db import DEFAULT_DB_PATH, Database
+
+SWEEP_SECONDS = 5
+
+
+def _sweep(db: Database) -> None:
+    with db.transaction() as conn:
+        leases.expire_stale(conn)
+
+
+async def _sweep_loop(db: Database) -> None:
+    # Requeues tasks from disconnected workers even when no requests arrive.
+    while True:
+        try:
+            await asyncio.to_thread(_sweep, db)
+        except Exception:
+            logging.getLogger(__name__).exception("lease sweep failed")
+        await asyncio.sleep(SWEEP_SECONDS)
+
+
+def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH) -> FastAPI:
+    settings = settings or load_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        sweeper = asyncio.create_task(_sweep_loop(app.state.db))
+        yield
+        sweeper.cancel()
+
+    app = FastAPI(title="Coordinator", lifespan=lifespan)
+    app.state.settings = settings
+    app.state.db = Database(db_path)
+    app.include_router(routes.router)
+    app.include_router(telemetry.router)
+
+    @app.exception_handler(leases.LeaseError)
+    async def conflict(_, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
+    @app.exception_handler(leases.NotFound)
+    async def not_found(_, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=404)
+
+    return app
+
+
+def main() -> None:
+    settings = load_settings()
+    # Open SSE streams never finish on their own, so cap the shutdown wait.
+    uvicorn.run(create_app(settings), host=settings.host, port=settings.port,
+                timeout_graceful_shutdown=3)
+
+
+if __name__ == "__main__":
+    main()
