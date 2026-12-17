@@ -1,21 +1,58 @@
-"""Shared-token bearer authentication."""
+"""Role-based bearer authentication: one token for workers, one for the dashboard."""
 
 import secrets
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-bearer = HTTPBearer(auto_error=False)
+# Separate scheme names so /docs shows which token each route needs.
+worker_bearer = HTTPBearer(scheme_name="WorkerToken", auto_error=False)
+dashboard_bearer = HTTPBearer(scheme_name="DashboardToken", auto_error=False)
 
 
-def require_token(
-    request: Request,
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
-) -> None:
-    expected = request.app.state.settings.node_auth_token
+def _matches(token: str, expected: str) -> bool:
     # Constant-time comparison; bytes so non-ASCII input is rejected, not a crash.
-    if credentials is None or not secrets.compare_digest(
-        credentials.credentials.encode(), expected.encode()
-    ):
+    return secrets.compare_digest(token.encode(), expected.encode())
+
+
+def _authorize(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None,
+    *allowed: str,
+) -> None:
+    settings = request.app.state.settings
+    tokens = {"worker": settings.worker_auth_token,
+              "dashboard": settings.dashboard_auth_token}
+    role = None
+    if credentials is not None:
+        for name, expected in tokens.items():
+            if _matches(credentials.credentials, expected):
+                role = name
+    if role is None:
         raise HTTPException(401, "invalid or missing token",
                             headers={"WWW-Authenticate": "Bearer"})
+    if role not in allowed:
+        raise HTTPException(403, "token not permitted for this endpoint")
+
+
+def require_worker(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(worker_bearer),
+) -> None:
+    _authorize(request, credentials, "worker")
+
+
+def require_dashboard(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(dashboard_bearer),
+) -> None:
+    _authorize(request, credentials, "dashboard")
+
+
+def require_any(
+    request: Request,
+    # Both read the same header; declaring both lists either token in OpenAPI.
+    worker: HTTPAuthorizationCredentials | None = Depends(worker_bearer),
+    dashboard: HTTPAuthorizationCredentials | None = Depends(dashboard_bearer),
+) -> None:
+    _authorize(request, worker or dashboard, "worker", "dashboard")

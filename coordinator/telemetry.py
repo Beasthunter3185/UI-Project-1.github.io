@@ -6,12 +6,12 @@ import json
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 
-from .auth import require_token
+from .auth import require_dashboard
 
 POLL_SECONDS = 1.0
 KEEPALIVE_POLLS = 15  # Idle comment lines stop proxies from closing the stream.
 
-router = APIRouter(dependencies=[Depends(require_token)])
+router = APIRouter(dependencies=[Depends(require_dashboard)])
 
 
 def format_event(row) -> str:

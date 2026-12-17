@@ -6,20 +6,31 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class Settings:
-    node_auth_token: str = field(repr=False)
+    worker_auth_token: str = field(repr=False)
+    dashboard_auth_token: str = field(repr=False)
     gemini_api_key: str | None = field(default=None, repr=False)
     groq_api_key: str | None = field(default=None, repr=False)
     host: str = "127.0.0.1"
     port: int = 8000
 
 
-def load_settings() -> Settings:
-    token = os.environ.get("NODE_AUTH_TOKEN", "").strip()
+def _required_token(name: str) -> str:
+    token = os.environ.get(name, "").strip()
     if not token:
-        # Fail closed: without a token every control endpoint would be unprotected.
-        raise RuntimeError("NODE_AUTH_TOKEN must be set before starting the coordinator")
+        # Fail closed: without a token the endpoints it guards would be unprotected.
+        raise RuntimeError(f"{name} must be set before starting the coordinator")
+    return token
+
+
+def load_settings() -> Settings:
+    worker = _required_token("WORKER_AUTH_TOKEN")
+    dashboard = _required_token("DASHBOARD_AUTH_TOKEN")
+    if worker == dashboard:
+        # A shared value would give every worker operator rights.
+        raise RuntimeError("WORKER_AUTH_TOKEN and DASHBOARD_AUTH_TOKEN must differ")
     return Settings(
-        node_auth_token=token,
+        worker_auth_token=worker,
+        dashboard_auth_token=dashboard,
         gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,
         groq_api_key=os.environ.get("GROQ_API_KEY") or None,
         host=os.environ.get("COORDINATOR_HOST") or "127.0.0.1",
