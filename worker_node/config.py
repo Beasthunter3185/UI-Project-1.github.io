@@ -1,0 +1,47 @@
+"""Environment configuration. The token is a SecretStr so it is never logged."""
+
+import os
+from pathlib import Path
+
+from pydantic import BaseModel, Field, HttpUrl, SecretStr, model_validator
+
+from coordinator.models import HEARTBEAT_SECONDS, LEASE_TTL_SECONDS
+
+DEFAULT_OUTPUT_DIR = Path(__file__).with_name("output")
+
+
+class WorkerSettings(BaseModel):
+    coordinator_url: HttpUrl
+    worker_auth_token: SecretStr = Field(min_length=1)
+    # Goes into URL paths, so only safe characters are accepted.
+    node_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+    ollama_url: HttpUrl = HttpUrl("http://127.0.0.1:11434")
+    default_model: str = Field(default="llama3.2", min_length=1)
+    heartbeat_seconds: float = Field(default=HEARTBEAT_SECONDS, gt=0)
+    # May be shortened, but never outlive the coordinator's own lease.
+    lease_ttl_seconds: float = Field(default=LEASE_TTL_SECONDS, gt=0, le=LEASE_TTL_SECONDS)
+    idle_poll_seconds: float = Field(default=5, gt=0)
+    output_dir: Path = DEFAULT_OUTPUT_DIR
+
+    @model_validator(mode="after")
+    def heartbeat_fits_lease(self):
+        if self.heartbeat_seconds >= self.lease_ttl_seconds:
+            raise ValueError("HEARTBEAT_SECONDS must be shorter than LEASE_TTL_SECONDS")
+        return self
+
+
+ENV_NAMES = {
+    "coordinator_url": "COORDINATOR_URL",
+    "worker_auth_token": "WORKER_AUTH_TOKEN",
+    "node_id": "NODE_ID",
+    "ollama_url": "OLLAMA_URL",
+    "default_model": "OLLAMA_MODEL",
+    "heartbeat_seconds": "HEARTBEAT_SECONDS",
+    "lease_ttl_seconds": "LEASE_TTL_SECONDS",
+}
+
+
+def load_settings() -> WorkerSettings:
+    values = {name: os.environ.get(env, "").strip() for name, env in ENV_NAMES.items()}
+    # Unset and blank both fall back to the default (or fail if required).
+    return WorkerSettings(**{name: value for name, value in values.items() if value})

@@ -1,0 +1,67 @@
+"""Model backends. Add one by implementing Runner; the executor needs nothing else."""
+
+import json
+from collections.abc import Callable
+from typing import Protocol
+
+import httpx
+
+
+class RunnerError(Exception):
+    """The backend could not produce a complete response."""
+
+
+class Runner(Protocol):
+    async def list_models(self) -> list[str]:
+        """Installed models. Raises RunnerError if the backend is unreachable."""
+
+    async def generate(self, prompt: str, model: str, check: Callable[[], None]) -> str:
+        """Call check() while working; it raises when the job must stop.
+
+        Must also stop promptly when the surrounding asyncio task is cancelled.
+        """
+
+    async def aclose(self) -> None: ...
+
+
+class OllamaRunner:
+    def __init__(self, base_url: str):
+        # The long read timeout covers cold model loads; lease checks cancel sooner.
+        # trust_env=False keeps prompts away from any system HTTP proxy.
+        self._http = httpx.AsyncClient(
+            base_url=base_url, timeout=httpx.Timeout(300, connect=5), trust_env=False)
+
+    async def list_models(self) -> list[str]:
+        try:
+            response = await self._http.get("/api/tags", timeout=5)
+            response.raise_for_status()
+            return [model["name"] for model in response.json()["models"]]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+            raise RunnerError(f"Ollama unavailable: {exc!r}") from exc
+
+    async def generate(self, prompt: str, model: str, check: Callable[[], None]) -> str:
+        parts: list[str] = []
+        body = {"model": model, "prompt": prompt, "stream": True}
+        try:
+            # Leaving this block (including by cancellation) closes the connection,
+            # which makes Ollama stop generating.
+            async with self._http.stream("POST", "/api/generate", json=body) as response:
+                if response.is_error:
+                    detail = (await response.aread()).decode(errors="replace")[:200]
+                    raise RunnerError(f"Ollama HTTP {response.status_code}: {detail}")
+                async for line in response.aiter_lines():
+                    check()
+                    if not line:
+                        continue
+                    chunk = json.loads(line)
+                    if "error" in chunk:
+                        raise RunnerError(f"Ollama: {chunk['error']}")
+                    parts.append(chunk.get("response", ""))
+                    if chunk.get("done"):
+                        return "".join(parts)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise RunnerError(f"Ollama stream failed: {exc!r}") from exc
+        raise RunnerError("Ollama stream ended before completion")
+
+    async def aclose(self) -> None:
+        await self._http.aclose()

@@ -9,3 +9,4 @@ __pycache__/
 *.db-wal
 *.db-shm
 /runs/
+/worker_node/output/

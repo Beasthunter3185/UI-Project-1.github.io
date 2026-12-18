@@ -1,0 +1,128 @@
+"""The daemon's loops: registration, heartbeat, lease watchdog and task claiming."""
+
+import asyncio
+import logging
+import time
+
+from .client import AuthError, CoordinatorClient, CoordinatorError, UnknownNode
+from .config import WorkerSettings
+from .executor import Executor
+from .jobs import Jobs
+from .profiler import build_profile
+from .runner import Runner, RunnerError
+from .schemas import LeaseLost
+
+log = logging.getLogger(__name__)
+
+
+class Agent:
+    def __init__(self, settings: WorkerSettings, runner: Runner):
+        self.settings, self.runner = settings, runner
+        self.client = CoordinatorClient(
+            str(settings.coordinator_url),
+            settings.worker_auth_token.get_secret_value(), settings.node_id)
+        self.jobs = Jobs(settings.lease_ttl_seconds)
+        self.executor = Executor(self.client, self.jobs, runner, settings)
+        self._hardware: dict = {}
+        self._registered = False
+
+    async def register(self) -> None:
+        """Retry until registered. Registration always leaves compute OFF."""
+        self.jobs.compute_enabled = False
+        self.jobs.cancel_all("registering")
+        self._hardware = (await build_profile(self.runner)).model_dump(mode="json")
+        delay = 1.0
+        while True:
+            try:
+                node = await self.client.register(self._hardware)
+                break
+            except AuthError:
+                raise
+            except (CoordinatorError, LeaseLost) as exc:
+                log.warning("registration failed, retrying in %.0fs: %s", delay, exc)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 30)
+        if node.compute_enabled:
+            raise RuntimeError("coordinator registered this node with compute ON")
+        self._registered = True
+        log.info("registered as %s with compute OFF; switch it on from the dashboard",
+                 node.node_id)
+
+    async def _heartbeat_loop(self) -> None:
+        while True:
+            sent_ids, sent_at = self.jobs.lease_ids(), time.monotonic()
+            was_enabled = self.jobs.compute_enabled
+            try:
+                reply = await self.client.heartbeat(sent_ids)
+                self.jobs.apply_heartbeat(sent_ids, sent_at, reply)
+                if reply.compute_enabled != was_enabled:
+                    log.info("compute is now %s", "ON" if reply.compute_enabled else "OFF")
+            except AuthError:
+                raise
+            except UnknownNode:
+                await self.register()
+            except (CoordinatorError, LeaseLost) as exc:
+                # Jobs keep running only until their local deadline.
+                log.warning("heartbeat failed: %s", exc)
+            elapsed = time.monotonic() - sent_at
+            await asyncio.sleep(max(0, self.settings.heartbeat_seconds - elapsed))
+
+    async def _watchdog_loop(self) -> None:
+        # Enforces the TTL even while a heartbeat or model call is hanging.
+        while True:
+            self.jobs.expire()
+            await asyncio.sleep(min(1.0, self.settings.lease_ttl_seconds / 10))
+
+    async def _claim_and_run(self) -> bool:
+        """Run at most one task. Returns False if there was nothing to do."""
+        if not self.jobs.compute_enabled:
+            return False
+        await self.runner.list_models()  # Don't take a task the backend can't serve.
+        sent_at = time.monotonic()
+        claim = await self.client.claim()
+        if claim.task is None or claim.lease is None:
+            return False
+        job = self.jobs.add(claim.lease.lease_id, claim.task.task_id, sent_at)
+        job.runner_task = asyncio.create_task(self.executor.run(job, claim.task))
+        # wait() returns normally if the job is cancelled, so this loop survives.
+        await asyncio.wait([job.runner_task])
+        return True
+
+    async def _claim_loop(self) -> None:
+        while True:
+            worked = False
+            try:
+                worked = await self._claim_and_run()
+            except AuthError:
+                raise
+            except LeaseLost:
+                self.jobs.compute_enabled = False  # Coordinator says OFF.
+            except (CoordinatorError, RunnerError) as exc:
+                log.warning("cannot take work: %s", exc)
+            if not worked:
+                await asyncio.sleep(self.settings.idle_poll_seconds)
+
+    async def run(self) -> None:
+        try:
+            await self.register()
+            async with asyncio.TaskGroup() as group:
+                group.create_task(self._heartbeat_loop())
+                group.create_task(self._watchdog_loop())
+                group.create_task(self._claim_loop())
+        finally:
+            await self._shutdown()
+
+    async def _shutdown(self) -> None:
+        stopping = self.jobs.cancel_all("worker shutting down")
+        if stopping:
+            await asyncio.wait(stopping)
+        if self._registered:
+            try:
+                # There is no release endpoint; registering again releases every
+                # lease held by this node and leaves it OFF.
+                await self.client.register(self._hardware)
+                log.info("leases released")
+            except (CoordinatorError, LeaseLost) as exc:
+                log.warning("could not release leases, they will expire: %s", exc)
+        await self.client.aclose()
+        await self.runner.aclose()
