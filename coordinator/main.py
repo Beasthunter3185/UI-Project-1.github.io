@@ -7,9 +7,12 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import artifacts, leases, reports, routes, telemetry
+from . import (artifacts, leases, provider_runner, providers, reports, routes, stream,
+               telemetry)
 from .config import Settings, load_settings
 from .db import DEFAULT_DB_PATH, Database
 
@@ -39,13 +42,18 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         sweeper = asyncio.create_task(_sweep_loop(app.state.db, app.state.runs_root))
+        runner = asyncio.create_task(provider_runner.loop(app))
         yield
+        runner.cancel()
         sweeper.cancel()
+        app.state.broker.close()
 
     app = FastAPI(title="Coordinator", lifespan=lifespan)
     app.state.settings = settings
     app.state.db = Database(db_path)
     app.state.runs_root = Path(runs_root)
+    app.state.broker = stream.Broker(app.state.db)
+    app.state.provider_transport = None  # Tests substitute a mock.
     app.add_middleware(reports.ReportMiddleware)
     app.include_router(routes.router)
     app.include_router(telemetry.router)
@@ -65,6 +73,22 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     @app.exception_handler(artifacts.TooLarge)
     async def too_large(_, exc):
         return JSONResponse({"detail": str(exc)}, status_code=413)
+
+    @app.exception_handler(providers.MasterKeyError)
+    async def no_master_key(_, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=503)
+
+    @app.exception_handler(providers.ProviderConflict)
+    async def bad_provider(_, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=422)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request, exc):
+        if not request.url.path.startswith("/providers"):
+            return await request_validation_exception_handler(request, exc)
+        # The default reply quotes the input, which would echo the API key back.
+        errors = [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]
+        return JSONResponse({"detail": errors}, status_code=422)
 
     return app
 

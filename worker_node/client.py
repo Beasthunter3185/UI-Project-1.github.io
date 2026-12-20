@@ -1,10 +1,12 @@
 """Typed HTTP client for the coordinator's worker endpoints."""
 
+import hashlib
 from typing import TypeVar
 
 import httpx
 from pydantic import BaseModel
 
+from coordinator.artifacts import MAX_ARTIFACT_BYTES
 from coordinator.models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest,
                                 HeartbeatRequest, HeartbeatResponse, Node,
                                 RegisterRequest, Stage, Task, UploadLease, UploadLeaseRequest,
@@ -86,6 +88,28 @@ class CoordinatorClient:
         if response.status_code in (404, 413, 422):
             raise UploadRejected(f"HTTP {response.status_code}: {response.text[:200]}")
         self._check(response, path)
+
+    async def download(self, run_id: str, artifact_id: str, task_id: str, lease_id: str,
+                       sha256: str) -> bytes:
+        """Fetch an artifact, refusing one that is oversized or does not match."""
+        path = f"/runs/{run_id}/artifacts/{artifact_id}/download"
+        headers = {"X-Task-Id": task_id, "X-Node-Id": self.node_id, "X-Lease-Id": lease_id}
+        data = bytearray()
+        try:
+            async with self._http.stream("GET", path, headers=headers,
+                                         timeout=60) as response:
+                if not response.is_success:
+                    await response.aread()
+                    self._check(response, path)
+                async for chunk in response.aiter_bytes():
+                    data += chunk
+                    if len(data) > MAX_ARTIFACT_BYTES:
+                        raise CoordinatorError(f"{path}: artifact exceeds the size limit")
+        except httpx.HTTPError as exc:
+            raise CoordinatorError(f"{path}: {exc!r}") from exc
+        if hashlib.sha256(data).hexdigest() != sha256:
+            raise CoordinatorError(f"{path}: SHA-256 mismatch")
+        return bytes(data)
 
     async def upload_lease(self, task_id: str, sha256: str) -> UploadLease:
         body = UploadLeaseRequest(node_id=self.node_id, sha256=sha256)

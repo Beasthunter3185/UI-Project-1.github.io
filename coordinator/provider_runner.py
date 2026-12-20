@@ -1,0 +1,195 @@
+"""Runs cloud tasks on the coordinator, so provider keys never leave this machine.
+
+It takes the same leases, stages, verdicts and artifact path as a worker.
+"""
+
+import asyncio
+import json
+import logging
+import time
+
+from . import artifacts, db, ingest, leases, outcomes, providers, reports, routing
+from .models import HEARTBEAT_SECONDS, Stage, TaskStatus, Verdict
+from .prompting import build_prompt, judge
+from .provider_client import ProviderRejected, ProviderUnavailable, complete
+from .routing import CLOUD_NODE
+
+log = logging.getLogger(__name__)
+
+POLL_SECONDS = 1.0
+# Releases for an unavailable provider before one counts as a failed attempt.
+OUTAGE_ROUNDS = 3
+COOLDOWN_SECONDS = 30
+
+
+def _claim(database):
+    with database.transaction() as conn:
+        leases.expire_stale(conn)
+        found = routing.next_cloud_task(conn, time.time())
+        if found is None:
+            return None
+        # Created once; the leases table needs a node to point at.
+        conn.execute("INSERT OR IGNORE INTO nodes (node_id, hardware, compute_enabled, "
+                     "last_seen) VALUES (?, '{}', 1, ?)", (CLOUD_NODE, time.time()))
+        task, lease = leases.grant(conn, found["task_id"], CLOUD_NODE)
+        return task, lease, providers.get_row(conn, task.provider_id)
+
+
+def _step(database, action, *args):
+    with database.transaction() as conn:
+        return action(conn, *args)
+
+
+def _parent_output(app, task) -> str:
+    """The reviewed answer, from this machine's runs directory and hash-checked."""
+    with app.state.db.transaction() as conn:
+        source = outcomes.review_input(conn, task)
+        row = source and source.artifact_id and db.artifact_row(
+            conn, task.run_id, source.artifact_id)
+    if not row:
+        raise ProviderUnavailable("parent output is not available")
+    try:
+        data = artifacts.resolve_inside(app.state.runs_root, row["rel_path"]).read_bytes()
+        if artifacts.sha256(data) != row["sha256"]:
+            raise ValueError("hash mismatch")
+        return json.loads(data)["response"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ProviderUnavailable("parent output is not readable") from None
+
+
+def _release(conn, lease_id: str, reason: str) -> None:
+    lease = conn.execute("SELECT * FROM leases WHERE lease_id = ?", (lease_id,)).fetchone()
+    leases.requeue(conn, lease, reason)
+
+
+def _hold(conn, task_id: str, lease_id: str) -> None:
+    """A coordinator setup problem: wait, at no cost to the task."""
+    leases.require_running(conn, task_id, CLOUD_NODE, lease_id)
+    conn.execute("UPDATE tasks SET not_before = ? WHERE task_id = ?",
+                 (time.time() + COOLDOWN_SECONDS, task_id))
+    _release(conn, lease_id, "master_key")
+
+
+def _defer(conn, task_id: str, lease_id: str, reason: str) -> None:
+    """Put the task back for later; only repeated outages cost a retry."""
+    leases.require_running(conn, task_id, CLOUD_NODE, lease_id)
+    rounds = conn.execute("SELECT outages FROM tasks WHERE task_id = ?",
+                          (task_id,)).fetchone()[0] + 1
+    exhausted = rounds >= OUTAGE_ROUNDS
+    conn.execute("UPDATE tasks SET outages = ?, not_before = ? WHERE task_id = ?",
+                 (0 if exhausted else rounds, time.time() + COOLDOWN_SECONDS * rounds, task_id))
+    if exhausted:
+        outcomes.record_verdict(conn, task_id, CLOUD_NODE, lease_id, Verdict.FAIL, reason)
+    else:
+        _release(conn, lease_id, "provider_unavailable")
+
+
+async def _store(app, task, lease_id: str, prompt: str, response: str) -> None:
+    result = {"task_id": task.task_id, "topic": task.topic, "model": task.model,
+              "prompt": prompt, "response": response, "completed_at": time.time()}
+
+    async def body():
+        yield json.dumps(result, indent=2).encode()
+
+    role, filename = task.role or "worker", f"{task.task_id}.json"
+    proof = {"task_id": task.task_id, "node_id": CLOUD_NODE, "lease_id": lease_id}
+    await ingest.ingest(app.state.db, app.state.runs_root, body(), "worker", proof,
+                        {"run_id": task.run_id, "role": role, "kind": "output",
+                         "filename": filename, "content_type": "application/json"})
+
+
+async def _execute(app, task, lease, provider) -> None:
+    database, lease_id = app.state.db, lease.lease_id
+
+    async def advance(stage):
+        await asyncio.to_thread(_step, database, leases.advance, task.task_id,
+                                CLOUD_NODE, lease_id, stage)
+
+    async def verdict(value, reason, critique=""):
+        await asyncio.to_thread(_step, database, outcomes.record_verdict, task.task_id,
+                                CLOUD_NODE, lease_id, value, reason, critique)
+
+    review = task.payload.get("review") is True
+    try:
+        await advance(Stage.ISOLATE)
+        work = ""
+        if review and task.parent_task_id:
+            work = await asyncio.to_thread(_parent_output, app, task)
+        prompt = build_prompt(task.payload["prompt"], task.payload.get("critique"),
+                              review, work)
+        await advance(Stage.RUN)
+        key = providers.decrypt_key(app.state.settings.master_key, provider["api_key_enc"])
+        response = await complete(provider, task.model, prompt, key,
+                                  app.state.provider_transport)
+        # A provider or prompt could make the model repeat the key; never keep it.
+        response = response.replace(key, "[redacted]")
+        await _store(app, task, lease_id, prompt, response)
+        value, reason = judge(response, review)
+        await advance(Stage.GOVERN)
+        rejected = value in (Verdict.FAIL, Verdict.BLOCK)
+        await verdict(value, reason, response[:8000] if review and rejected else "")
+        if not rejected:
+            await advance(Stage.TRACE)
+            await advance(Stage.REACH)
+    except providers.MasterKeyError as exc:
+        log.error("task %s: held (%s)", task.task_id, exc)
+        await asyncio.to_thread(_step, database, _hold, task.task_id, lease_id)
+    except ProviderUnavailable as exc:
+        log.warning("task %s: deferred (%s)", task.task_id, exc)
+        await asyncio.to_thread(_step, database, _defer, task.task_id, lease_id, str(exc))
+    except (ProviderRejected, artifacts.TooLarge) as exc:
+        log.warning("task %s: blocked (%s)", task.task_id, exc)
+        await verdict(Verdict.BLOCK, str(exc))
+    except leases.LeaseError:
+        raise
+    except Exception as exc:
+        # Bounded like an outage, so a persistent fault cannot keep calling the provider.
+        log.error("task %s: runner error (%s)", task.task_id, type(exc).__name__)
+        await asyncio.to_thread(_step, database, _defer, task.task_id, lease_id,
+                                f"runner error: {type(exc).__name__}")
+
+
+async def _renew(database, lease_id: str) -> None:
+    """Heartbeat like a worker; returns once the lease is gone."""
+    active = [lease_id]
+    while lease_id in active:
+        await asyncio.sleep(HEARTBEAT_SECONDS)
+        _, active = await asyncio.to_thread(
+            _step, database, leases.heartbeat, CLOUD_NODE, [lease_id])
+
+
+async def run_once(app) -> bool:
+    """Run at most one cloud task. False means there was nothing to do."""
+    if not app.state.settings.master_key:
+        return False  # Keys cannot be read, so leave cloud tasks queued.
+    claimed = await asyncio.to_thread(_claim, app.state.db)
+    if claimed is None:
+        return False
+    task, lease, _ = claimed
+    work = asyncio.create_task(_execute(app, *claimed))
+    renew = asyncio.create_task(_renew(app.state.db, lease.lease_id))
+    try:
+        await asyncio.wait([work, renew], return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for pending in (work, renew):
+            pending.cancel()
+        results = await asyncio.gather(work, renew, return_exceptions=True)
+        for error in results:
+            if isinstance(error, leases.LeaseError):
+                log.warning("task %s: stopped (%s)", task.task_id, error)
+            elif isinstance(error, Exception):
+                # Only a failure in handling a failure gets here; the lease lapses.
+                log.error("task %s: runner error (%s)", task.task_id, type(error).__name__)
+        await asyncio.to_thread(reports.flush, app.state.db, app.state.runs_root)
+    return True
+
+
+async def loop(app) -> None:
+    while True:
+        try:
+            worked = await run_once(app)
+        except Exception as exc:
+            log.error("cloud runner failed (%s)", type(exc).__name__)
+            worked = False
+        if not worked:
+            await asyncio.sleep(POLL_SECONDS)

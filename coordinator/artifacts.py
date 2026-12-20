@@ -76,6 +76,10 @@ def run_relative_path(topic: str, run_id: str, created_at: float) -> tuple[str, 
     return slug, f"{day}/{slug}_{run_id}"
 
 
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 def write_atomic(path: Path, data: bytes) -> None:
     fd, temp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:

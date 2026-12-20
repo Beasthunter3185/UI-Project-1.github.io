@@ -51,9 +51,10 @@ def render_summary(conn, run) -> str:
     lines = [f"# {_cell(run['topic'])}", "",
              *_table(["Field", "Value"], [list(f) for f in fields]),
              "", "## Tasks", "",
-             *_table(["Task", "Role", "Topic", "Status", "Verdict", "Attempts", "Failures"],
+             *_table(["Task", "Role", "Topic", "Status", "Verdict", "Attempts", "Failures", "Backend",
+                      "Model"],
                      [[t["task_id"][:12], t["role"], t["topic"], t["status"], t["verdict"],
-                       t["attempt"], t["failures"]] for t in tasks]),
+                       t["attempt"], t["failures"], t["backend"], t["model"]] for t in tasks]),
              "", "## Verdict history", "",
              *_table(["Task", "Role", "Attempt", "Verdict", "Reason"],
                      [[h["task_id"][:12], h["role"], h["attempt"], h["verdict"], h["reason"]]

@@ -5,8 +5,8 @@ import time
 import uuid
 
 from . import db, leases
-from .models import (LEASE_TTL_SECONDS, Lease, RunStage, Stage, Task, TaskStatus,
-                     UploadLease, Verdict)
+from .models import (LEASE_TTL_SECONDS, Lease, ReviewInput, RunStage, Stage, Task,
+                     TaskStatus, UploadLease, Verdict)
 from .runstate import sync_run
 
 CRITIQUE_LIMIT = 8000
@@ -57,6 +57,8 @@ def _rework(conn, review: Task, critique: str) -> None:
         # Both are marked failed so that unblocking redoes the work and its review.
         leases.finish(conn, review.task_id, TaskStatus.FAILED)
         leases.finish(conn, parent.task_id, TaskStatus.FAILED)
+        for task_id in (review.task_id, parent.task_id):
+            db.add_event(conn, "task.failed", task_id=task_id, reason="rework cap reached")
         return
     # Every review of the old output is stale; claiming waits for the parent.
     for other in _reviews_of(conn, parent):
@@ -75,7 +77,8 @@ def record_verdict(conn, task_id: str, node_id: str, lease_id: str, verdict: Ver
     """
     leases.require_running(conn, task_id, node_id, lease_id)
     task = leases.get_task(conn, task_id)
-    conn.execute("UPDATE tasks SET verdict = ? WHERE task_id = ?", (verdict, task_id))
+    conn.execute("UPDATE tasks SET verdict = ?, outages = CASE WHEN ? = 'FAIL' THEN outages "
+                 "ELSE 0 END WHERE task_id = ?", (verdict, verdict, task_id))
     db.add_event(conn, "task.verdict", task_id=task_id, run_id=task.run_id, node_id=node_id,
                  role=task.role, verdict=verdict, attempt=task.attempt, reason=reason)
     rejected = verdict in (Verdict.FAIL, Verdict.BLOCK)
@@ -110,7 +113,8 @@ def unblock(conn, run_id: str, note: str = "", add_retries: int = 0) -> None:
     tasks = [leases.to_task(row) for row in db.task_rows_for_run(conn, run_id)]
     requeued = [t for t in tasks if t.status == TaskStatus.FAILED]
     for task in requeued:
-        conn.execute("UPDATE tasks SET failures = 0, verdict = NULL WHERE task_id = ?",
+        conn.execute("UPDATE tasks SET failures = 0, verdict = NULL, outages = 0, "
+                     "not_before = NULL WHERE task_id = ?",
                      (task.task_id,))
         _reopen(conn, task, "unblocked")
         for review in _reviews_of(conn, task):
@@ -118,7 +122,34 @@ def unblock(conn, run_id: str, note: str = "", add_retries: int = 0) -> None:
                 _reopen(conn, review, "unblocked")
     db.add_event(conn, "run.unblocked", run_id=run_id, note=note, add_retries=add_retries,
                  requeued=[t.task_id for t in requeued])
-    sync_run(conn, run_id)
+    # Compare with the state before the reset, so the change is announced.
+    sync_run(conn, run_id, before=(run["stage"], run["status"]))
+
+
+def review_input(conn, task: Task) -> ReviewInput | None:
+    """The parent's newest result, skipping one left over from an earlier attempt."""
+    if task.payload.get("review") is not True or not task.parent_task_id:
+        return None
+    parent = db.task_row(conn, task.parent_task_id)
+    if parent is None:
+        return None
+    found = db.find_artifact(conn, task.run_id, parent["task_id"], "output",
+                             f"{parent['task_id']}.json")
+    if found and found["created_at"] < (parent["claimed_at"] or 0):
+        found = None
+    return ReviewInput(parent_node_id=parent["claimed_by"],
+                       artifact_id=found and found["artifact_id"],
+                       sha256=found and found["sha256"])
+
+
+def require_review_of(conn, run_id: str, parent_task_id: str | None, task_id: str,
+                      node_id: str, lease_id: str) -> None:
+    """A worker may read an artifact only while reviewing the task that made it."""
+    leases.require_running(conn, task_id, node_id, lease_id)
+    task = leases.get_task(conn, task_id)
+    if (task.payload.get("review") is not True or task.run_id != run_id
+            or not parent_task_id or task.parent_task_id != parent_task_id):
+        raise leases.LeaseError("this lease does not cover that artifact")
 
 
 def upload_lease(conn, task_id: str, node_id: str, sha256: str) -> UploadLease:

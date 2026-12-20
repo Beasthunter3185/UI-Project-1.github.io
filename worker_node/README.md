@@ -55,7 +55,8 @@ end with `VERDICT: PASS|WARN|FAIL|BLOCK`. `FAIL` retries up to the run's
 `max_retries`; `BLOCK`, or running out of retries, blocks the run.
 
 A review created with a `parent_task_id` waits for that task, reads its output
-from this PC, and on `FAIL` sends it back with the critique instead of retrying
+from this PC (or downloads it from the coordinator if another PC produced it),
+and on `FAIL` sends it back with the critique instead of retrying
 itself. `BLOCK` does the same only with `rework_on_block`.
 
 Model connection errors, timeouts and HTTP 5xx are retried with backoff, then the

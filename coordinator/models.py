@@ -1,9 +1,10 @@
 """Pydantic v2 schemas for nodes, leases, tasks and stage transitions."""
 
 from enum import StrEnum
-from typing import Any
+import json
+from typing import Annotated, Any, Literal
 
-from pydantic import (AliasChoices, BaseModel, ConfigDict, Field, computed_field,
+from pydantic import (AfterValidator, AliasChoices, BaseModel, ConfigDict, Field, computed_field,
                       model_validator)
 
 from .names import BranchName, CommitSha, RepoRef, RoleName, Roles
@@ -12,6 +13,16 @@ LEASE_TTL_SECONDS = 60
 HEARTBEAT_SECONDS = 20
 # A node is "online" if it registered or sent a heartbeat this recently.
 NODE_ONLINE_TTL_SECONDS = LEASE_TTL_SECONDS
+
+def _external_node(node_id: str) -> str:
+    if node_id == "coordinator-cloud":  # routing.CLOUD_NODE
+        raise ValueError("reserved node_id")
+    return node_id
+
+
+WorkerNodeId = Annotated[str, AfterValidator(_external_node)]
+Backend = Literal["ollama", "gemini", "groq", "openrouter", "openai_compat"]
+
 
 class Stage(StrEnum):
     # Declaration order is the pipeline order.
@@ -86,7 +97,16 @@ class Lease(BaseModel):
     expires_at: float
 
 
-class Task(BaseModel):
+class Routing(BaseModel):
+    """Where work runs. Safe to show: it never includes a key or URL."""
+
+    provider_id: str | None = None
+    kind: str | None = None
+    model: str | None = None
+    backend: str = "ollama"
+
+
+class Task(Routing):
     task_id: str
     topic: str
     payload: dict[str, Any] = Field(default_factory=dict)
@@ -103,7 +123,7 @@ class Task(BaseModel):
     # tasks.lease_id is deliberately absent: it is part of the holder's upload proof.
 
 
-class Run(BaseModel):
+class Run(Routing):
     run_id: str
     topic: str
     topic_slug: str
@@ -118,6 +138,10 @@ class Run(BaseModel):
     run_dir: str  # Relative to the runs root.
     created_at: float
     updated_at: float
+
+    @classmethod
+    def from_row(cls, row) -> "Run":
+        return cls(**{**dict(row), "spec": json.loads(row["spec"])})
 
     @computed_field
     def work_branch(self) -> str | None:
@@ -168,7 +192,7 @@ class NodeMetadata(Request):
 
 
 class RegisterRequest(NodeMetadata):
-    node_id: str = Field(min_length=1, max_length=64)
+    node_id: WorkerNodeId = Field(min_length=1, max_length=64)
     hardware: dict[str, Any] = Field(default_factory=dict)
     roles: Roles | None = None  # None keeps stored roles; [] clears them.
 
@@ -186,6 +210,8 @@ class RunCreate(Request):
     base_branch: BranchName | None = None
     commit_sha: CommitSha | None = None
     max_retries: int = Field(default=2, ge=0, le=10)
+    provider_id: str | None = None
+    preferred_backend: Backend | None = None
 
     @model_validator(mode="after")
     def work_is_not_base(self):
@@ -200,7 +226,7 @@ class UnblockRequest(Request):
 
 
 class UploadLeaseRequest(Request):
-    node_id: str
+    node_id: WorkerNodeId
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
@@ -229,19 +255,45 @@ class TaskCreate(Request):
     run_id: str | None = None
     role: RoleName | None = None
     parent_task_id: str | None = None
+    provider_id: str | None = None
+    preferred_backend: Backend | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def lift_routing(cls, data):
+        """Routing may also be sent inside payload; workers never see it there."""
+        if not isinstance(data, dict) or not isinstance(data.get("payload"), dict):
+            return data
+        data, payload = dict(data), dict(data["payload"])
+        for key in ("provider_id", "preferred_backend"):
+            if key in payload:
+                value = payload.pop(key)
+                if data.get(key) not in (None, value):
+                    raise ValueError(f"conflicting {key}")
+                data[key] = value
+        return {**data, "payload": payload}
 
 
 class ClaimRequest(Request):
-    node_id: str
+    node_id: WorkerNodeId
+
+
+class ReviewInput(BaseModel):
+    """Where a review's parent output can be found."""
+
+    parent_node_id: str | None = None  # The node that produced it.
+    artifact_id: str | None = None
+    sha256: str | None = None
 
 
 class ClaimResponse(BaseModel):
     task: Task | None = None
     lease: Lease | None = None
+    review_input: ReviewInput | None = None
 
 
 class LeaseProof(Request):
-    node_id: str
+    node_id: WorkerNodeId
     lease_id: str
 
 

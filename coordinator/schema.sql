@@ -1,4 +1,4 @@
--- Coordinator schema, version 5. Applied by migrate.init_db() on every start, so
+-- Coordinator schema, version 7. Applied by migrate.init_db() on every start, so
 -- every statement must be idempotent. A new column on an existing table also
 -- needs an entry in migrate.ADDED_COLUMNS.
 
@@ -41,7 +41,11 @@ CREATE TABLE IF NOT EXISTS runs (
     run_dir     TEXT NOT NULL UNIQUE,     -- relative to the runs root, '/' separated
     created_at  REAL NOT NULL,
     updated_at  REAL NOT NULL DEFAULT 0,
-    reported_at REAL                      -- updated_at covered by summary.md
+    reported_at REAL,                     -- updated_at covered by summary.md
+    provider_id TEXT,                     -- default for the run's tasks
+    kind        TEXT,
+    model       TEXT,
+    backend     TEXT NOT NULL DEFAULT 'ollama'
 );
 
 CREATE TABLE IF NOT EXISTS tasks (
@@ -59,7 +63,13 @@ CREATE TABLE IF NOT EXISTS tasks (
     claimed_by     TEXT REFERENCES nodes(node_id),
     claimed_at     REAL,
     lease_id       TEXT,                        -- active lease only, else NULL
-    failures       INTEGER NOT NULL DEFAULT 0   -- rejected attempts (retry cap)
+    failures       INTEGER NOT NULL DEFAULT 0,  -- rejected attempts (retry cap)
+    provider_id    TEXT,                        -- NULL: a local worker runs it
+    kind           TEXT,
+    model          TEXT,
+    backend        TEXT NOT NULL DEFAULT 'ollama',
+    outages        INTEGER NOT NULL DEFAULT 0,  -- provider unavailable in a row
+    not_before     REAL                         -- cool-down after an outage
 );
 
 -- The authority on whether a lease is live; tasks.lease_id mirrors it.
@@ -84,6 +94,22 @@ CREATE TABLE IF NOT EXISTS artifacts (
     size_bytes   INTEGER NOT NULL,
     sha256       TEXT NOT NULL,
     created_at   REAL NOT NULL
+);
+
+-- Cloud LLM providers. The key is only ever stored Fernet-encrypted.
+CREATE TABLE IF NOT EXISTS providers (
+    provider_id   TEXT PRIMARY KEY,
+    label         TEXT NOT NULL,
+    kind          TEXT NOT NULL CHECK (kind IN
+                  ('gemini', 'groq', 'openrouter', 'openai_compat')),
+    base_url      TEXT NOT NULL,
+    default_model TEXT NOT NULL,
+    api_key_enc   TEXT NOT NULL,
+    key_hint      TEXT NOT NULL,              -- last 4 characters, for display
+    allowed_roles TEXT NOT NULL DEFAULT '[]', -- JSON array
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    created_at    REAL NOT NULL,
+    updated_at    REAL NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS events (

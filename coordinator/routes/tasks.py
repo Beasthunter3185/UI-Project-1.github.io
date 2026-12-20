@@ -13,14 +13,16 @@ router = APIRouter()
 @router.post("/tasks", response_model=Task, status_code=201, dependencies=DASHBOARD)
 def create_task(body: TaskCreate, request: Request):
     with tx(request) as conn:
-        return leases.create_task(conn, **body.model_dump())
+        return leases.create_task(conn, **body.model_dump(),
+                                  master_key=request.app.state.settings.master_key)
 
 
 @router.post("/tasks/claim", response_model=ClaimResponse, dependencies=WORKER)
 def claim(body: ClaimRequest, request: Request):
     with tx(request) as conn:
         task, lease = leases.claim(conn, body.node_id)
-    return ClaimResponse(task=task, lease=lease)
+        source = outcomes.review_input(conn, task) if task else None
+    return ClaimResponse(task=task, lease=lease, review_input=source)
 
 
 @router.get("/tasks/{task_id}", response_model=Task, dependencies=ANY_ROLE)

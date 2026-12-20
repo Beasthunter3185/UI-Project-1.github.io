@@ -8,7 +8,7 @@ import sqlite3
 import time
 import uuid
 
-from . import db
+from . import db, providers, routing
 from .db import add_event
 from .models import (LEASE_TTL_SECONDS, NODE_ONLINE_TTL_SECONDS, Lease, Node,
                      NodeStatus, Stage, StageTransition, Task, TaskStatus, Verdict)
@@ -41,7 +41,7 @@ def get_node(conn: sqlite3.Connection, node_id: str) -> Node:
 def list_nodes(conn: sqlite3.Connection) -> list[NodeStatus]:
     cutoff = time.time() - NODE_ONLINE_TTL_SECONDS
     return [NodeStatus(**_node(conn, row).model_dump(), online=row["last_seen"] > cutoff)
-            for row in db.node_rows(conn)]
+            for row in db.node_rows(conn) if row["node_id"] != routing.CLOUD_NODE]
 
 
 def to_task(row: sqlite3.Row) -> Task:
@@ -134,6 +134,9 @@ def heartbeat(conn: sqlite3.Connection, node_id: str, lease_ids: list[str],
     expire_stale(conn)  # First, so a late heartbeat cannot revive an expired lease.
     node = get_node(conn, node_id)
     now = time.time()
+    sent = {"active_model": active_model, "backend": backend, "vram_mb": vram_mb}
+    if any(v is not None and getattr(node, k) != v for k, v in sent.items()):
+        add_event(conn, "node.capabilities", node_id=node_id)
     db.touch_heartbeat(conn, node_id, now, {
         "active_model": active_model, "backend": backend, "vram_mb": vram_mb})
     active = []
@@ -156,7 +159,12 @@ def claim(conn: sqlite3.Connection, node_id: str):
     row = db.next_claimable_task(conn, node_id, TaskStatus.QUEUED)
     if row is None:
         return None, None
-    lease = Lease(lease_id=uuid.uuid4().hex, task_id=row["task_id"], node_id=node_id,
+    return grant(conn, row["task_id"], node_id)
+
+
+def grant(conn: sqlite3.Connection, task_id: str, node_id: str):
+    """Lease a queued task the caller has already found to be eligible."""
+    lease = Lease(lease_id=uuid.uuid4().hex, task_id=task_id, node_id=node_id,
                   expires_at=time.time() + LEASE_TTL_SECONDS)
     conn.execute("INSERT INTO leases VALUES (?, ?, ?, ?)",
                  (lease.lease_id, lease.task_id, lease.node_id, lease.expires_at))
@@ -191,12 +199,22 @@ def require_running(conn, task_id: str, node_id: str, lease_id: str) -> None:
 
 def create_task(conn: sqlite3.Connection, topic: str, payload: dict,
                 run_id: str | None = None, role: str | None = None,
-                parent_task_id: str | None = None) -> Task:
+                parent_task_id: str | None = None, provider_id: str | None = None,
+                preferred_backend: str | None = None,
+                master_key: str | None = None) -> Task:
     if run_id is not None and db.run_row(conn, run_id) is None:
         raise NotFound("unknown run")
     if parent_task_id is not None and get_task(conn, parent_task_id).run_id != run_id:
         raise LeaseError("parent task belongs to a different run")
-    task = Task(task_id=uuid.uuid4().hex, topic=topic, payload=payload,
+    route = routing.resolve(conn, provider_id, preferred_backend, role,
+                            payload.get("model"), run_id)
+    if route["provider_id"]:
+        if run_id is None:
+            raise providers.ProviderConflict("cloud tasks need a run_id to store results")
+        if not isinstance(payload.get("prompt"), str) or not payload["prompt"]:
+            raise providers.ProviderConflict("cloud tasks need payload.prompt")
+        providers.require_master_key(master_key)
+    task = Task(**route, task_id=uuid.uuid4().hex, topic=topic, payload=payload,
                 created_at=time.time(), run_id=run_id, role=role,
                 parent_task_id=parent_task_id)
     db.insert_task(conn, task.model_dump(mode="json"))

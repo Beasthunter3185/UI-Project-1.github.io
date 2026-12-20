@@ -10,6 +10,7 @@ class Settings:
     dashboard_auth_token: str = field(repr=False)
     gemini_api_key: str | None = field(default=None, repr=False)
     groq_api_key: str | None = field(default=None, repr=False)
+    master_key: str | None = field(default=None, repr=False)  # Encrypts provider keys.
     host: str = "127.0.0.1"
     port: int = 8000
 
@@ -33,6 +34,7 @@ def load_settings() -> Settings:
         dashboard_auth_token=dashboard,
         gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,
         groq_api_key=os.environ.get("GROQ_API_KEY") or None,
+        master_key=os.environ.get("COORDINATOR_MASTER_KEY", "").strip() or None,
         host=os.environ.get("COORDINATOR_HOST") or "127.0.0.1",
         port=int(os.environ.get("COORDINATOR_PORT") or 8000),
     )

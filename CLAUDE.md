@@ -33,7 +33,25 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 
 ## Auth
 - Two Bearer tokens that must differ: `WORKER_AUTH_TOKEN`, `DASHBOARD_AUTH_TOKEN`. Never log them.
-- Worker: register, heartbeat, claim, advance, verdict, fail, upload, upload-lease. Dashboard: compute toggle, role approval, node list, create tasks, run create/list/read/unblock, download, SSE, upload. Both: read a task.
+- Worker: register, heartbeat, claim, advance, verdict, fail, upload, upload-lease. Dashboard: compute toggle, role approval, node list, providers, create tasks, run create/list/read/unblock, download, SSE, upload. Both: read a task. A worker may download an artifact only while leasing a review of the task that produced it.
+
+## Live Events (`GET /events/stream`)
+- Dashboard token in `Authorization`, so browsers need `fetch` streaming, not `EventSource`.
+- Events: `node.updated`, `run.stage_changed`, `task.completed` (`status` is done or failed), `artifact.ingested`. Keep-alive comments about every 15 s.
+- No replay: refetch `/nodes` and `/runs` after (re)connecting. Going offline sends no event. `/events` still replays the raw log.
+- Payload fields are listed explicitly in `stream.to_message`; never add lease IDs, keys or free text.
+
+## Cloud Routing
+- `provider_id` / `preferred_backend` on a run or task (top level or in `payload`) picks a provider; neither means local Ollama. Cloud tasks need a `run_id` and `payload.prompt`.
+- Creation rejects a disabled provider or a role outside `allowed_roles`. If that changes later, the task stays queued.
+- `provider_runner` executes cloud tasks on the coordinator under the reserved node `coordinator-cloud`; workers only claim tasks with no `provider_id`. Keys never go to a worker.
+- 429/5xx/timeouts back off, then cool down; only the third outage in a row costs a retry. Other 4xx block the run.
+- Never persist or log provider response bodies from errors, request headers or keys.
+
+## Provider Keys
+- `COORDINATOR_MASTER_KEY` (a Fernet key) is required to add, rotate or test a provider key; without it those return 503. Never generate one at runtime, commit it or log it.
+- Create one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and keep a copy: losing it makes stored keys unreadable.
+- `/providers` is dashboard only. Responses show `key_hint` only. Changing `base_url` requires the key again.
 
 ## Artifact Uploads
 - `POST /runs/{run_id}/artifacts?role=&filename=[&kind=output]`, raw request body (no multipart), max 10 MiB. `Content-Type` is stored as metadata; downloads are always attachments.

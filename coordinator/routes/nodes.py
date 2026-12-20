@@ -3,11 +3,18 @@
 from fastapi import APIRouter, Request
 
 from .. import leases
+from ..routing import CLOUD_NODE
 from ..models import (ComputeRequest, HeartbeatRequest, HeartbeatResponse, Node,
                       NodeStatus, RegisterRequest, RolesUpdate)
 from .common import DASHBOARD, WORKER, tx
 
 router = APIRouter()
+
+
+def _external(node_id: str) -> str:
+    if node_id == CLOUD_NODE:  # Internal to the coordinator.
+        raise leases.NotFound("unknown node")
+    return node_id
 
 
 @router.post("/nodes/register", response_model=Node, dependencies=WORKER)
@@ -27,17 +34,17 @@ def list_nodes(request: Request):
              dependencies=WORKER)
 def heartbeat(node_id: str, body: HeartbeatRequest, request: Request):
     with tx(request) as conn:
-        enabled, active = leases.heartbeat(conn, node_id, **body.model_dump())
+        enabled, active = leases.heartbeat(conn, _external(node_id), **body.model_dump())
     return HeartbeatResponse(compute_enabled=enabled, active_lease_ids=active)
 
 
 @router.post("/nodes/{node_id}/compute", response_model=Node, dependencies=DASHBOARD)
 def set_compute(node_id: str, body: ComputeRequest, request: Request):
     with tx(request) as conn:
-        return leases.set_compute(conn, node_id, body.enabled)
+        return leases.set_compute(conn, _external(node_id), body.enabled)
 
 
 @router.patch("/nodes/{node_id}/roles", response_model=Node, dependencies=DASHBOARD)
 def set_roles(node_id: str, body: RolesUpdate, request: Request):
     with tx(request) as conn:
-        return leases.update_roles(conn, node_id, body.roles)
+        return leases.update_roles(conn, _external(node_id), body.roles)

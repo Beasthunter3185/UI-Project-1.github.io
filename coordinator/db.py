@@ -13,6 +13,10 @@ from . import migrate
 
 DEFAULT_DB_PATH = Path(__file__).with_name("state.db")
 BUSY_TIMEOUT_MS = 5000
+# SQL, for a tasks row aliased t: a review whose parent has not finished.
+REVIEW_WAITS = ("IFNULL(json_type(t.payload, '$.review'), '') = 'true' AND EXISTS "
+                "(SELECT 1 FROM tasks p WHERE p.task_id = t.parent_task_id "
+                "AND p.status != 'done')")
 
 def connect(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
@@ -186,10 +190,10 @@ def next_claimable_task(conn, node_id: str, status: str):
     return _one(
         conn,
         "SELECT t.task_id FROM tasks t LEFT JOIN runs r ON r.run_id = t.run_id "
-        "WHERE t.status = ? AND IFNULL(r.stage, '') != 'BLOCKED' AND (t.role IS NULL "
+        "WHERE t.status = ? AND t.provider_id IS NULL AND IFNULL(r.stage, '') != 'BLOCKED' "
+        "AND (t.role IS NULL "
         "OR t.role IN (SELECT role FROM node_roles WHERE node_id = ? AND approved = 1)) "
-        "AND NOT (IFNULL(json_type(t.payload, '$.review'), '') = 'true' AND EXISTS "
-        "(SELECT 1 FROM tasks p WHERE p.task_id = t.parent_task_id AND p.status != 'done')) "
+        f"AND NOT ({REVIEW_WAITS}) "
         "ORDER BY t.created_at LIMIT 1", status, node_id)
 
 

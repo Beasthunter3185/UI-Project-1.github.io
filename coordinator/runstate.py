@@ -6,7 +6,7 @@ from . import db
 from .models import RunStage, Stage, TaskStatus
 
 
-def sync_run(conn, run_id: str | None) -> None:
+def sync_run(conn, run_id: str | None, before: tuple | None = None) -> None:
     """Call inside the transaction that changed one of the run's tasks.
 
     BLOCKED/needs_review once any task has failed for good (and it stays that way),
@@ -28,5 +28,5 @@ def sync_run(conn, run_id: str | None) -> None:
     # updated_at moves even without a transition, so summary.md is rewritten.
     conn.execute("UPDATE runs SET stage = ?, status = ?, updated_at = ? WHERE run_id = ?",
                  (stage, status, time.time(), run_id))
-    if (stage, status) != (run["stage"], run["status"]):
+    if (stage, status) != (before or (run["stage"], run["status"])):
         db.add_event(conn, "run.stage", run_id=run_id, stage=stage, status=status)
