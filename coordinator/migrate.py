@@ -1,0 +1,113 @@
+"""Create or upgrade the database in one transaction.
+
+Version 0: the original tables. Version 2 added runs and artifacts (both report
+user_version 0 or 2). Version 3 is schema.sql. Each step checks the actual columns,
+so it is safe to repeat.
+"""
+
+import sqlite3
+from pathlib import Path
+
+SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+SCHEMA_VERSION = 3
+
+RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
+ADDED_COLUMNS = {
+    "nodes": {"registered_at": "REAL", "last_heartbeat_at": "REAL",
+              "active_model": "TEXT", "backend": "TEXT", "vram_mb": "INTEGER"},
+    "node_roles": {"declared": "INTEGER NOT NULL DEFAULT 1",
+                   "approved": "INTEGER NOT NULL DEFAULT 0", "approved_at": "REAL"},
+    "runs": {"repo": "TEXT", "branch": "TEXT",
+             "stage": "TEXT NOT NULL DEFAULT 'FAN_OUT' CHECK (stage IN ('FAN_OUT', "
+                      "'ISOLATE', 'RUN', 'GOVERN', 'TRACE', 'REACH', 'BLOCKED'))",
+             "max_retries": "INTEGER NOT NULL DEFAULT 2",
+             "updated_at": "REAL NOT NULL DEFAULT 0"},
+    "tasks": {"run_id": "TEXT REFERENCES runs(run_id)", "role": "TEXT",
+              "parent_task_id": "TEXT REFERENCES tasks(task_id)",
+              "attempt": "INTEGER NOT NULL DEFAULT 0", "verdict": "TEXT",
+              "claimed_by": "TEXT REFERENCES nodes(node_id)", "claimed_at": "REAL",
+              "lease_id": "TEXT"},
+}
+
+# Run once, when the named column is first added.
+BACKFILLS = {
+    ("nodes", "registered_at"): "UPDATE nodes SET registered_at = last_seen",
+    ("nodes", "vram_mb"):
+        "UPDATE nodes SET vram_mb = (SELECT MAX(json_extract(value, '$.vram_mb')) "
+        "FROM json_each(nodes.hardware, '$.gpus'))",
+    ("runs", "updated_at"): "UPDATE runs SET updated_at = created_at",
+    ("tasks", "lease_id"):
+        "UPDATE tasks SET attempt = 1, (lease_id, claimed_by) = "
+        "(SELECT lease_id, node_id FROM leases WHERE leases.task_id = tasks.task_id) "
+        "WHERE task_id IN (SELECT task_id FROM leases)",
+}
+
+# Version 2 keyed artifacts on (run, role, filename). Rows that share a filename
+# across roles would collide on the new key, so later ones get a distinct kind.
+_COPY_ARTIFACTS = """
+INSERT INTO artifacts (artifact_id, run_id, task_id, node_id, role, kind, filename,
+                       rel_path, content_type, size_bytes, sha256, created_at)
+SELECT artifact_id, run_id, task_id, node_id, role,
+       CASE ROW_NUMBER() OVER (
+                PARTITION BY run_id, IFNULL(task_id, ''), filename COLLATE NOCASE
+                ORDER BY created_at, artifact_id)
+            WHEN 1 THEN 'output' ELSE 'dup-' || rowid END,
+       filename, path, 'application/octet-stream', size_bytes, sha256, created_at
+FROM artifacts_v2
+"""
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _statements(sql: str):
+    # executescript() would commit part-way, so statements are run one at a time.
+    buffer = ""
+    for line in sql.splitlines(keepends=True):
+        buffer += line
+        if sqlite3.complete_statement(buffer):
+            yield buffer
+            buffer = ""
+
+
+def _upgrade(conn: sqlite3.Connection) -> None:
+    for table, renames in RENAMED_COLUMNS.items():
+        for old, new in renames.items():
+            if old in _columns(conn, table):
+                conn.execute(f"ALTER TABLE {table} RENAME COLUMN {old} TO {new}")
+    added = set()
+    for table, columns in ADDED_COLUMNS.items():
+        present = _columns(conn, table)
+        for name, ddl in columns.items():
+            if present and name not in present:  # An absent table is created whole.
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+                added.add((table, name))
+    # A table constraint cannot be altered away, so artifacts is rebuilt.
+    present = _columns(conn, "artifacts")
+    rebuild = bool(present) and "kind" not in present
+    if rebuild:
+        conn.execute("ALTER TABLE artifacts RENAME TO artifacts_v2")
+    conn.execute("DROP INDEX IF EXISTS idx_tasks_queue")  # Now idx_tasks_claim.
+    for statement in _statements(SCHEMA_PATH.read_text(encoding="utf-8")):
+        conn.execute(statement)
+    if rebuild:
+        conn.execute(_COPY_ARTIFACTS)
+        conn.execute("DROP TABLE artifacts_v2")  # Nothing references artifacts.
+    for key, statement in BACKFILLS.items():
+        if key in added:
+            conn.execute(statement)
+
+
+def init_db(conn: sqlite3.Connection) -> None:
+    """Bring the database to SCHEMA_VERSION, or leave it untouched on failure."""
+    conn.execute("PRAGMA journal_mode=WAL")  # Persisted; not allowed in a transaction.
+    # IMMEDIATE so two processes starting together cannot both upgrade.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        _upgrade(conn)
+        conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")

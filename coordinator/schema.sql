@@ -1,0 +1,97 @@
+-- Coordinator schema, version 3. Applied by migrate.init_db() on every start, so
+-- every statement must be idempotent. A new column on an existing table also
+-- needs an entry in migrate.ADDED_COLUMNS.
+
+CREATE TABLE IF NOT EXISTS nodes (
+    node_id           TEXT PRIMARY KEY,
+    hardware          TEXT NOT NULL,
+    compute_enabled   INTEGER NOT NULL DEFAULT 0,
+    last_seen         REAL NOT NULL,      -- latest register or heartbeat; drives "online"
+    registered_at     REAL,               -- first registration
+    last_heartbeat_at REAL,               -- NULL until the first heartbeat
+    active_model      TEXT,
+    backend           TEXT,               -- e.g. ollama, huggingface
+    vram_mb           INTEGER
+);
+
+-- declared: the worker says it can. approved: the operator allows it.
+-- Only approved roles can claim role-restricted tasks.
+CREATE TABLE IF NOT EXISTS node_roles (
+    node_id     TEXT NOT NULL REFERENCES nodes(node_id) ON DELETE CASCADE,
+    role        TEXT NOT NULL,
+    declared    INTEGER NOT NULL DEFAULT 1,
+    approved    INTEGER NOT NULL DEFAULT 0,
+    approved_at REAL,
+    PRIMARY KEY (node_id, role)
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+    run_id      TEXT PRIMARY KEY,
+    topic       TEXT NOT NULL,
+    topic_slug  TEXT NOT NULL,
+    repo        TEXT,
+    branch      TEXT,
+    stage       TEXT NOT NULL DEFAULT 'FAN_OUT' CHECK (stage IN
+                ('FAN_OUT', 'ISOLATE', 'RUN', 'GOVERN', 'TRACE', 'REACH', 'BLOCKED')),
+    status      TEXT NOT NULL,
+    max_retries INTEGER NOT NULL DEFAULT 2,
+    spec        TEXT NOT NULL,
+    run_dir     TEXT NOT NULL UNIQUE,     -- relative to the runs root, '/' separated
+    created_at  REAL NOT NULL,
+    updated_at  REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+    task_id        TEXT PRIMARY KEY,
+    topic          TEXT NOT NULL,
+    payload        TEXT NOT NULL,
+    stage          TEXT NOT NULL,
+    status         TEXT NOT NULL,
+    created_at     REAL NOT NULL,
+    run_id         TEXT REFERENCES runs(run_id),
+    role           TEXT,
+    parent_task_id TEXT REFERENCES tasks(task_id),
+    attempt        INTEGER NOT NULL DEFAULT 0,  -- number of times claimed
+    verdict        TEXT,
+    claimed_by     TEXT REFERENCES nodes(node_id),
+    claimed_at     REAL,
+    lease_id       TEXT                         -- active lease only, else NULL
+);
+
+-- The authority on whether a lease is live; tasks.lease_id mirrors it.
+CREATE TABLE IF NOT EXISTS leases (
+    lease_id   TEXT PRIMARY KEY,
+    task_id    TEXT NOT NULL UNIQUE REFERENCES tasks(task_id),
+    node_id    TEXT NOT NULL REFERENCES nodes(node_id),
+    expires_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS artifacts (
+    artifact_id  TEXT PRIMARY KEY,
+    run_id       TEXT NOT NULL REFERENCES runs(run_id),
+    task_id      TEXT REFERENCES tasks(task_id),
+    node_id      TEXT REFERENCES nodes(node_id),
+    role         TEXT NOT NULL,
+    kind         TEXT NOT NULL DEFAULT 'output',
+    -- NOCASE: Windows treats names differing only in case as the same file.
+    filename     TEXT NOT NULL COLLATE NOCASE,
+    rel_path     TEXT NOT NULL UNIQUE COLLATE NOCASE,  -- relative to the runs root
+    content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+    size_bytes   INTEGER NOT NULL,
+    sha256       TEXT NOT NULL,
+    created_at   REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS events (
+    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts   REAL NOT NULL,
+    type TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+
+-- IFNULL because NULLs never collide in a UNIQUE index (uploads without a task).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_artifacts_identity
+    ON artifacts(run_id, IFNULL(task_id, ''), kind, filename);
+CREATE INDEX IF NOT EXISTS idx_tasks_claim ON tasks(status, created_at, role);
+CREATE INDEX IF NOT EXISTS idx_tasks_run ON tasks(run_id);
+CREATE INDEX IF NOT EXISTS idx_runs_created ON runs(created_at);

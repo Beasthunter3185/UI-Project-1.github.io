@@ -9,7 +9,7 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from . import leases, routes, telemetry
+from . import artifacts, leases, routes, telemetry
 from .config import Settings, load_settings
 from .db import DEFAULT_DB_PATH, Database
 
@@ -31,7 +31,8 @@ async def _sweep_loop(db: Database) -> None:
         await asyncio.sleep(SWEEP_SECONDS)
 
 
-def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH) -> FastAPI:
+def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH,
+               runs_root: Path = artifacts.DEFAULT_RUNS_ROOT) -> FastAPI:
     settings = settings or load_settings()
 
     @asynccontextmanager
@@ -43,6 +44,7 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     app = FastAPI(title="Coordinator", lifespan=lifespan)
     app.state.settings = settings
     app.state.db = Database(db_path)
+    app.state.runs_root = Path(runs_root)
     app.include_router(routes.router)
     app.include_router(telemetry.router)
 
@@ -53,6 +55,14 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     @app.exception_handler(leases.NotFound)
     async def not_found(_, exc):
         return JSONResponse({"detail": str(exc)}, status_code=404)
+
+    @app.exception_handler(artifacts.UnsafePath)
+    async def unsafe_path(_, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=422)
+
+    @app.exception_handler(artifacts.TooLarge)
+    async def too_large(_, exc):
+        return JSONResponse({"detail": str(exc)}, status_code=413)
 
     return app
 

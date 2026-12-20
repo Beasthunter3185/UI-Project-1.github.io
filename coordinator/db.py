@@ -1,4 +1,7 @@
-"""SQLite (WAL) storage: schema, transactions and the event log."""
+"""SQLite (WAL) storage: connection setup and row-level helpers.
+
+Helpers take a connection that is inside Database.transaction().
+"""
 
 import json
 import sqlite3
@@ -6,58 +9,37 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-DEFAULT_DB_PATH = Path(__file__).with_name("state.db")
+from . import migrate
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS nodes (
-    node_id TEXT PRIMARY KEY,
-    hardware TEXT NOT NULL,
-    compute_enabled INTEGER NOT NULL DEFAULT 0,
-    last_seen REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS tasks (
-    task_id TEXT PRIMARY KEY,
-    topic TEXT NOT NULL,
-    payload TEXT NOT NULL,
-    stage TEXT NOT NULL,
-    status TEXT NOT NULL,
-    created_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS leases (
-    lease_id TEXT PRIMARY KEY,
-    task_id TEXT NOT NULL UNIQUE REFERENCES tasks(task_id),
-    node_id TEXT NOT NULL REFERENCES nodes(node_id),
-    expires_at REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    ts REAL NOT NULL,
-    type TEXT NOT NULL,
-    data TEXT NOT NULL
-);
-"""
+DEFAULT_DB_PATH = Path(__file__).with_name("state.db")
+BUSY_TIMEOUT_MS = 5000
+
+def connect(path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
+    return conn
+
+
+def init_db(path: Path) -> None:
+    """Create or upgrade the database. Safe to run repeatedly."""
+    conn = connect(path)
+    try:
+        migrate.init_db(conn)
+    finally:
+        conn.close()
 
 
 class Database:
     def __init__(self, path: Path = DEFAULT_DB_PATH):
         self.path = Path(path)
-        conn = self._connect()
-        try:
-            conn.execute("PRAGMA journal_mode=WAL")  # Persisted in the database file.
-            conn.executescript(SCHEMA)
-        finally:
-            conn.close()
-
-    def _connect(self) -> sqlite3.Connection:
-        # One connection per operation keeps threadpool requests independent.
-        conn = sqlite3.connect(self.path, timeout=5.0, isolation_level=None)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys=ON")
-        return conn
+        init_db(self.path)
 
     @contextmanager
     def transaction(self):
-        conn = self._connect()
+        # One connection per operation keeps threadpool requests independent.
+        conn = connect(self.path)
         try:
             # IMMEDIATE takes the write lock up front, so check-then-write (task
             # claims, lease validation) cannot interleave with another request.
@@ -72,7 +54,7 @@ class Database:
             conn.close()
 
     def events_after(self, last_id: int, limit: int = 100) -> list[sqlite3.Row]:
-        conn = self._connect()
+        conn = connect(self.path)
         try:
             return conn.execute(
                 "SELECT * FROM events WHERE id > ? ORDER BY id LIMIT ?", (last_id, limit)
@@ -86,3 +68,159 @@ def add_event(conn: sqlite3.Connection, type_: str, **data) -> None:
         "INSERT INTO events (ts, type, data) VALUES (?, ?, ?)",
         (time.time(), type_, json.dumps(data)),
     )
+
+
+def _insert(conn: sqlite3.Connection, table: str, values: dict) -> None:
+    # Table and column names come only from this codebase, never from a request.
+    conn.execute(
+        f"INSERT INTO {table} ({', '.join(values)}) "
+        f"VALUES ({', '.join('?' * len(values))})",
+        tuple(values.values()),
+    )
+
+
+def _one(conn, sql: str, *args) -> sqlite3.Row | None:
+    return conn.execute(sql, args).fetchone()
+
+
+def _all(conn, sql: str, *args) -> list[sqlite3.Row]:
+    return conn.execute(sql, args).fetchall()
+
+
+# --- nodes and node_roles ---
+
+def node_row(conn, node_id: str):
+    return _one(conn, "SELECT * FROM nodes WHERE node_id = ?", node_id)
+
+
+def node_rows(conn):
+    return _all(conn, "SELECT * FROM nodes ORDER BY node_id")
+
+
+def upsert_node(conn, node_id: str, hardware: dict, now: float, meta: dict) -> None:
+    """Insert or refresh a node; compute is always left OFF."""
+    conn.execute(
+        "INSERT INTO nodes (node_id, hardware, compute_enabled, last_seen, registered_at, "
+        "active_model, backend, vram_mb) VALUES (:node_id, :hardware, 0, :now, :now, "
+        ":active_model, :backend, :vram_mb) ON CONFLICT(node_id) DO UPDATE SET "
+        "hardware = excluded.hardware, compute_enabled = 0, last_seen = excluded.last_seen, "
+        "active_model = excluded.active_model, backend = excluded.backend, "
+        "vram_mb = excluded.vram_mb",
+        {"node_id": node_id, "hardware": json.dumps(hardware), "now": now, **meta},
+    )
+
+
+def touch_heartbeat(conn, node_id: str, now: float, meta: dict) -> None:
+    """Record a heartbeat. Metadata that was not sent keeps its stored value."""
+    conn.execute(
+        "UPDATE nodes SET last_seen = :now, last_heartbeat_at = :now, "
+        "active_model = COALESCE(:active_model, active_model), "
+        "backend = COALESCE(:backend, backend), vram_mb = COALESCE(:vram_mb, vram_mb) "
+        "WHERE node_id = :node_id", {"node_id": node_id, "now": now, **meta})
+
+
+def role_rows(conn, node_id: str):
+    return _all(conn, "SELECT * FROM node_roles WHERE node_id = ? ORDER BY role", node_id)
+
+
+def _keep_only_roles(conn, node_id: str, roles: list[str]) -> None:
+    for row in role_rows(conn, node_id):
+        if row["role"] not in roles:
+            conn.execute("DELETE FROM node_roles WHERE node_id = ? AND role = ?",
+                         (node_id, row["role"]))
+
+
+def declare_roles(conn, node_id: str, roles: list[str]) -> None:
+    """The worker's list is what it can do; a withdrawn role loses its approval."""
+    _keep_only_roles(conn, node_id, roles)
+    for role in set(roles):
+        conn.execute(
+            "INSERT INTO node_roles (node_id, role, declared) VALUES (?, ?, 1) "
+            "ON CONFLICT(node_id, role) DO UPDATE SET declared = 1", (node_id, role))
+
+
+def approve_roles(conn, node_id: str, roles: list[str], now: float) -> None:
+    """The operator's list is exactly what is allowed."""
+    _keep_only_roles(conn, node_id, roles)
+    for role in set(roles):
+        conn.execute(
+            "INSERT INTO node_roles (node_id, role, declared, approved, approved_at) "
+            "VALUES (?, ?, 0, 1, ?) ON CONFLICT(node_id, role) DO UPDATE SET "
+            "approved = 1, approved_at = excluded.approved_at", (node_id, role, now))
+
+
+# --- runs, tasks and artifacts ---
+
+def insert_run(conn, values: dict) -> None:
+    _insert(conn, "runs", {**values, "spec": json.dumps(values["spec"])})
+
+
+def run_row(conn, run_id: str):
+    return _one(conn, "SELECT * FROM runs WHERE run_id = ?", run_id)
+
+
+def run_rows(conn, limit: int, offset: int):
+    return _all(conn, "SELECT * FROM runs ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                limit, offset)
+
+
+def touch_run(conn, run_id: str, now: float) -> None:
+    conn.execute("UPDATE runs SET updated_at = ? WHERE run_id = ?", (now, run_id))
+
+
+def insert_task(conn, values: dict) -> None:
+    _insert(conn, "tasks", {**values, "payload": json.dumps(values["payload"])})
+
+
+def task_row(conn, task_id: str):
+    return _one(conn, "SELECT * FROM tasks WHERE task_id = ?", task_id)
+
+
+def task_rows_for_run(conn, run_id: str):
+    return _all(conn, "SELECT * FROM tasks WHERE run_id = ? ORDER BY created_at", run_id)
+
+
+def next_claimable_task(conn, node_id: str, status: str):
+    """Oldest task this node may take: role approved, and its run not BLOCKED."""
+    return _one(
+        conn,
+        "SELECT t.task_id FROM tasks t LEFT JOIN runs r ON r.run_id = t.run_id "
+        "WHERE t.status = ? AND IFNULL(r.stage, '') != 'BLOCKED' AND (t.role IS NULL "
+        "OR t.role IN (SELECT role FROM node_roles WHERE node_id = ? AND approved = 1)) "
+        "ORDER BY t.created_at LIMIT 1", status, node_id)
+
+
+def mark_claimed(conn, task_id: str, node_id: str, lease_id: str, now: float) -> None:
+    conn.execute(
+        "UPDATE tasks SET claimed_by = ?, claimed_at = ?, lease_id = ?, "
+        "attempt = attempt + 1 WHERE task_id = ?", (node_id, now, lease_id, task_id))
+
+
+def artifact_row(conn, run_id: str, artifact_id: str):
+    return _one(conn, "SELECT * FROM artifacts WHERE run_id = ? AND artifact_id = ?",
+                run_id, artifact_id)
+
+
+def find_artifact(conn, run_id: str, task_id: str | None, kind: str, filename: str):
+    """Look up by identity, matching idx_artifacts_identity."""
+    return _one(conn, "SELECT * FROM artifacts WHERE run_id = ? AND IFNULL(task_id, '') = ? "
+                "AND kind = ? AND filename = ?", run_id, task_id or "", kind, filename)
+
+
+def artifact_at(conn, rel_path: str):
+    return _one(conn, "SELECT * FROM artifacts WHERE rel_path = ?", rel_path)
+
+
+def artifact_rows_for_run(conn, run_id: str):
+    return _all(conn, "SELECT * FROM artifacts WHERE run_id = ? ORDER BY role, kind, filename",
+                run_id)
+
+
+def save_artifact(conn, values: dict) -> None:
+    """Insert, or overwrite the metadata of an existing artifact with the same id."""
+    updated = conn.execute(
+        "UPDATE artifacts SET node_id = :node_id, content_type = :content_type, "
+        "size_bytes = :size_bytes, sha256 = :sha256, created_at = :created_at "
+        "WHERE artifact_id = :artifact_id", values)
+    if not updated.rowcount:
+        _insert(conn, "artifacts", values)

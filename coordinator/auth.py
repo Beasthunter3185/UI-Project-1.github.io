@@ -19,7 +19,7 @@ def _authorize(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None,
     *allowed: str,
-) -> None:
+) -> str:
     settings = request.app.state.settings
     tokens = {"worker": settings.worker_auth_token,
               "dashboard": settings.dashboard_auth_token}
@@ -33,6 +33,7 @@ def _authorize(
                             headers={"WWW-Authenticate": "Bearer"})
     if role not in allowed:
         raise HTTPException(403, "token not permitted for this endpoint")
+    return role
 
 
 def require_worker(
@@ -54,5 +55,6 @@ def require_any(
     # Both read the same header; declaring both lists either token in OpenAPI.
     worker: HTTPAuthorizationCredentials | None = Depends(worker_bearer),
     dashboard: HTTPAuthorizationCredentials | None = Depends(dashboard_bearer),
-) -> None:
-    _authorize(request, worker or dashboard, "worker", "dashboard")
+) -> str:
+    """Return which role authenticated, for routes whose rules differ by role."""
+    return _authorize(request, worker or dashboard, "worker", "dashboard")
