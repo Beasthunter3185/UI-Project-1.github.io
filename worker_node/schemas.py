@@ -13,7 +13,10 @@ class TaskPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     prompt: str = Field(min_length=1)
-    model: str | None = Field(default=None, min_length=1)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    review: bool = False  # The model ends its answer with a VERDICT line.
+    rework_on_block: bool = False  # A review's BLOCK also sends the parent back.
+    critique: str | None = None  # Set by the coordinator on a reworked task.
 
 
 class TaskResult(BaseModel):

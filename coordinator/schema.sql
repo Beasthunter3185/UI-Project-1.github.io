@@ -1,4 +1,4 @@
--- Coordinator schema, version 3. Applied by migrate.init_db() on every start, so
+-- Coordinator schema, version 5. Applied by migrate.init_db() on every start, so
 -- every statement must be idempotent. A new column on an existing table also
 -- needs an entry in migrate.ADDED_COLUMNS.
 
@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS runs (
     topic       TEXT NOT NULL,
     topic_slug  TEXT NOT NULL,
     repo        TEXT,
-    branch      TEXT,
+    branch      TEXT,                     -- work branch
+    base_branch TEXT,
+    commit_sha  TEXT,
     stage       TEXT NOT NULL DEFAULT 'FAN_OUT' CHECK (stage IN
                 ('FAN_OUT', 'ISOLATE', 'RUN', 'GOVERN', 'TRACE', 'REACH', 'BLOCKED')),
     status      TEXT NOT NULL,
@@ -38,7 +40,8 @@ CREATE TABLE IF NOT EXISTS runs (
     spec        TEXT NOT NULL,
     run_dir     TEXT NOT NULL UNIQUE,     -- relative to the runs root, '/' separated
     created_at  REAL NOT NULL,
-    updated_at  REAL NOT NULL DEFAULT 0
+    updated_at  REAL NOT NULL DEFAULT 0,
+    reported_at REAL                      -- updated_at covered by summary.md
 );
 
 CREATE TABLE IF NOT EXISTS tasks (
@@ -55,7 +58,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     verdict        TEXT,
     claimed_by     TEXT REFERENCES nodes(node_id),
     claimed_at     REAL,
-    lease_id       TEXT                         -- active lease only, else NULL
+    lease_id       TEXT,                        -- active lease only, else NULL
+    failures       INTEGER NOT NULL DEFAULT 0   -- rejected attempts (retry cap)
 );
 
 -- The authority on whether a lease is live; tasks.lease_id mirrors it.

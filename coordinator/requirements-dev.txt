@@ -1,3 +1,4 @@
 -r requirements.txt
+-r ../worker_node/requirements.txt
 pytest>=8
 httpx>=0.27

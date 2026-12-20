@@ -7,11 +7,14 @@ from pydantic import BaseModel
 
 from coordinator.models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest,
                                 HeartbeatRequest, HeartbeatResponse, Node,
-                                RegisterRequest, Stage, Task)
+                                RegisterRequest, Stage, Task, UploadLease, UploadLeaseRequest,
+                                Verdict, VerdictRequest)
 
 from .schemas import LeaseLost
 
 Reply = TypeVar("Reply", bound=BaseModel)
+# Run artifacts are JSON results; sent as a raw body, not multipart.
+_UPLOAD_TYPE = "application/json"
 
 
 class CoordinatorError(Exception):
@@ -26,6 +29,10 @@ class UnknownNode(CoordinatorError):
     """HTTP 404: the coordinator does not know this node (or task)."""
 
 
+class UploadRejected(CoordinatorError):
+    """The coordinator will never accept this upload, so do not retry."""
+
+
 class CoordinatorClient:
     def __init__(self, base_url: str, token: str, node_id: str):
         self.node_id = node_id
@@ -34,32 +41,61 @@ class CoordinatorClient:
             base_url=base_url, headers={"Authorization": f"Bearer {token}"},
             timeout=10, trust_env=False)
 
+    @staticmethod
+    def _check(response: httpx.Response, path: str) -> None:
+        if response.status_code == 409:
+            raise LeaseLost(response.text[:200])
+        if response.status_code in (401, 403):
+            raise AuthError(f"coordinator rejected WORKER_AUTH_TOKEN ({response.status_code})")
+        if response.status_code == 404:
+            raise UnknownNode(response.text[:200])
+        if not response.is_success:
+            raise CoordinatorError(f"HTTP {response.status_code} from {path}")
+
     async def _post(self, path: str, body: BaseModel, reply: type[Reply]) -> Reply:
         try:
             response = await self._http.post(path, json=body.model_dump(mode="json"))
-            if response.status_code == 409:
-                raise LeaseLost(response.text[:200])
-            if response.status_code in (401, 403):
-                raise AuthError(f"coordinator rejected WORKER_AUTH_TOKEN ({response.status_code})")
-            if response.status_code == 404:
-                raise UnknownNode(response.text[:200])
-            if not response.is_success:
-                raise CoordinatorError(f"HTTP {response.status_code} from {path}")
+            self._check(response, path)
             return reply.model_validate_json(response.content)
         except (httpx.HTTPError, ValueError) as exc:
             raise CoordinatorError(f"{path}: {exc!r}") from exc
 
-    async def register(self, hardware: dict) -> Node:
-        body = RegisterRequest(node_id=self.node_id, hardware=hardware)
+    async def register(self, hardware: dict, **capabilities) -> Node:
+        body = RegisterRequest(node_id=self.node_id, hardware=hardware, **capabilities)
         return await self._post("/nodes/register", body, Node)
 
-    async def heartbeat(self, lease_ids: list[str]) -> HeartbeatResponse:
-        return await self._post(f"/nodes/{self.node_id}/heartbeat",
-                                HeartbeatRequest(lease_ids=lease_ids), HeartbeatResponse)
+    async def heartbeat(self, lease_ids: list[str], **capabilities) -> HeartbeatResponse:
+        body = HeartbeatRequest(lease_ids=lease_ids, **capabilities)
+        return await self._post(f"/nodes/{self.node_id}/heartbeat", body, HeartbeatResponse)
 
     async def claim(self) -> ClaimResponse:
         return await self._post("/tasks/claim", ClaimRequest(node_id=self.node_id),
                                 ClaimResponse)
+
+    async def upload(self, run_id: str, task_id: str, lease_id: str, role: str,
+                     filename: str, data: bytes) -> None:
+        path = f"/runs/{run_id}/artifacts"
+        headers = {"X-Task-Id": task_id, "X-Node-Id": self.node_id,
+                   "X-Lease-Id": lease_id, "Content-Type": _UPLOAD_TYPE}
+        try:
+            response = await self._http.post(
+                path, content=data, headers=headers, timeout=60,
+                params={"role": role, "filename": filename})
+        except httpx.HTTPError as exc:
+            raise CoordinatorError(f"{path}: {exc!r}") from exc
+        if response.status_code in (404, 413, 422):
+            raise UploadRejected(f"HTTP {response.status_code}: {response.text[:200]}")
+        self._check(response, path)
+
+    async def upload_lease(self, task_id: str, sha256: str) -> UploadLease:
+        body = UploadLeaseRequest(node_id=self.node_id, sha256=sha256)
+        return await self._post(f"/tasks/{task_id}/upload-lease", body, UploadLease)
+
+    async def verdict(self, task_id: str, lease_id: str, verdict: Verdict,
+                      reason: str = "", critique: str = "") -> Task:
+        body = VerdictRequest(node_id=self.node_id, lease_id=lease_id, verdict=verdict,
+                              reason=reason[:500], critique=critique[:8000])
+        return await self._post(f"/tasks/{task_id}/verdict", body, Task)
 
     async def advance(self, task_id: str, lease_id: str, to_stage: Stage) -> Task:
         body = AdvanceRequest(node_id=self.node_id, lease_id=lease_id, to_stage=to_stage)

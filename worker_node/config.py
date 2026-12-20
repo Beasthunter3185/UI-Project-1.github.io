@@ -16,7 +16,11 @@ class WorkerSettings(BaseModel):
     # Goes into URL paths, so only safe characters are accepted.
     node_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
     ollama_url: HttpUrl = HttpUrl("http://127.0.0.1:11434")
-    default_model: str = Field(default="llama3.2", min_length=1)
+    default_model: str = Field(default="llama3.2", min_length=1, max_length=200)
+    backend: str = Field(default="ollama", min_length=1, max_length=40)
+    upload_retry_seconds: float = Field(default=2, ge=0)
+    generate_attempts: int = Field(default=3, ge=1, le=5)
+    generate_retry_seconds: float = Field(default=2, ge=0, le=30)
     heartbeat_seconds: float = Field(default=HEARTBEAT_SECONDS, gt=0)
     # May be shortened, but never outlive the coordinator's own lease.
     lease_ttl_seconds: float = Field(default=LEASE_TTL_SECONDS, gt=0, le=LEASE_TTL_SECONDS)
@@ -36,6 +40,7 @@ ENV_NAMES = {
     "node_id": "NODE_ID",
     "ollama_url": "OLLAMA_URL",
     "default_model": "OLLAMA_MODEL",
+    "backend": "WORKER_BACKEND",
     "heartbeat_seconds": "HEARTBEAT_SECONDS",
     "lease_ttl_seconds": "LEASE_TTL_SECONDS",
 }

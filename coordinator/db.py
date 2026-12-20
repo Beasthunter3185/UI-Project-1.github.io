@@ -181,19 +181,22 @@ def task_rows_for_run(conn, run_id: str):
 
 
 def next_claimable_task(conn, node_id: str, status: str):
-    """Oldest task this node may take: role approved, and its run not BLOCKED."""
+    """Oldest task this node may take: role approved, run not BLOCKED, and for a
+    review, its parent finished."""
     return _one(
         conn,
         "SELECT t.task_id FROM tasks t LEFT JOIN runs r ON r.run_id = t.run_id "
         "WHERE t.status = ? AND IFNULL(r.stage, '') != 'BLOCKED' AND (t.role IS NULL "
         "OR t.role IN (SELECT role FROM node_roles WHERE node_id = ? AND approved = 1)) "
+        "AND NOT (IFNULL(json_type(t.payload, '$.review'), '') = 'true' AND EXISTS "
+        "(SELECT 1 FROM tasks p WHERE p.task_id = t.parent_task_id AND p.status != 'done')) "
         "ORDER BY t.created_at LIMIT 1", status, node_id)
 
 
 def mark_claimed(conn, task_id: str, node_id: str, lease_id: str, now: float) -> None:
     conn.execute(
         "UPDATE tasks SET claimed_by = ?, claimed_at = ?, lease_id = ?, "
-        "attempt = attempt + 1 WHERE task_id = ?", (node_id, now, lease_id, task_id))
+        "attempt = attempt + 1, verdict = NULL WHERE task_id = ?", (node_id, now, lease_id, task_id))
 
 
 def artifact_row(conn, run_id: str, artifact_id: str):

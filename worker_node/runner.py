@@ -11,6 +11,10 @@ class RunnerError(Exception):
     """The backend could not produce a complete response."""
 
 
+class TransientRunnerError(RunnerError):
+    """Connection trouble, a timeout or a server error: worth trying again."""
+
+
 class Runner(Protocol):
     async def list_models(self) -> list[str]:
         """Installed models. Raises RunnerError if the backend is unreachable."""
@@ -48,7 +52,8 @@ class OllamaRunner:
             async with self._http.stream("POST", "/api/generate", json=body) as response:
                 if response.is_error:
                     detail = (await response.aread()).decode(errors="replace")[:200]
-                    raise RunnerError(f"Ollama HTTP {response.status_code}: {detail}")
+                    kind = TransientRunnerError if response.status_code >= 500 else RunnerError
+                    raise kind(f"Ollama HTTP {response.status_code}: {detail}")
                 async for line in response.aiter_lines():
                     check()
                     if not line:
@@ -59,9 +64,11 @@ class OllamaRunner:
                     parts.append(chunk.get("response", ""))
                     if chunk.get("done"):
                         return "".join(parts)
+        except httpx.TransportError as exc:  # Refused, reset or timed out.
+            raise TransientRunnerError(f"Ollama unreachable: {exc!r}") from exc
         except (httpx.HTTPError, ValueError) as exc:
             raise RunnerError(f"Ollama stream failed: {exc!r}") from exc
-        raise RunnerError("Ollama stream ended before completion")
+        raise TransientRunnerError("Ollama stream ended before completion")
 
     async def aclose(self) -> None:
         await self._http.aclose()

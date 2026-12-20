@@ -11,7 +11,8 @@ import uuid
 from . import db
 from .db import add_event
 from .models import (LEASE_TTL_SECONDS, NODE_ONLINE_TTL_SECONDS, Lease, Node,
-                     NodeStatus, Stage, StageTransition, Task, TaskStatus)
+                     NodeStatus, Stage, StageTransition, Task, TaskStatus, Verdict)
+from .runstate import sync_run
 
 
 class LeaseError(Exception):
@@ -54,8 +55,11 @@ def get_task(conn: sqlite3.Connection, task_id: str) -> Task:
     return to_task(row)
 
 
-def _requeue(conn: sqlite3.Connection, lease: sqlite3.Row, reason: str) -> None:
+def requeue(conn: sqlite3.Connection, lease: sqlite3.Row, reason: str) -> None:
     conn.execute("DELETE FROM leases WHERE lease_id = ?", (lease["lease_id"],))
+    task = get_task(conn, lease["task_id"])
+    if task.status != TaskStatus.LEASED:
+        return  # A deferred-upload lease on a finished task just lapses.
     # Partial work is discarded, so the next holder restarts from the first stage.
     conn.execute(
         "UPDATE tasks SET status = ?, stage = ?, claimed_by = NULL, claimed_at = NULL, "
@@ -64,18 +68,19 @@ def _requeue(conn: sqlite3.Connection, lease: sqlite3.Row, reason: str) -> None:
     )
     add_event(conn, "task.requeued", task_id=lease["task_id"],
               node_id=lease["node_id"], reason=reason)
+    sync_run(conn, task.run_id)
 
 
 def expire_stale(conn: sqlite3.Connection) -> None:
     rows = conn.execute("SELECT * FROM leases WHERE expires_at <= ?", (time.time(),))
     for lease in rows.fetchall():
-        _requeue(conn, lease, "lease_expired")
+        requeue(conn, lease, "lease_expired")
 
 
 def release_node(conn: sqlite3.Connection, node_id: str, reason: str) -> None:
     rows = conn.execute("SELECT * FROM leases WHERE node_id = ?", (node_id,))
     for lease in rows.fetchall():
-        _requeue(conn, lease, reason)
+        requeue(conn, lease, reason)
 
 
 def _gpu_vram(hardware: dict) -> int | None:
@@ -118,7 +123,7 @@ def update_roles(conn: sqlite3.Connection, node_id: str, roles: list[str]) -> No
         (node_id,)).fetchall()
     for lease in held:
         if lease["role"] and lease["role"] not in roles:
-            _requeue(conn, lease, "role_revoked")
+            requeue(conn, lease, "role_revoked")
     add_event(conn, "node.roles", node_id=node_id, roles=sorted(set(roles)))
     return get_node(conn, node_id)
 
@@ -159,7 +164,9 @@ def claim(conn: sqlite3.Connection, node_id: str):
     conn.execute("UPDATE tasks SET status = ? WHERE task_id = ?",
                  (TaskStatus.LEASED, lease.task_id))
     add_event(conn, "task.leased", task_id=lease.task_id, node_id=node_id)
-    return get_task(conn, lease.task_id), lease
+    task = get_task(conn, lease.task_id)
+    sync_run(conn, task.run_id)
+    return task, lease
 
 
 def require_lease(conn: sqlite3.Connection, task_id: str, node_id: str, lease_id: str) -> None:
@@ -175,6 +182,13 @@ def require_lease(conn: sqlite3.Connection, task_id: str, node_id: str, lease_id
         raise LeaseError("no active lease for this task")
 
 
+def require_running(conn, task_id: str, node_id: str, lease_id: str) -> None:
+    """require_lease, plus: an upload-only lease cannot change a finished task."""
+    require_lease(conn, task_id, node_id, lease_id)
+    if get_task(conn, task_id).status != TaskStatus.LEASED:
+        raise LeaseError("task is not running")
+
+
 def create_task(conn: sqlite3.Connection, topic: str, payload: dict,
                 run_id: str | None = None, role: str | None = None,
                 parent_task_id: str | None = None) -> Task:
@@ -186,13 +200,12 @@ def create_task(conn: sqlite3.Connection, topic: str, payload: dict,
                 created_at=time.time(), run_id=run_id, role=role,
                 parent_task_id=parent_task_id)
     db.insert_task(conn, task.model_dump(mode="json"))
-    if run_id is not None:
-        db.touch_run(conn, run_id, task.created_at)
+    sync_run(conn, run_id)
     add_event(conn, "task.created", task_id=task.task_id, stage=task.stage)
     return task
 
 
-def _finish(conn: sqlite3.Connection, task_id: str, status: TaskStatus) -> None:
+def finish(conn: sqlite3.Connection, task_id: str, status: TaskStatus) -> None:
     conn.execute("DELETE FROM leases WHERE task_id = ?", (task_id,))
     # claimed_by and claimed_at stay as the record of who finished it.
     conn.execute("UPDATE tasks SET status = ?, lease_id = NULL WHERE task_id = ?",
@@ -200,7 +213,7 @@ def _finish(conn: sqlite3.Connection, task_id: str, status: TaskStatus) -> None:
 
 
 def advance(conn, task_id: str, node_id: str, lease_id: str, to_stage: Stage) -> Task:
-    require_lease(conn, task_id, node_id, lease_id)
+    require_running(conn, task_id, node_id, lease_id)
     try:
         move = StageTransition(from_stage=get_task(conn, task_id).stage, to_stage=to_stage)
     except ValueError as exc:
@@ -209,13 +222,10 @@ def advance(conn, task_id: str, node_id: str, lease_id: str, to_stage: Stage) ->
     add_event(conn, "task.stage", task_id=task_id, node_id=node_id,
               from_stage=move.from_stage, to_stage=move.to_stage)
     if move.to_stage == Stage.REACH:
-        _finish(conn, task_id, TaskStatus.DONE)
+        # A worker that reports no verdict passed by reaching the end.
+        conn.execute("UPDATE tasks SET verdict = COALESCE(verdict, ?) WHERE task_id = ?",
+                     (Verdict.PASS, task_id))
+        finish(conn, task_id, TaskStatus.DONE)
         add_event(conn, "task.done", task_id=task_id, node_id=node_id)
-    return get_task(conn, task_id)
-
-
-def fail(conn, task_id: str, node_id: str, lease_id: str, reason: str) -> Task:
-    require_lease(conn, task_id, node_id, lease_id)
-    _finish(conn, task_id, TaskStatus.FAILED)
-    add_event(conn, "task.failed", task_id=task_id, node_id=node_id, reason=reason)
+    sync_run(conn, get_task(conn, task_id).run_id)
     return get_task(conn, task_id)

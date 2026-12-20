@@ -19,6 +19,7 @@ worker cannot connect.
 | `NODE_ID` | yes | | Unique per PC: letters, digits, `.`, `_`, `-` |
 | `OLLAMA_URL` | no | `http://127.0.0.1:11434` | Local Ollama server |
 | `OLLAMA_MODEL` | no | `llama3.2` | Used when a task names no model |
+| `WORKER_BACKEND` | no | `ollama` | Backend name reported to the coordinator |
 | `HEARTBEAT_SECONDS` | no | `20` | Must be shorter than the lease TTL |
 | `LEASE_TTL_SECONDS` | no | `60` | At most 60 |
 
@@ -40,10 +41,26 @@ python -m worker_node
 
 ## Tasks and results
 
-Task payload: `{"prompt": "...", "model": "..."}`, where `model` is optional.
-Output is saved on this PC as `worker_node/output/<task_id>.json`. It is not sent
-to the coordinator, and a task can show as failed or be re-run even though a file
-exists (for example if the lease is lost after the model finishes).
+Task payload: `{"prompt": "...", "model": "...", "review": false,
+"rework_on_block": false}`; only `prompt` is required.
+
+Output is always saved as `worker_node/output/<task_id>.json`. For a task in a
+run it is also uploaded as an artifact under the task's role (`worker` if none),
+up to 10 MiB, with three tries. If that fails the task still finishes, with
+verdict `WARN`, and is marked in `output/pending/`. While compute is ON the worker
+retries pending uploads every heartbeat interval.
+
+Verdicts: an empty answer is `FAIL`. With `"review": true` the model is asked to
+end with `VERDICT: PASS|WARN|FAIL|BLOCK`. `FAIL` retries up to the run's
+`max_retries`; `BLOCK`, or running out of retries, blocks the run.
+
+A review created with a `parent_task_id` waits for that task, reads its output
+from this PC, and on `FAIL` sends it back with the critique instead of retrying
+itself. `BLOCK` does the same only with `rework_on_block`.
+
+Model connection errors, timeouts and HTTP 5xx are retried with backoff, then the
+lease is released without counting a failure. The third release of one task
+counts as a `FAIL`.
 
 ## Stopping
 
@@ -52,4 +69,5 @@ exists (for example if the lease is lost after the model finishes).
 - **Ctrl+C:** releases leases and leaves the node OFF.
 - **Crash, closed window or lost network:** the lease expires after 60 s.
 
-Only NVIDIA GPUs are detected in the hardware profile.
+GPU memory is read from `nvidia-smi`, `rocm-smi` or the Windows display driver
+registry. If none works, `vram_mb` is reported as null.

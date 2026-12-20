@@ -1,0 +1,144 @@
+"""Verdicts, the retry cap, review rework, unblocking and deferred-upload leases."""
+
+import json
+import time
+import uuid
+
+from . import db, leases
+from .models import (LEASE_TTL_SECONDS, Lease, RunStage, Stage, Task, TaskStatus,
+                     UploadLease, Verdict)
+from .runstate import sync_run
+
+CRITIQUE_LIMIT = 8000
+
+
+def _reopen(conn, task: Task, reason: str) -> None:
+    """Queue a task again from the first stage, whatever state it is in."""
+    lease = conn.execute("SELECT * FROM leases WHERE task_id = ?", (task.task_id,)).fetchone()
+    if lease is not None and task.status == TaskStatus.LEASED:
+        leases.requeue(conn, lease, reason)
+        return
+    # A finished task may still hold a deferred-upload lease.
+    conn.execute("DELETE FROM leases WHERE task_id = ?", (task.task_id,))
+    conn.execute(
+        "UPDATE tasks SET status = ?, stage = ?, claimed_by = NULL, claimed_at = NULL, "
+        "lease_id = NULL WHERE task_id = ?", (TaskStatus.QUEUED, Stage.FAN_OUT, task.task_id))
+    db.add_event(conn, "task.requeued", task_id=task.task_id, reason=reason)
+
+
+def _reviews_of(conn, task: Task) -> list[Task]:
+    rows = conn.execute("SELECT * FROM tasks WHERE parent_task_id = ?", (task.task_id,))
+    return [t for t in map(leases.to_task, rows.fetchall()) if t.payload.get("review") is True]
+
+
+def _retry_cap(conn, run_id: str | None) -> int:
+    run = db.run_row(conn, run_id) if run_id else None
+    return run["max_retries"] if run else 0  # A task outside a run has no retries.
+
+
+def _count_failure(conn, task_id: str) -> int:
+    conn.execute("UPDATE tasks SET failures = failures + 1 WHERE task_id = ?", (task_id,))
+    return db.task_row(conn, task_id)["failures"]
+
+
+def _rework(conn, review: Task, critique: str) -> None:
+    """Send the reviewed task back with the critique; the review then runs again.
+
+    Rework and the parent's own failures share one budget, runs.max_retries.
+    """
+    parent = leases.get_task(conn, review.parent_task_id)
+    exhausted = _count_failure(conn, parent.task_id) > _retry_cap(conn, parent.run_id)
+    payload = {**parent.payload, "critique": critique[:CRITIQUE_LIMIT]}
+    conn.execute("UPDATE tasks SET payload = ?, verdict = ? WHERE task_id = ?",
+                 (json.dumps(payload), Verdict.FAIL, parent.task_id))
+    db.add_event(conn, "task.rework", task_id=parent.task_id, run_id=parent.run_id,
+                 review_task_id=review.task_id, exhausted=exhausted)
+    if exhausted:
+        # Both are marked failed so that unblocking redoes the work and its review.
+        leases.finish(conn, review.task_id, TaskStatus.FAILED)
+        leases.finish(conn, parent.task_id, TaskStatus.FAILED)
+        return
+    # Every review of the old output is stale; claiming waits for the parent.
+    for other in _reviews_of(conn, parent):
+        if other.status != TaskStatus.FAILED:
+            _reopen(conn, other, "awaiting_rework")
+    _reopen(conn, parent, "rework")
+
+
+def record_verdict(conn, task_id: str, node_id: str, lease_id: str, verdict: Verdict,
+                   reason: str = "", critique: str = "") -> Task:
+    """PASS/WARN are stored and the worker carries on to REACH.
+
+    A review with a critique that returns FAIL (or BLOCK with payload
+    rework_on_block) sends its parent back. Otherwise FAIL retries this task
+    until runs.max_retries is used up, and BLOCK ends it at once.
+    """
+    leases.require_running(conn, task_id, node_id, lease_id)
+    task = leases.get_task(conn, task_id)
+    conn.execute("UPDATE tasks SET verdict = ? WHERE task_id = ?", (verdict, task_id))
+    db.add_event(conn, "task.verdict", task_id=task_id, run_id=task.run_id, node_id=node_id,
+                 role=task.role, verdict=verdict, attempt=task.attempt, reason=reason)
+    rejected = verdict in (Verdict.FAIL, Verdict.BLOCK)
+    rework = (rejected and task.payload.get("review") is True and task.parent_task_id
+              and critique.strip()
+              and (verdict == Verdict.FAIL or task.payload.get("rework_on_block") is True))
+    if rework:
+        _rework(conn, task, critique)
+    elif rejected:
+        # Only rejected attempts count; lease expiry and toggle-off do not.
+        if verdict == Verdict.FAIL and _count_failure(conn, task_id) <= _retry_cap(
+                conn, task.run_id):
+            _reopen(conn, task, "attempt_failed")
+        else:
+            leases.finish(conn, task_id, TaskStatus.FAILED)
+            db.add_event(conn, "task.failed", task_id=task_id, node_id=node_id, reason=reason)
+    sync_run(conn, task.run_id)
+    return leases.get_task(conn, task_id)
+
+
+def unblock(conn, run_id: str, note: str = "", add_retries: int = 0) -> None:
+    """Operator override: clear BLOCKED, requeue failed tasks with a fresh budget."""
+    run = db.run_row(conn, run_id)
+    if run is None:
+        raise leases.NotFound("unknown run")
+    if run["stage"] != RunStage.BLOCKED:
+        raise leases.LeaseError("run is not blocked")
+    # sync_run never leaves BLOCKED by itself, so clear it here first.
+    conn.execute("UPDATE runs SET stage = ?, status = 'running', "
+                 "max_retries = max_retries + ? WHERE run_id = ?",
+                 (Stage.FAN_OUT, add_retries, run_id))
+    tasks = [leases.to_task(row) for row in db.task_rows_for_run(conn, run_id)]
+    requeued = [t for t in tasks if t.status == TaskStatus.FAILED]
+    for task in requeued:
+        conn.execute("UPDATE tasks SET failures = 0, verdict = NULL WHERE task_id = ?",
+                     (task.task_id,))
+        _reopen(conn, task, "unblocked")
+        for review in _reviews_of(conn, task):
+            if review.status == TaskStatus.DONE:
+                _reopen(conn, review, "unblocked")
+    db.add_event(conn, "run.unblocked", run_id=run_id, note=note, add_retries=add_retries,
+                 requeued=[t.task_id for t in requeued])
+    sync_run(conn, run_id)
+
+
+def upload_lease(conn, task_id: str, node_id: str, sha256: str) -> UploadLease:
+    """A short lease so the node that finished a task can deliver its result late.
+
+    "refused" is final; a disabled node gets HTTP 409 and should try again later.
+    """
+    leases.expire_stale(conn)
+    if not leases.get_node(conn, node_id).compute_enabled:
+        raise leases.LeaseError("compute is disabled for this node")
+    row = db.task_row(conn, task_id)
+    if (row is None or row["run_id"] is None or row["claimed_by"] != node_id
+            or row["status"] not in (TaskStatus.DONE, TaskStatus.FAILED)):
+        return UploadLease(status="refused")
+    stored = db.find_artifact(conn, row["run_id"], task_id, "output", f"{task_id}.json")
+    if stored and stored["sha256"] == sha256:
+        return UploadLease(status="stored")
+    lease = Lease(lease_id=uuid.uuid4().hex, task_id=task_id, node_id=node_id,
+                  expires_at=time.time() + LEASE_TTL_SECONDS)
+    conn.execute("DELETE FROM leases WHERE task_id = ?", (task_id,))
+    conn.execute("INSERT INTO leases VALUES (?, ?, ?, ?)",
+                 (lease.lease_id, lease.task_id, lease.node_id, lease.expires_at))
+    return UploadLease(status="granted", lease=lease)

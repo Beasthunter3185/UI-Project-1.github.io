@@ -12,7 +12,7 @@ from collections.abc import AsyncIterable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .models import FILENAME_PATTERN, KIND_PATTERN, ROLE_PATTERN, is_reserved_name
+from .names import FILENAME_PATTERN, KIND_PATTERN, ROLE_PATTERN, is_reserved_name
 
 DEFAULT_RUNS_ROOT = Path(__file__).resolve().parent.parent / "runs"
 MAX_ARTIFACT_BYTES = 10 * 1024 * 1024

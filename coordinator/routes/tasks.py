@@ -2,9 +2,9 @@
 
 from fastapi import APIRouter, Request
 
-from .. import leases
+from .. import leases, outcomes
 from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, Task,
-                      TaskCreate)
+                      TaskCreate, UploadLease, UploadLeaseRequest, Verdict, VerdictRequest)
 from .common import ANY_ROLE, DASHBOARD, WORKER, tx
 
 router = APIRouter()
@@ -36,7 +36,20 @@ def advance(task_id: str, body: AdvanceRequest, request: Request):
         return leases.advance(conn, task_id, body.node_id, body.lease_id, body.to_stage)
 
 
+@router.post("/tasks/{task_id}/verdict", response_model=Task, dependencies=WORKER)
+def verdict(task_id: str, body: VerdictRequest, request: Request):
+    with tx(request) as conn:
+        return outcomes.record_verdict(conn, task_id, **body.model_dump())
+
+
 @router.post("/tasks/{task_id}/fail", response_model=Task, dependencies=WORKER)
 def fail(task_id: str, body: FailRequest, request: Request):
     with tx(request) as conn:
-        return leases.fail(conn, task_id, body.node_id, body.lease_id, body.reason)
+        return outcomes.record_verdict(conn, task_id, verdict=Verdict.FAIL,
+                                       **body.model_dump())
+
+
+@router.post("/tasks/{task_id}/upload-lease", response_model=UploadLease, dependencies=WORKER)
+def upload_lease(task_id: str, body: UploadLeaseRequest, request: Request):
+    with tx(request) as conn:
+        return outcomes.upload_lease(conn, task_id, body.node_id, body.sha256)

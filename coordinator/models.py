@@ -1,40 +1,17 @@
 """Pydantic v2 schemas for nodes, leases, tasks and stage transitions."""
 
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Any
 
-from pydantic import (AfterValidator, BaseModel, ConfigDict, Field,
-                      StringConstraints, computed_field, model_validator)
+from pydantic import (AliasChoices, BaseModel, ConfigDict, Field, computed_field,
+                      model_validator)
+
+from .names import BranchName, CommitSha, RepoRef, RoleName, Roles
 
 LEASE_TTL_SECONDS = 60
 HEARTBEAT_SECONDS = 20
 # A node is "online" if it registered or sent a heartbeat this recently.
 NODE_ONLINE_TTL_SECONDS = LEASE_TTL_SECONDS
-
-# Roles and filenames become path components, so both are tightly restricted.
-ROLE_PATTERN = r"^[a-z][a-z0-9_-]{0,31}$"
-FILENAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
-_RESERVED = {"con", "prn", "aux", "nul",
-             *(f"{port}{n}" for port in ("com", "lpt") for n in range(10))}
-
-
-def is_reserved_name(name: str) -> bool:
-    """Windows device names stay reserved even with an extension (nul.txt)."""
-    return name.split(".")[0].lower() in _RESERVED
-
-
-def _not_reserved(role: str) -> str:
-    if is_reserved_name(role):
-        raise ValueError("reserved device name")
-    return role
-
-
-KIND_PATTERN = r"^[a-z][a-z0-9_-]{0,15}$"
-
-RoleName = Annotated[str, StringConstraints(pattern=ROLE_PATTERN),
-                     AfterValidator(_not_reserved)]
-Roles = Annotated[list[RoleName], Field(max_length=16)]
-
 
 class Stage(StrEnum):
     # Declaration order is the pipeline order.
@@ -51,6 +28,13 @@ class TaskStatus(StrEnum):
     LEASED = "leased"
     DONE = "done"
     FAILED = "failed"
+
+
+class Verdict(StrEnum):
+    PASS = "PASS"
+    WARN = "WARN"
+    BLOCK = "BLOCK"
+    FAIL = "FAIL"
 
 
 class StageTransition(BaseModel):
@@ -124,7 +108,9 @@ class Run(BaseModel):
     topic: str
     topic_slug: str
     repo: str | None = None
-    branch: str | None = None
+    branch: str | None = None  # The work branch.
+    base_branch: str | None = None
+    commit_sha: str | None = None
     stage: RunStage = RunStage.FAN_OUT
     status: str = "open"
     max_retries: int = 2
@@ -132,6 +118,10 @@ class Run(BaseModel):
     run_dir: str  # Relative to the runs root.
     created_at: float
     updated_at: float
+
+    @computed_field
+    def work_branch(self) -> str | None:
+        return self.branch
 
     # Earlier response names, kept for existing clients.
     @computed_field
@@ -190,9 +180,33 @@ class RolesUpdate(Request):
 class RunCreate(Request):
     topic: str = Field(min_length=1, max_length=200)
     spec: dict[str, Any] = Field(default_factory=dict)
-    repo: str | None = Field(default=None, max_length=500)
-    branch: str | None = Field(default=None, max_length=200)
+    repo: RepoRef | None = None
+    branch: BranchName | None = Field(
+        default=None, validation_alias=AliasChoices("branch", "work_branch"))
+    base_branch: BranchName | None = None
+    commit_sha: CommitSha | None = None
     max_retries: int = Field(default=2, ge=0, le=10)
+
+    @model_validator(mode="after")
+    def work_is_not_base(self):
+        if self.branch is not None and self.branch == self.base_branch:
+            raise ValueError("work branch must differ from base_branch")
+        return self
+
+
+class UnblockRequest(Request):
+    note: str = Field(default="", max_length=500)
+    add_retries: int = Field(default=0, ge=0, le=10)
+
+
+class UploadLeaseRequest(Request):
+    node_id: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class UploadLease(BaseModel):
+    status: str  # granted, stored or refused
+    lease: Lease | None = None
 
 
 class HeartbeatRequest(NodeMetadata):
@@ -233,6 +247,12 @@ class LeaseProof(Request):
 
 class AdvanceRequest(LeaseProof):
     to_stage: Stage
+
+
+class VerdictRequest(LeaseProof):
+    verdict: Verdict
+    reason: str = Field(default="", max_length=500)
+    critique: str = Field(default="", max_length=8000)  # A review's full answer.
 
 
 class FailRequest(LeaseProof):

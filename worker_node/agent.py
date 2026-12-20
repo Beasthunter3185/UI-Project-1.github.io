@@ -26,6 +26,12 @@ class Agent:
         self._hardware: dict = {}
         self._registered = False
 
+    def _capabilities(self) -> dict:
+        sizes = [gpu["vram_mb"] for gpu in self._hardware.get("gpus", [])]
+        return {"active_model": self.executor.active_model,
+                "backend": self.settings.backend,
+                "vram_mb": max(sizes, default=None)}
+
     async def register(self) -> None:
         """Retry until registered. Registration always leaves compute OFF."""
         self.jobs.compute_enabled = False
@@ -34,7 +40,7 @@ class Agent:
         delay = 1.0
         while True:
             try:
-                node = await self.client.register(self._hardware)
+                node = await self.client.register(self._hardware, **self._capabilities())
                 break
             except AuthError:
                 raise
@@ -53,7 +59,7 @@ class Agent:
             sent_ids, sent_at = self.jobs.lease_ids(), time.monotonic()
             was_enabled = self.jobs.compute_enabled
             try:
-                reply = await self.client.heartbeat(sent_ids)
+                reply = await self.client.heartbeat(sent_ids, **self._capabilities())
                 self.jobs.apply_heartbeat(sent_ids, sent_at, reply)
                 if reply.compute_enabled != was_enabled:
                     log.info("compute is now %s", "ON" if reply.compute_enabled else "OFF")
@@ -72,6 +78,12 @@ class Agent:
         while True:
             self.jobs.expire()
             await asyncio.sleep(min(1.0, self.settings.lease_ttl_seconds / 10))
+
+    async def _outbox_loop(self) -> None:
+        # Its own loop, so a slow upload never delays a heartbeat.
+        while True:
+            await self.executor.outbox.sweep()
+            await asyncio.sleep(self.settings.heartbeat_seconds)
 
     async def _claim_and_run(self) -> bool:
         """Run at most one task. Returns False if there was nothing to do."""
@@ -109,6 +121,7 @@ class Agent:
                 group.create_task(self._heartbeat_loop())
                 group.create_task(self._watchdog_loop())
                 group.create_task(self._claim_loop())
+                group.create_task(self._outbox_loop())
         finally:
             await self._shutdown()
 
@@ -120,7 +133,7 @@ class Agent:
             try:
                 # There is no release endpoint; registering again releases every
                 # lease held by this node and leaves it OFF.
-                await self.client.register(self._hardware)
+                await self.client.register(self._hardware, **self._capabilities())
                 log.info("leases released")
             except (CoordinatorError, LeaseLost) as exc:
                 log.warning("could not release leases, they will expire: %s", exc)

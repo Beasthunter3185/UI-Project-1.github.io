@@ -3,6 +3,7 @@ import sqlite3
 from conftest import DASH, WORKER
 
 from coordinator.db import Database, init_db
+from coordinator.migrate import SCHEMA_VERSION
 
 V1 = """
 CREATE TABLE nodes (node_id TEXT PRIMARY KEY, hardware TEXT NOT NULL,
@@ -33,7 +34,7 @@ def test_migrates_v1_and_is_idempotent(tmp_path):
     with Database(path).transaction() as conn:
         row = conn.execute("SELECT * FROM tasks").fetchone()
         assert (row["task_id"], row["run_id"], row["role"]) == ("old", None, None)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
 
 

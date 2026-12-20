@@ -14,9 +14,9 @@ import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 
-from .. import artifacts, db, leases
+from .. import artifacts, db, leases, outcomes
 from ..auth import require_any
-from ..models import Artifact, Run, RunCreate, RunDetail
+from ..models import Artifact, Run, RunCreate, RunDetail, UnblockRequest
 from .common import DASHBOARD, tx
 
 router = APIRouter()
@@ -43,7 +43,7 @@ def create_run(body: RunCreate, request: Request):
     artifacts.create_run_dir(root, relative, run.model_dump(mode="json"))
     try:
         with tx(request) as conn:
-            db.insert_run(conn, run.model_dump(mode="json", exclude={"slug", "path"}))
+            db.insert_run(conn, run.model_dump(mode="json", exclude={"slug", "path", "work_branch"}))
             db.add_event(conn, "run.created", run_id=run_id, topic=body.topic)
     except BaseException:
         # No index row, so do not leave an orphan directory behind.
@@ -67,6 +67,13 @@ def read_run(run_id: str, request: Request):
             **_get_run(conn, run_id).model_dump(),
             tasks=[leases.to_task(row) for row in db.task_rows_for_run(conn, run_id)],
             artifacts=[Artifact(**dict(r)) for r in db.artifact_rows_for_run(conn, run_id)])
+
+
+@router.post("/runs/{run_id}/unblock", response_model=Run, dependencies=DASHBOARD)
+def unblock_run(run_id: str, body: UnblockRequest, request: Request):
+    with tx(request) as conn:
+        outcomes.unblock(conn, run_id, body.note, body.add_retries)
+        return _get_run(conn, run_id)
 
 
 def _check_upload(conn, run_id: str, role: str, caller: str, proof: dict) -> Run:
