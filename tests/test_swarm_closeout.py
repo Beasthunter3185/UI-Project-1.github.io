@@ -17,7 +17,7 @@ from worker_node.runner import OllamaRunner, RunnerError, TransientRunnerError
 
 def pair(client, max_retries=1, **review_extra):
     """A run holding a work task and a review of it, with an enabled node."""
-    body = {"topic": "r", "max_retries": max_retries}
+    body = {"topic": "r", "max_retries": max_retries, "auto_fan_out": False}
     run_id = client.post("/runs", json=body, headers=DASH).json()["run_id"]
     enable(client)
     parent = add_task(client, run_id)

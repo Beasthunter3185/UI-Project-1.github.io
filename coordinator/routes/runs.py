@@ -30,13 +30,22 @@ def create_run(body: RunCreate, request: Request):
         route["model"] = None  # Each task takes its provider's model.
     run = Run(run_id=run_id, topic_slug=slug, run_dir=relative, created_at=now,
               updated_at=now, **route,
-              **body.model_dump(exclude={"provider_id", "preferred_backend"}))
+              **body.model_dump(exclude={"provider_id", "preferred_backend",
+                                         "auto_fan_out"}))
     root = request.app.state.runs_root
     artifacts.create_run_dir(root, relative, run.model_dump(mode="json"))
     try:
         with tx(request) as conn:
             db.insert_run(conn, run.model_dump(mode="json", exclude={"slug", "path", "work_branch"}))
             db.add_event(conn, "run.created", run_id=run_id, topic=body.topic)
+            if body.auto_fan_out:
+                # Same transaction: if routing rejects the role, the run row rolls
+                # back and the directory is removed below. create_task syncs the run.
+                leases.create_task(
+                    conn, body.topic, {"prompt": body.topic, **body.spec},
+                    run_id=run_id, role="developer", provider_id=route["provider_id"],
+                    preferred_backend=body.preferred_backend,
+                    master_key=request.app.state.settings.master_key)
     except BaseException:
         # No index row, so do not leave an orphan directory behind.
         shutil.rmtree(artifacts.resolve_inside(root, relative), ignore_errors=True)

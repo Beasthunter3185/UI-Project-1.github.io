@@ -57,7 +57,7 @@ def provider(client, **extra):
 
 
 def run(client, **extra):
-    return client.post("/runs", json={"topic": "r", **extra}, headers=DASH).json()
+    return client.post("/runs", json={"topic": "r", "auto_fan_out": False, **extra}, headers=DASH).json()
 
 
 def add(client, run_id, **extra):

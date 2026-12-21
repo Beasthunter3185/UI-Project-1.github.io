@@ -212,6 +212,7 @@ class RunCreate(Request):
     max_retries: int = Field(default=2, ge=0, le=10)
     provider_id: str | None = None
     preferred_backend: Backend | None = None
+    auto_fan_out: bool = True  # Queue one initial developer task with the run.
 
     @model_validator(mode="after")
     def work_is_not_base(self):

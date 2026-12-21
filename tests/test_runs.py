@@ -8,7 +8,7 @@ from coordinator import artifacts
 
 
 def new_run(client, topic="Hello, World!"):
-    response = client.post("/runs", json={"topic": topic, "spec": {"n": 1}}, headers=DASH)
+    response = client.post("/runs", json={"topic": topic, "spec": {"n": 1}, "auto_fan_out": False}, headers=DASH)
     assert response.status_code == 201
     return response.json()
 
@@ -126,3 +126,19 @@ def test_lease_lost_during_upload_publishes_nothing(client, app, runs_root, monk
     assert upload(client, run_id, headers=proof).status_code == 409
     assert files(runs_root) == before
     assert client.get(f"/runs/{run_id}", headers=DASH).json()["artifacts"] == []
+
+
+def test_auto_fan_out_queues_initial_local_task(client):
+    body = {"topic": "Seed me", "preferred_backend": "ollama"}
+    run_id = client.post("/runs", json=body, headers=DASH).json()["run_id"]
+    tasks = client.get(f"/runs/{run_id}", headers=DASH).json()["tasks"]
+    assert len(tasks) == 1
+    assert (tasks[0]["role"], tasks[0]["status"], tasks[0]["provider_id"]) == (
+        "developer", "queued", None)
+    assert tasks[0]["payload"]["prompt"] == "Seed me"
+
+
+def test_auto_fan_out_can_be_disabled(client):
+    body = {"topic": "Empty", "auto_fan_out": False}
+    run_id = client.post("/runs", json=body, headers=DASH).json()["run_id"]
+    assert client.get(f"/runs/{run_id}", headers=DASH).json()["tasks"] == []

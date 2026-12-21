@@ -189,7 +189,7 @@ def test_judge():
 
 
 def test_retry_exhaustion_blocks_run(client, runs_root):
-    run = client.post("/runs", json={"topic": "r", "max_retries": 1}, headers=DASH).json()
+    run = client.post("/runs", json={"topic": "r", "max_retries": 1, "auto_fan_out": False}, headers=DASH).json()
     run_id = run["run_id"]
     enable(client)
     add_task(client, run_id)
