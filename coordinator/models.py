@@ -201,6 +201,14 @@ class RolesUpdate(Request):
     roles: Roles
 
 
+class RoleRoute(Request):
+    """Where one chain role runs. Empty means: the run's own routing."""
+
+    provider_id: str | None = None
+    preferred_backend: Backend | None = None
+    model: str | None = Field(default=None, max_length=200)
+
+
 class RunCreate(Request):
     topic: str = Field(min_length=1, max_length=200)
     spec: dict[str, Any] = Field(default_factory=dict)
@@ -213,9 +221,16 @@ class RunCreate(Request):
     provider_id: str | None = None
     preferred_backend: Backend | None = None
     auto_fan_out: bool = True  # Queue one initial developer task with the run.
+    # With auto_fan_out: queue tester then contrarian reviews as each task passes.
+    # False is single-task mode: the run completes when the developer task does.
+    chain_reviews: bool = True
+    role_routing: dict[Literal["developer", "tester", "contrarian"], RoleRoute] = Field(
+        default_factory=dict)
 
     @model_validator(mode="after")
     def work_is_not_base(self):
+        if "orchestration" in self.spec:
+            raise ValueError("spec.orchestration is reserved")
         if self.branch is not None and self.branch == self.base_branch:
             raise ValueError("work branch must differ from base_branch")
         return self

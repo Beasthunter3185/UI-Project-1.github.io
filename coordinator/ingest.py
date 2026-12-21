@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import shutil
 import time
 import uuid
 
@@ -34,6 +35,32 @@ def _check(conn, run_id: str, role: str, caller: str, proof: dict) -> Run:
     return run
 
 
+def _archive_previous(conn, root, old, new_sha: str, run_dir: str, now: float) -> None:
+    """Keep what a re-upload overwrites, as kind "history", so a rework can be compared.
+
+    Best effort: failing to keep the old copy must never block the new upload.
+    """
+    if old["kind"] != "output" or old["sha256"] == new_sha or not old["task_id"]:
+        return
+    count = conn.execute(
+        "SELECT COUNT(*) FROM artifacts WHERE run_id = ? AND task_id = ? AND kind = 'history' "
+        "AND filename LIKE ? ESCAPE '\\'",
+        (old["run_id"], old["task_id"], old["filename"].replace("_", "\\_") + ".v%")).fetchone()[0]
+    name = f"{old['filename']}.v{count + 1}"
+    rel = artifacts.artifact_path(run_dir, old["role"], old["task_id"], "history", name)
+    try:
+        source, copy = artifacts.resolve_inside(root, old["rel_path"]), artifacts.resolve_inside(root, rel)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, copy)
+    except (OSError, artifacts.UnsafePath):
+        return
+    # Keeps the old upload time and node, which the timeline uses for latency.
+    db.save_artifact(conn, {**{k: old[k] for k in (
+        "run_id", "task_id", "node_id", "role", "content_type", "size_bytes", "sha256",
+        "created_at")}, "artifact_id": uuid.uuid4().hex, "kind": "history",
+        "filename": name, "rel_path": rel})
+
+
 def _precheck(database, run_id: str, role: str, caller: str, proof: dict) -> Run:
     with database.transaction() as conn:
         return _check(conn, run_id, role, caller, proof)
@@ -64,6 +91,8 @@ def _publish(database, root, temp, caller: str, proof: dict, meta: dict) -> Arti
                      artifact_id=artifact.artifact_id, sha256=artifact.sha256)
         # Last step before COMMIT: a failed rename rolls the metadata back.
         target = artifacts.resolve_inside(root, rel_path)
+        if old:
+            _archive_previous(conn, root, old, meta["sha256"], run.run_dir, now)
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
             os.replace(temp, target)

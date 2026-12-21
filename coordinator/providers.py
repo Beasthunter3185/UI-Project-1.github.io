@@ -101,7 +101,9 @@ class ProviderCreate(_Fields):
     kind: Kind
     base_url: str | None = Field(default=None, max_length=300)
     default_model: str = Field(max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
-    api_key: SecretStr
+    # Optional: a provider may be keyless until PUT /providers/{id}/config gives it a
+    # runtime (in-memory) key, so no key is ever stored.
+    api_key: SecretStr | None = None
     allowed_roles: Roles = Field(default_factory=list)
     enabled: bool = True
 
@@ -163,7 +165,8 @@ def create(conn, master_key: str | None, body: ProviderCreate) -> Provider:
     now = time.time()
     values = {"provider_id": uuid.uuid4().hex, "label": body.label, "kind": body.kind,
               "base_url": url, "default_model": body.default_model,
-              **_secret_columns(master_key, body.api_key),
+              **(_secret_columns(master_key, body.api_key) if body.api_key
+                 else {"api_key_enc": "", "key_hint": ""}),
               "allowed_roles": json.dumps(body.allowed_roles), "enabled": body.enabled,
               "created_at": now, "updated_at": now}
     conn.execute(f"INSERT INTO providers ({', '.join(values)}) "

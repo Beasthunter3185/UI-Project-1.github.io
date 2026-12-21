@@ -1,0 +1,87 @@
+"""Review chain: developer -> tester -> contrarian, queued as each task finishes.
+
+The chain is on for a run when its spec carries `orchestration` (written by
+POST /runs when auto_fan_out and chain_reviews are both true). Both reviewers are
+ordinary review tasks (payload.review, parent_task_id), so the existing rework
+path applies: a FAIL from either sends the *developer* task back with the critique,
+counts against runs.max_retries, and re-queues the stale reviews. The run is only
+`completed` once every task, including the contrarian, is done.
+"""
+
+import json
+
+from . import db, leases, providers, routing, runtime_keys
+from .models import Task, TaskStatus, Verdict
+
+NEXT = {"developer": "tester", "tester": "contrarian"}
+_TASK = {
+    "tester": ("Act as a tester. Check the work below against the original request: look "
+               "for bugs, missed requirements and cases that would fail.\n\n"
+               "Original request: "),
+    "contrarian": ("Act as a contrarian reviewer. Argue against the work below: find "
+                   "weak assumptions, risks and better alternatives, and only pass it "
+                   "if it still holds up.\n\nOriginal request: "),
+}
+
+
+def orchestration(conn, run_id: str | None) -> dict | None:
+    run = db.run_row(conn, run_id) if run_id else None
+    found = json.loads(run["spec"]).get("orchestration") if run else None
+    return found if isinstance(found, dict) and found.get("chain_reviews") else None
+
+
+def validate_routes(conn, role_routing: dict, master_key: str | None) -> None:
+    """Reject a bad per-role route when the run is created, not when it is needed."""
+    for role, route in role_routing.items():
+        found = routing.resolve(conn, route.provider_id, route.preferred_backend, role,
+                                route.model)
+        if found["provider_id"]:
+            runtime_keys.require_usable(conn, found["provider_id"], master_key)
+
+
+def developer_route(body, run_route: dict) -> dict:
+    """provider_id / preferred_backend / model for the seeded developer task."""
+    own = body.role_routing.get("developer")
+    if own and (own.provider_id or own.preferred_backend):
+        return {"provider_id": own.provider_id, "preferred_backend": own.preferred_backend,
+                "model": own.model}
+    return {"provider_id": run_route["provider_id"],
+            "preferred_backend": body.preferred_backend,
+            "model": own.model if own else None}
+
+
+def on_done(conn, task: Task) -> None:
+    """Call in the transaction that finished `task`; queues the next reviewer."""
+    follow = NEXT.get(task.role or "")
+    config = orchestration(conn, task.run_id)
+    # PASS, or WARN (a review with no verdict line), moves on; a task with no
+    # verdict reached REACH and counts as PASS. FAIL/BLOCK never get here.
+    if not follow or not config or task.verdict not in (None, Verdict.PASS, Verdict.WARN):
+        return
+    # Both reviewers judge the developer's output; a rework FAIL goes to the developer.
+    parent_id = task.parent_task_id if task.role == "tester" and task.parent_task_id \
+        else task.task_id
+    if conn.execute("SELECT 1 FROM tasks WHERE parent_task_id = ? AND role = ?",
+                    (parent_id, follow)).fetchone():
+        return  # A rework re-queued it already.
+    run = db.run_row(conn, task.run_id)
+    # The payload points at the output (task id and file name); it never copies it.
+    payload = {"prompt": _TASK[follow] + run["topic"], "review": True,
+               "reviews": {"task_id": parent_id, "artifact": f"{parent_id}.json"}}
+    if follow == "contrarian":
+        payload["after_task_id"] = task.task_id  # Waits for the tester, even after rework.
+    route = config.get("role_routing", {}).get(follow, {})
+    if route.get("model"):
+        payload["model"] = route["model"]
+    try:
+        leases.create_task(conn, f"{follow}: {run['topic']}"[:200], payload,
+                           run_id=task.run_id, role=follow, parent_task_id=parent_id,
+                           provider_id=route.get("provider_id"),
+                           preferred_backend=route.get("preferred_backend"),
+                           require_key=False)  # Checked when the run was created.
+    except providers.ProviderConflict:
+        # The route went bad since creation. Fail the finished task so the run
+        # blocks, and unblocking redoes it and tries to queue the review again.
+        leases.finish(conn, task.task_id, TaskStatus.FAILED)
+        db.add_event(conn, "task.failed", task_id=task.task_id,
+                     reason="review could not be queued")

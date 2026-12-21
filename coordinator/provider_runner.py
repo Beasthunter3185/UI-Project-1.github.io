@@ -8,7 +8,8 @@ import json
 import logging
 import time
 
-from . import artifacts, db, ingest, leases, outcomes, providers, reports, routing
+from . import (artifacts, db, ingest, leases, outcomes, providers, reports, routing,
+               runtime_keys)
 from .models import HEARTBEAT_SECONDS, Stage, TaskStatus, Verdict
 from .prompting import build_prompt, judge
 from .provider_client import ProviderRejected, ProviderUnavailable, complete
@@ -118,8 +119,9 @@ async def _execute(app, task, lease, provider) -> None:
         prompt = build_prompt(task.payload["prompt"], task.payload.get("critique"),
                               review, work)
         await advance(Stage.RUN)
-        key = providers.decrypt_key(app.state.settings.master_key, provider["api_key_enc"])
-        response = await complete(provider, task.model, prompt, key,
+        # Runtime (in-memory) key first, then the stored one, then the env default.
+        key = runtime_keys.resolve_key(provider, app.state.settings.master_key)
+        response = await complete(runtime_keys.effective(provider), task.model, prompt, key,
                                   app.state.provider_transport)
         # A provider or prompt could make the model repeat the key; never keep it.
         response = response.replace(key, "[redacted]")
@@ -138,8 +140,10 @@ async def _execute(app, task, lease, provider) -> None:
         log.warning("task %s: deferred (%s)", task.task_id, exc)
         await asyncio.to_thread(_step, database, _defer, task.task_id, lease_id, str(exc))
     except (ProviderRejected, artifacts.TooLarge) as exc:
-        log.warning("task %s: blocked (%s)", task.task_id, exc)
-        await verdict(Verdict.BLOCK, str(exc))
+        # ProviderRejected may carry an already-sanitized upstream snippet (HTTP 400/404/422).
+        reason = runtime_keys.snippet(str(exc), 300)
+        log.warning("task %s: blocked (%s)", task.task_id, reason)
+        await verdict(Verdict.BLOCK, reason)
     except leases.LeaseError:
         raise
     except Exception as exc:
@@ -160,8 +164,8 @@ async def _renew(database, lease_id: str) -> None:
 
 async def run_once(app) -> bool:
     """Run at most one cloud task. False means there was nothing to do."""
-    if not app.state.settings.master_key:
-        return False  # Keys cannot be read, so leave cloud tasks queued.
+    if not app.state.settings.master_key and not runtime_keys.any_keys():
+        return False  # No key can be read, so leave cloud tasks queued.
     claimed = await asyncio.to_thread(_claim, app.state.db)
     if claimed is None:
         return False

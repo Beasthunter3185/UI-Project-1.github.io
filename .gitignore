@@ -11,3 +11,10 @@ __pycache__/
 /runs/
 /worker_node/output/
 backup/
+
+# Dashboard bearer token and local worker output
+dashboard/dashboard_config.json
+*.env
+worker_node/output/*.json
+*.local.json
+*.bak

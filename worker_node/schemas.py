@@ -17,6 +17,10 @@ class TaskPayload(BaseModel):
     review: bool = False  # The model ends its answer with a VERDICT line.
     rework_on_block: bool = False  # A review's BLOCK also sends the parent back.
     critique: str | None = None  # Set by the coordinator on a reworked task.
+    # Review chain (coordinator/chain.py). The worker reads neither: the parent output
+    # comes from review_input, and the coordinator holds the task until after_task_id is done.
+    reviews: dict[str, str] | None = None
+    after_task_id: str | None = None
 
 
 class TaskResult(BaseModel):

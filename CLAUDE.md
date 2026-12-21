@@ -46,7 +46,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Creation rejects a disabled provider or a role outside `allowed_roles`. If that changes later, the task stays queued.
 - `provider_runner` executes cloud tasks on the coordinator under the reserved node `coordinator-cloud`; workers only claim tasks with no `provider_id`. Keys never go to a worker.
 - 429/5xx/timeouts back off, then cool down; only the third outage in a row costs a retry. Other 4xx block the run.
-- Never persist or log provider response bodies from errors, request headers or keys.
+- Never persist or log provider response bodies from errors, request headers or keys. One exception: on HTTP 400/404/422 only, `provider_client.error_detail` keeps the upstream `error.message` as a redacted (`runtime_keys.snippet`), single-line, <=200-char snippet in the task's failure reason and log line, so retired model IDs are obvious.
 
 ## Provider Keys
 - `COORDINATOR_MASTER_KEY` (a Fernet key) is required to add, rotate or test a provider key; without it those return 503. Never generate one at runtime, commit it or log it.
@@ -68,3 +68,19 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Comment non-obvious networking, async loops, lease/TTL checks, and state transitions.
 - Before editing multiple files, propose a 3-5 bullet plan and wait for confirmation if the scope is large.
 - Do not introduce paid APIs, heavy containers, or extra frameworks without asking first.
+
+## Review Chain (`chain.py`)
+- `POST /runs` with `auto_fan_out` (default) seeds a `developer` task; with `chain_reviews` (default) it also stores `spec.orchestration`, which turns the chain on. `chain_reviews: false` is single-task mode.
+- When a `developer` task finishes `PASS`/`WARN`, `chain.on_done` (called from `leases.advance` at REACH, so workers and `provider_runner` both trigger it) queues a `tester` review; when the tester passes, a `contrarian` review. Both are `payload.review` tasks whose `parent_task_id` is the developer task and whose payload points at the output (`reviews`), never copies it. The contrarian waits for the tester through `payload.after_task_id` (`db.REVIEW_WAITS`).
+- A `FAIL` from either reviewer uses the existing rework path: the developer is requeued with `payload.critique`, stale reviews are re-queued, and `runs.max_retries` is the shared budget. `attempt` counts claims.
+- `role_routing` (`developer`/`tester`/`contrarian` -> `provider_id` or `preferred_backend`, optional `model`) is validated at run creation; a role with no entry uses the run's routing. Cloud roles are executed by `provider_runner`, local ones by workers (the node needs the role approved).
+- If a role's route stops working before its review is queued, the finished task is marked failed so the run blocks; `unblock` redoes it.
+
+## Runtime Provider Credentials (`runtime_keys.py`)
+- `PUT /providers/{id}/config` (`base_url`, `default_model`, write-only `api_key`), `GET .../config`, and `DELETE /providers/{id}/credentials[?keep_defaults=false]` (idempotent 204) hold credentials in process memory only: never the database, a file or the environment, and gone on restart. Dashboard token only.
+- Key order: runtime, then the encrypted stored key, then the env default (`GEMINI_API_KEY`/`GROQ_API_KEY`). `source` is `runtime`, `stored`, `env` or `none`. Responses never carry the key, a hint or a preview.
+- A runtime `base_url` needs the key in the same request and only applies while that runtime key exists. `POST /providers` may omit `api_key` (nothing is stored).
+- Every key seen is registered for log redaction (`install_log_redaction`), as are `Bearer`/`x-goog-api-key` header values.
+- Re-uploading a changed output keeps the old file as a `kind=history` artifact (`<file>.vN`) so the dashboard can compare attempts.
+- `GET /providers/{id}/models[?refresh=true&q=&limit=]` (dashboard token) lists the provider's live chat-capable models (`model_catalog.py`; per-app in-memory cache, 5 min TTL, keyed on base_url + key source). Failure with no cached list is a 502 with a status-only message; with one, the stale list plus a warning. The dashboard's model selector uses it instead of hardcoded presets.
+- Dashboard provider presets (`PRESETS` in `dashboard/index.html`) show their default `base_url` (mirrors `providers.DEFAULT_URLS`, always editable) and carry only model ids that are still live; Gemini is blank. After editing them run `python scripts/check_provider_catalogs.py [--db PATH]` (read-only; reads `GEMINI_API_KEY`/`GROQ_API_KEY`/`OPENROUTER_API_KEY`, never prints them; exit 1 = a default model is missing, 2 = catalog unreadable).

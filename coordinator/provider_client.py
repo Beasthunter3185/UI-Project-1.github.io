@@ -1,12 +1,16 @@
 """One chat completion from a cloud provider, with bounded retries.
 
-Errors carry only a status code or exception type: provider bodies can quote keys.
+Errors carry a status code or exception type. The one exception is HTTP 400/404/422,
+where a short upstream message (e.g. "model has been decommissioned") is attached after
+`runtime_keys.snippet` has redacted keys and truncated it.
 """
 
 import asyncio
+import json
 
 import httpx
 
+from . import runtime_keys
 from .providers import Kind
 
 ATTEMPTS = 3
@@ -15,6 +19,8 @@ MAX_WAIT_SECONDS = 30.0
 TIMEOUT = httpx.Timeout(120, connect=10)
 MAX_TOKENS = 4096  # Bounds what one task can spend.
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+DIAGNOSTIC_STATUSES = (400, 404, 422)  # Usually a bad or retired model id.
+MAX_ERROR_BYTES = 4096
 
 
 class ProviderUnavailable(Exception):
@@ -46,17 +52,35 @@ def _text(kind: str, data: dict) -> str:
         raise ProviderRejected("unexpected response shape") from None
 
 
+def error_detail(raw: bytes) -> str:
+    """The upstream error message, sanitized and truncated; "" if there is none."""
+    text = raw.decode("utf-8", errors="replace")
+    try:
+        error = json.loads(text).get("error", "")
+        text = error.get("message", "") if isinstance(error, dict) else str(error)
+    except (ValueError, AttributeError):
+        pass  # Not JSON: use the raw text.
+    return runtime_keys.snippet(text)
+
+
 async def _once(client: httpx.AsyncClient, url: str, headers: dict, body: dict):
-    """Return (status, parsed JSON or None, Retry-After), capping the size read."""
+    """Return (status, parsed JSON or None, Retry-After, error detail), capping reads."""
     async with client.stream("POST", url, headers=headers, json=body) as response:
         if not response.is_success:
-            return response.status_code, None, response.headers.get("retry-after", "")
+            detail = b""
+            if response.status_code in DIAGNOSTIC_STATUSES:
+                async for chunk in response.aiter_bytes():
+                    detail += chunk
+                    if len(detail) >= MAX_ERROR_BYTES:
+                        break
+            return (response.status_code, None, response.headers.get("retry-after", ""),
+                    error_detail(detail[:MAX_ERROR_BYTES]) if detail else "")
         data = bytearray()
         async for chunk in response.aiter_bytes():
             data += chunk
             if len(data) > MAX_RESPONSE_BYTES:
                 raise ProviderRejected("response exceeds the size limit")
-    return response.status_code, httpx.Response(200, content=bytes(data)).json(), ""
+    return response.status_code, httpx.Response(200, content=bytes(data)).json(), "", ""
 
 
 async def complete(row, model: str, prompt: str, key: str,
@@ -67,11 +91,12 @@ async def complete(row, model: str, prompt: str, key: str,
         for attempt in range(1, ATTEMPTS + 1):
             wait = BACKOFF_SECONDS * 2 ** (attempt - 1)
             try:
-                status, data, retry_after = await _once(client, url, headers, body)
+                status, data, retry_after, detail = await _once(client, url, headers, body)
                 if data is not None:
                     return _text(row["kind"], data)
                 if status != 429 and status < 500:
-                    raise ProviderRejected(f"provider returned HTTP {status}")
+                    raise ProviderRejected(
+                        f"provider returned HTTP {status}" + (f": {detail}" if detail else ""))
                 problem = f"HTTP {status}"
                 if retry_after.isdigit():
                     wait = max(wait, float(retry_after))

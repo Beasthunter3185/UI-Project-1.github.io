@@ -8,7 +8,7 @@ import sqlite3
 import time
 import uuid
 
-from . import db, providers, routing
+from . import db, providers, routing, runtime_keys
 from .db import add_event
 from .models import (LEASE_TTL_SECONDS, NODE_ONLINE_TTL_SECONDS, Lease, Node,
                      NodeStatus, Stage, StageTransition, Task, TaskStatus, Verdict)
@@ -201,7 +201,7 @@ def create_task(conn: sqlite3.Connection, topic: str, payload: dict,
                 run_id: str | None = None, role: str | None = None,
                 parent_task_id: str | None = None, provider_id: str | None = None,
                 preferred_backend: str | None = None,
-                master_key: str | None = None) -> Task:
+                master_key: str | None = None, require_key: bool = True) -> Task:
     if run_id is not None and db.run_row(conn, run_id) is None:
         raise NotFound("unknown run")
     if parent_task_id is not None and get_task(conn, parent_task_id).run_id != run_id:
@@ -213,7 +213,8 @@ def create_task(conn: sqlite3.Connection, topic: str, payload: dict,
             raise providers.ProviderConflict("cloud tasks need a run_id to store results")
         if not isinstance(payload.get("prompt"), str) or not payload["prompt"]:
             raise providers.ProviderConflict("cloud tasks need payload.prompt")
-        providers.require_master_key(master_key)
+        if require_key:
+            runtime_keys.require_usable(conn, route["provider_id"], master_key)
     task = Task(**route, task_id=uuid.uuid4().hex, topic=topic, payload=payload,
                 created_at=time.time(), run_id=run_id, role=role,
                 parent_task_id=parent_task_id)
@@ -245,5 +246,7 @@ def advance(conn, task_id: str, node_id: str, lease_id: str, to_stage: Stage) ->
                      (Verdict.PASS, task_id))
         finish(conn, task_id, TaskStatus.DONE)
         add_event(conn, "task.done", task_id=task_id, node_id=node_id)
+        from . import chain  # Imported here: chain itself uses this module.
+        chain.on_done(conn, get_task(conn, task_id))
     sync_run(conn, get_task(conn, task_id).run_id)
     return get_task(conn, task_id)

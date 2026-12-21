@@ -14,9 +14,11 @@ from . import migrate
 DEFAULT_DB_PATH = Path(__file__).with_name("state.db")
 BUSY_TIMEOUT_MS = 5000
 # SQL, for a tasks row aliased t: a review whose parent has not finished.
-REVIEW_WAITS = ("IFNULL(json_type(t.payload, '$.review'), '') = 'true' AND EXISTS "
+REVIEW_WAITS = ("(IFNULL(json_type(t.payload, '$.review'), '') = 'true' AND EXISTS "
                 "(SELECT 1 FROM tasks p WHERE p.task_id = t.parent_task_id "
-                "AND p.status != 'done')")
+                "AND p.status != 'done')) OR EXISTS (SELECT 1 FROM tasks a WHERE "
+                "a.task_id = json_extract(t.payload, '$.after_task_id') AND a.status != 'done')")
+# Also waits for payload.after_task_id (the contrarian waits for the tester).
 
 def connect(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)

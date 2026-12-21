@@ -6,7 +6,7 @@ Only provider_id, kind, model and backend are copied onto tasks and runs.
 import json
 import re
 
-from . import db, providers
+from . import db, providers, runtime_keys
 
 LOCAL = "ollama"
 # Internal node that holds the leases of cloud tasks. Workers may not use this ID.
@@ -54,7 +54,7 @@ def resolve(conn, provider_id: str | None, backend: str | None, role: str | None
     row = _find(conn, provider_id, backend, role, check_role)
     if row is None:
         return {"provider_id": None, "kind": None, "model": model, "backend": LOCAL}
-    model = model or row["default_model"]
+    model = model or runtime_keys.effective(row)["default_model"]
     if not _MODEL.fullmatch(model) or ".." in model:
         raise providers.ProviderConflict("invalid model name")
     return {"provider_id": row["provider_id"], "kind": row["kind"], "model": model,

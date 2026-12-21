@@ -11,7 +11,7 @@ import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 
-from .. import artifacts, db, ingest, leases, outcomes, routing
+from .. import artifacts, chain, db, ingest, leases, outcomes, routing
 from ..auth import require_any
 from ..models import Artifact, Run, RunCreate, RunDetail, UnblockRequest
 from .common import DASHBOARD, tx
@@ -26,12 +26,18 @@ def create_run(body: RunCreate, request: Request):
     with tx(request) as conn:
         route = routing.resolve(conn, body.provider_id, body.preferred_backend,
                                 check_role=False)
+        chain.validate_routes(conn, body.role_routing, request.app.state.settings.master_key)
     if route["provider_id"]:
         route["model"] = None  # Each task takes its provider's model.
+    spec = body.spec
+    if body.auto_fan_out and body.chain_reviews:
+        # Read back by chain.on_done; never sent to workers (the task payload omits it).
+        spec = {**spec, "orchestration": {"chain_reviews": True, "role_routing": {
+            role: r.model_dump(exclude_none=True) for role, r in body.role_routing.items()}}}
     run = Run(run_id=run_id, topic_slug=slug, run_dir=relative, created_at=now,
-              updated_at=now, **route,
-              **body.model_dump(exclude={"provider_id", "preferred_backend",
-                                         "auto_fan_out"}))
+              updated_at=now, **route, spec=spec,
+              **body.model_dump(exclude={"provider_id", "preferred_backend", "auto_fan_out",
+                                         "chain_reviews", "role_routing", "spec"}))
     root = request.app.state.runs_root
     artifacts.create_run_dir(root, relative, run.model_dump(mode="json"))
     try:
@@ -41,10 +47,12 @@ def create_run(body: RunCreate, request: Request):
             if body.auto_fan_out:
                 # Same transaction: if routing rejects the role, the run row rolls
                 # back and the directory is removed below. create_task syncs the run.
+                seed = chain.developer_route(body, route)
+                payload = {"prompt": body.topic, **body.spec}
+                if seed.pop("model"):
+                    payload["model"] = body.role_routing["developer"].model
                 leases.create_task(
-                    conn, body.topic, {"prompt": body.topic, **body.spec},
-                    run_id=run_id, role="developer", provider_id=route["provider_id"],
-                    preferred_backend=body.preferred_backend,
+                    conn, body.topic, payload, run_id=run_id, role="developer", **seed,
                     master_key=request.app.state.settings.master_key)
     except BaseException:
         # No index row, so do not leave an orphan directory behind.

@@ -1,0 +1,9 @@
+{
+  "coordinator_url": "http://COORDINATOR_HOST:8000",
+  "auth_header": "Authorization",
+  "auth_value": "Bearer REPLACE_WITH_DASHBOARD_AUTH_TOKEN",
+  "listen_host": "127.0.0.1",
+  "listen_port": 8080,
+  "poll_interval_ms": 4000,
+  "ollama_url": "http://127.0.0.1:11434"
+}
