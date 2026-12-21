@@ -78,7 +78,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 
 ## Runtime Provider Credentials (`runtime_keys.py`)
 - `PUT /providers/{id}/config` (`base_url`, `default_model`, write-only `api_key`), `GET .../config`, and `DELETE /providers/{id}/credentials[?keep_defaults=false]` (idempotent 204) hold credentials in process memory only: never the database, a file or the environment, and gone on restart. Dashboard token only.
-- Key order: runtime, then the encrypted stored key, then the env default (`GEMINI_API_KEY`/`GROQ_API_KEY`). `source` is `runtime`, `stored`, `env` or `none`. Responses never carry the key, a hint or a preview.
+- Key order: runtime, then the encrypted stored key, then the env default (`GEMINI_API_KEY`/`GROQ_API_KEY`/`OPENROUTER_API_KEY`). `source` is `runtime`, `stored`, `env` or `none`. Responses never carry the key, a hint or a preview.
 - A runtime `base_url` needs the key in the same request and only applies while that runtime key exists. `POST /providers` may omit `api_key` (nothing is stored).
 - Every key seen is registered for log redaction (`install_log_redaction`), as are `Bearer`/`x-goog-api-key` header values.
 - Re-uploading a changed output keeps the old file as a `kind=history` artifact (`<file>.vN`) so the dashboard can compare attempts.

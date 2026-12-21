@@ -38,7 +38,8 @@ async def _sweep_loop(db: Database, runs_root: Path) -> None:
 def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH,
                runs_root: Path = artifacts.DEFAULT_RUNS_ROOT) -> FastAPI:
     settings = settings or load_settings()
-    runtime_keys.reset({"gemini": settings.gemini_api_key, "groq": settings.groq_api_key})
+    runtime_keys.reset({"gemini": settings.gemini_api_key, "groq": settings.groq_api_key,
+                        "openrouter": settings.openrouter_api_key})
     runtime_keys.install_log_redaction()
 
     @asynccontextmanager

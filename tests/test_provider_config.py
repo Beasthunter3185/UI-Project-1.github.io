@@ -141,3 +141,28 @@ def test_held_task_when_key_is_cleared_after_creation(env):
     step(app)
     assert get(client, f"/tasks/{task['task_id']}")["status"] == "queued"
     assert cloud.requests == []
+
+
+def test_openrouter_env_key_is_loaded_and_used(tmp_path, monkeypatch):
+    from coordinator.config import load_settings
+    monkeypatch.setenv("WORKER_AUTH_TOKEN", "w")
+    monkeypatch.setenv("DASHBOARD_AUTH_TOKEN", "d")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-env-KEY-123456")
+    settings = load_settings()
+    assert settings.openrouter_api_key == "sk-or-env-KEY-123456"
+    assert "sk-or-env-KEY" not in repr(settings)
+    app = create_app(settings, db_path=tmp_path / "s.db", runs_root=tmp_path / "r")
+    seen = []
+    app.state.provider_transport = httpx.MockTransport(
+        lambda r: seen.append(r) or httpx.Response(200, json={"data": []}))
+    client = TestClient(app)
+    pid = client.post("/providers", json={"label": "o", "kind": "openrouter",
+                      "default_model": "meta-llama/llama-3.1-8b-instruct"},
+                      headers={"Authorization": "Bearer d"}).json()["provider_id"]
+    got = client.get(f"/providers/{pid}/config", headers={"Authorization": "Bearer d"}).json()
+    assert (got["configured"], got["source"]) == (True, "env")
+    assert client.post(f"/providers/{pid}/test", headers={"Authorization": "Bearer d"}
+                       ).json()["ok"] is True
+    assert seen[0].headers["authorization"] == "Bearer sk-or-env-KEY-123456"
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    assert load_settings().openrouter_api_key is None
