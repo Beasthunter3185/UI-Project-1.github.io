@@ -84,3 +84,10 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Re-uploading a changed output keeps the old file as a `kind=history` artifact (`<file>.vN`) so the dashboard can compare attempts.
 - `GET /providers/{id}/models[?refresh=true&q=&limit=]` (dashboard token) lists the provider's live chat-capable models (`model_catalog.py`; per-app in-memory cache, 5 min TTL, keyed on base_url + key source). Failure with no cached list is a 502 with a status-only message; with one, the stale list plus a warning. The dashboard's model selector uses it instead of hardcoded presets.
 - Dashboard provider presets (`PRESETS` in `dashboard/index.html`) show their default `base_url` (mirrors `providers.DEFAULT_URLS`, always editable) and carry only model ids that are still live; Gemini is blank. After editing them run `python scripts/check_provider_catalogs.py [--db PATH]` (read-only; reads `GEMINI_API_KEY`/`GROQ_API_KEY`/`OPENROUTER_API_KEY`, never prints them; exit 1 = a default model is missing, 2 = catalog unreadable).
+
+## Loop Schema, Checkpoints, Action Items (`docs/loop-schema-and-checkpoints.md`)
+- `loop_schema.py` holds the payload models and branch rules (`wip/<run_id>/<sub_loop>`, `ckpt/<run_id>/<sub_loop>-a<attempt>`, `quarantine/<run_id>`). The coordinator never runs git: the worker commits and reports `branch`/`base_sha` via `POST /tasks/{id}/progress`.
+- `checkpoints` is append-only (UPDATE/DELETE triggers abort). `leases.advance` writes one row per stage change. Never edit rows; add a new one.
+- `action_items` (`actions.py`, `GET /action-items`) is the "needs you" list: `reenter_key`, `node_offline_mid_loop`, `schema_needs_approval`, `retries_exhausted`. Opening or resolving one never changes a run's stage: `BLOCKED` is still left only by `unblock`.
+- `providers.free_only` (openrouter) restricts models to `:free` / `openrouter/free` at creation and again in `provider_runner`.
+

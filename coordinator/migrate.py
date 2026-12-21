@@ -1,7 +1,7 @@
 """Create or upgrade the database in one transaction.
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
-user_version 0 or 2). Version 7 is schema.sql. Each step checks the actual columns,
+user_version 0 or 2). Version 8 is schema.sql (7 + checkpoints, action_items, providers.free_only). Each step checks the actual columns,
 so it is safe to repeat.
 """
 
@@ -9,7 +9,7 @@ import sqlite3
 from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -31,6 +31,7 @@ ADDED_COLUMNS = {
               "lease_id": "TEXT", "failures": "INTEGER NOT NULL DEFAULT 0", "provider_id": "TEXT", "kind": "TEXT",
               "model": "TEXT", "backend": "TEXT NOT NULL DEFAULT 'ollama'",
               "outages": "INTEGER NOT NULL DEFAULT 0", "not_before": "REAL"},
+    "providers": {"free_only": "INTEGER NOT NULL DEFAULT 0"},
 }
 
 # Run once, when the named column is first added.

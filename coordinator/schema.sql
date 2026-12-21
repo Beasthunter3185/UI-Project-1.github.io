@@ -1,4 +1,4 @@
--- Coordinator schema, version 7. Applied by migrate.init_db() on every start, so
+-- Coordinator schema, version 8. Applied by migrate.init_db() on every start, so
 -- every statement must be idempotent. A new column on an existing table also
 -- needs an entry in migrate.ADDED_COLUMNS.
 
@@ -109,7 +109,53 @@ CREATE TABLE IF NOT EXISTS providers (
     allowed_roles TEXT NOT NULL DEFAULT '[]', -- JSON array
     enabled       INTEGER NOT NULL DEFAULT 1,
     created_at    REAL NOT NULL,
-    updated_at    REAL NOT NULL
+    updated_at    REAL NOT NULL,
+    free_only     INTEGER NOT NULL DEFAULT 0  -- OpenRouter: only ':free' / openrouter/free
+);
+
+-- Append-only record of each stage change (source 'stage') and each progress report
+-- a worker sends (source 'report'). branch / base_sha are metadata the worker reports;
+-- the coordinator never runs git. The triggers below refuse UPDATE and DELETE.
+CREATE TABLE IF NOT EXISTS checkpoints (
+    checkpoint_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id        TEXT NOT NULL REFERENCES runs(run_id),
+    task_id       TEXT NOT NULL REFERENCES tasks(task_id),
+    sub_loop_id   TEXT NOT NULL,
+    attempt       INTEGER NOT NULL,
+    stage         TEXT,                       -- last completed stage (NULL: none yet)
+    verdict       TEXT,
+    role          TEXT,
+    node_id       TEXT,
+    source        TEXT NOT NULL CHECK (source IN ('stage', 'report')),
+    branch        TEXT,
+    base_sha      TEXT,
+    artifact_refs TEXT NOT NULL DEFAULT '[]', -- JSON array of artifact_ids
+    open_blockers TEXT NOT NULL DEFAULT '[]',
+    next_action   TEXT NOT NULL DEFAULT '',
+    created_at    REAL NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS checkpoints_no_update BEFORE UPDATE ON checkpoints
+BEGIN
+    SELECT RAISE(ABORT, 'checkpoints are append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS checkpoints_no_delete BEFORE DELETE ON checkpoints
+BEGIN
+    SELECT RAISE(ABORT, 'checkpoints are append-only');
+END;
+
+-- Things only the operator can settle. At most one open item per run, trigger and ref.
+CREATE TABLE IF NOT EXISTS action_items (
+    action_id   TEXT PRIMARY KEY,
+    run_id      TEXT REFERENCES runs(run_id),
+    trigger     TEXT NOT NULL CHECK (trigger IN ('reenter_key', 'node_offline_mid_loop',
+                'schema_needs_approval', 'retries_exhausted')),
+    ref         TEXT NOT NULL DEFAULT '',     -- task_id, or provider_id for reenter_key
+    detail      TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+    created_at  REAL NOT NULL,
+    resolved_at REAL
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -125,3 +171,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_artifacts_identity
 CREATE INDEX IF NOT EXISTS idx_tasks_claim ON tasks(status, created_at, role);
 CREATE INDEX IF NOT EXISTS idx_tasks_run ON tasks(run_id);
 CREATE INDEX IF NOT EXISTS idx_runs_created ON runs(created_at);
+CREATE INDEX IF NOT EXISTS idx_checkpoints_run ON checkpoints(run_id, checkpoint_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_actions_open
+    ON action_items(IFNULL(run_id, ''), trigger, ref) WHERE status = 'open';
+CREATE INDEX IF NOT EXISTS idx_actions_status ON action_items(status, created_at);

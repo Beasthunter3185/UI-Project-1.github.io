@@ -8,11 +8,16 @@ import sqlite3
 import time
 import uuid
 
-from . import db, providers, routing, runtime_keys
+from . import actions, checkpoints, db, providers, routing, runtime_keys
 from .db import add_event
+from .loop_schema import Trigger
 from .models import (LEASE_TTL_SECONDS, NODE_ONLINE_TTL_SECONDS, Lease, Node,
                      NodeStatus, Stage, StageTransition, Task, TaskStatus, Verdict)
 from .runstate import sync_run
+
+
+# A lease lapsing or a worker re-registering means it dropped work it was holding.
+OFFLINE_REASONS = ("lease_expired", "node_registered")
 
 
 class LeaseError(Exception):
@@ -68,6 +73,11 @@ def requeue(conn: sqlite3.Connection, lease: sqlite3.Row, reason: str) -> None:
     )
     add_event(conn, "task.requeued", task_id=lease["task_id"],
               node_id=lease["node_id"], reason=reason)
+    if reason in OFFLINE_REASONS and task.run_id and lease["node_id"] != routing.CLOUD_NODE:
+        # The worker vanished (or restarted) mid-task: the task is queued again, and the
+        # operator can see which node dropped it. Cleared when someone leases it.
+        actions.open_item(conn, Trigger.NODE_OFFLINE, task.run_id, task.task_id,
+                          f"{reason} on node {lease['node_id']}")
     sync_run(conn, task.run_id)
 
 
@@ -172,6 +182,7 @@ def grant(conn: sqlite3.Connection, task_id: str, node_id: str):
     conn.execute("UPDATE tasks SET status = ? WHERE task_id = ?",
                  (TaskStatus.LEASED, lease.task_id))
     add_event(conn, "task.leased", task_id=lease.task_id, node_id=node_id)
+    actions.resolve_where(conn, Trigger.NODE_OFFLINE, ref=lease.task_id)
     task = get_task(conn, lease.task_id)
     sync_run(conn, task.run_id)
     return task, lease
@@ -248,5 +259,7 @@ def advance(conn, task_id: str, node_id: str, lease_id: str, to_stage: Stage) ->
         add_event(conn, "task.done", task_id=task_id, node_id=node_id)
         from . import chain  # Imported here: chain itself uses this module.
         chain.on_done(conn, get_task(conn, task_id))
+    # Immutable record of this stage change; the verdict is set by now at REACH.
+    checkpoints.record_stage(conn, get_task(conn, task_id), node_id)
     sync_run(conn, get_task(conn, task_id).run_id)
     return get_task(conn, task_id)

@@ -57,6 +57,7 @@ def resolve(conn, provider_id: str | None, backend: str | None, role: str | None
     model = model or runtime_keys.effective(row)["default_model"]
     if not _MODEL.fullmatch(model) or ".." in model:
         raise providers.ProviderConflict("invalid model name")
+    providers.check_free_only(row["free_only"], row["kind"], model)  # Creation-time check.
     return {"provider_id": row["provider_id"], "kind": row["kind"], "model": model,
             "backend": row["kind"]}
 

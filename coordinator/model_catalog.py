@@ -11,7 +11,7 @@ import time
 import httpx
 from pydantic import BaseModel
 
-from .providers import Kind
+from .providers import Kind, is_free_model
 
 TTL_SECONDS = 300
 MAX_PAGES = 5  # Gemini pages its list; bounds how much one refresh can fetch.
@@ -122,7 +122,9 @@ class Cache:
             self._entries[provider_id] = (fingerprint, now, models)
 
 
-def _select(models: list[str], q: str | None, limit: int) -> list[str]:
+def _select(models: list[str], q: str | None, limit: int, free_only: bool = False) -> list[str]:
+    if free_only:  # Only models the provider's policy would accept.
+        models = [m for m in models if is_free_model(m)]
     if q:
         models = [m for m in models if q.lower() in m.lower()]
     return models[:limit]
@@ -154,5 +156,5 @@ def list_models(row: dict, key: str, source: str, cache: Cache, transport=None, 
         warnings.append(f"default_model '{row['default_model']}' is not in the live catalog;"
                         " it may have been retired")
     return ModelList(provider_id=row["provider_id"], kind=str(row["kind"]),
-                     default_model=row["default_model"], models=_select(models, q, limit),
+                     default_model=row["default_model"], models=_select(models, q, limit, bool(row.get("free_only"))),
                      cached=cached, fetched_at=entry[1], warnings=warnings)

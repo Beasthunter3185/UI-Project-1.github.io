@@ -4,7 +4,8 @@ import json
 import time
 import uuid
 
-from . import db, leases
+from . import actions, db, leases
+from .loop_schema import Trigger
 from .models import (LEASE_TTL_SECONDS, Lease, ReviewInput, RunStage, Stage, Task,
                      TaskStatus, UploadLease, Verdict)
 from .runstate import sync_run
@@ -59,6 +60,8 @@ def _rework(conn, review: Task, critique: str) -> None:
         leases.finish(conn, parent.task_id, TaskStatus.FAILED)
         for task_id in (review.task_id, parent.task_id):
             db.add_event(conn, "task.failed", task_id=task_id, reason="rework cap reached")
+        actions.open_item(conn, Trigger.RETRIES_EXHAUSTED, parent.run_id, parent.task_id,
+                          "review rework budget used up")
         return
     # Every review of the old output is stale; claiming waits for the parent.
     for other in _reviews_of(conn, parent):
@@ -95,6 +98,9 @@ def record_verdict(conn, task_id: str, node_id: str, lease_id: str, verdict: Ver
         else:
             leases.finish(conn, task_id, TaskStatus.FAILED)
             db.add_event(conn, "task.failed", task_id=task_id, node_id=node_id, reason=reason)
+            if verdict == Verdict.FAIL:  # BLOCK is not a used-up retry budget.
+                actions.open_item(conn, Trigger.RETRIES_EXHAUSTED, task.run_id, task_id,
+                                  f"{task.role or 'task'} failed after its retries")
     sync_run(conn, task.run_id)
     return leases.get_task(conn, task_id)
 
@@ -120,6 +126,7 @@ def unblock(conn, run_id: str, note: str = "", add_retries: int = 0) -> None:
         for review in _reviews_of(conn, task):
             if review.status == TaskStatus.DONE:
                 _reopen(conn, review, "unblocked")
+    actions.resolve_where(conn, Trigger.RETRIES_EXHAUSTED, run_id=run_id)
     db.add_event(conn, "run.unblocked", run_id=run_id, note=note, add_retries=add_retries,
                  requeued=[t.task_id for t in requeued])
     # Compare with the state before the reset, so the change is announced.

@@ -8,8 +8,9 @@ import json
 import logging
 import time
 
-from . import (artifacts, db, ingest, leases, outcomes, providers, reports, routing,
-               runtime_keys)
+from . import (actions, artifacts, db, ingest, leases, outcomes, providers, reports,
+               routing, runtime_keys)
+from .loop_schema import Trigger
 from .models import HEARTBEAT_SECONDS, Stage, TaskStatus, Verdict
 from .prompting import build_prompt, judge
 from .provider_client import ProviderRejected, ProviderUnavailable, complete
@@ -34,6 +35,17 @@ def _claim(database):
                      "last_seen) VALUES (?, '{}', 1, ?)", (CLOUD_NODE, time.time()))
         task, lease = leases.grant(conn, found["task_id"], CLOUD_NODE)
         return task, lease, providers.get_row(conn, task.provider_id)
+
+
+def _flag_held(conn) -> None:
+    """With no key at all nothing is claimed, so flag the runs that are waiting."""
+    rows = conn.execute(
+        "SELECT DISTINCT t.run_id, t.provider_id FROM tasks t JOIN providers p "
+        "ON p.provider_id = t.provider_id WHERE t.status = 'queued' AND p.enabled = 1 "
+        "AND t.run_id IS NOT NULL").fetchall()
+    for row in rows:
+        actions.open_item(conn, Trigger.REENTER_KEY, row["run_id"], row["provider_id"],
+                          "provider key unavailable; tasks are held")
 
 
 def _step(database, action, *args):
@@ -68,6 +80,11 @@ def _hold(conn, task_id: str, lease_id: str) -> None:
     leases.require_running(conn, task_id, CLOUD_NODE, lease_id)
     conn.execute("UPDATE tasks SET not_before = ? WHERE task_id = ?",
                  (time.time() + COOLDOWN_SECONDS, task_id))
+    task = leases.get_task(conn, task_id)
+    if task.run_id and task.provider_id:
+        # Runtime keys live in RAM, so a restart wipes them: ask the operator to re-enter.
+        actions.open_item(conn, Trigger.REENTER_KEY, task.run_id, task.provider_id,
+                          "provider key unavailable; tasks are held")
     _release(conn, lease_id, "master_key")
 
 
@@ -119,10 +136,17 @@ async def _execute(app, task, lease, provider) -> None:
         prompt = build_prompt(task.payload["prompt"], task.payload.get("critique"),
                               review, work)
         await advance(Stage.RUN)
+        try:  # Re-checked at execution: the policy or the task's model may have changed.
+            providers.check_free_only(provider["free_only"], provider["kind"], task.model)
+        except providers.ProviderConflict as exc:
+            raise ProviderRejected(str(exc)) from None
         # Runtime (in-memory) key first, then the stored one, then the env default.
         key = runtime_keys.resolve_key(provider, app.state.settings.master_key)
         response = await complete(runtime_keys.effective(provider), task.model, prompt, key,
                                   app.state.provider_transport)
+        # The key works again: clear any "re-enter key" request for this provider.
+        await asyncio.to_thread(_step, database, actions.resolve_where, Trigger.REENTER_KEY,
+                                None, provider["provider_id"])
         # A provider or prompt could make the model repeat the key; never keep it.
         response = response.replace(key, "[redacted]")
         await _store(app, task, lease_id, prompt, response)
@@ -165,6 +189,9 @@ async def _renew(database, lease_id: str) -> None:
 async def run_once(app) -> bool:
     """Run at most one cloud task. False means there was nothing to do."""
     if not app.state.settings.master_key and not runtime_keys.any_keys():
+        if time.monotonic() - getattr(app.state, "key_flagged_at", -60) >= 30:
+            app.state.key_flagged_at = time.monotonic()
+            await asyncio.to_thread(_step, app.state.db, _flag_held)
         return False  # No key can be read, so leave cloud tasks queued.
     claimed = await asyncio.to_thread(_claim, app.state.db)
     if claimed is None:

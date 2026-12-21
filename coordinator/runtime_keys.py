@@ -96,6 +96,8 @@ def apply(row, body: ConfigUpdate) -> None:
     if changes.get("base_url", effective(row)["base_url"]) != effective(row)["base_url"] \
             and body.api_key is None:
         raise ProviderConflict("changing base_url requires sending api_key again")
+    if "default_model" in changes:
+        providers.check_free_only(row["free_only"], row["kind"], changes["default_model"])
     with _lock:
         entry = _store.setdefault(row["provider_id"], {})
         entry.update(changes)

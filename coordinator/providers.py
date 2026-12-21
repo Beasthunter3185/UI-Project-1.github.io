@@ -96,6 +96,22 @@ class _Fields(BaseModel):
         return value
 
 
+def is_free_model(model: str) -> bool:
+    """OpenRouter's no-cost models: ':free' variants and the openrouter/free router."""
+    return model.endswith(":free") or model == "openrouter/free"
+
+
+def check_free_only(free_only, kind, model: str) -> None:
+    """Raise unless the provider/model pair respects the free_only policy."""
+    if not free_only:
+        return
+    if kind != Kind.OPENROUTER:
+        raise ProviderConflict("free_only applies to openrouter providers only")
+    if not is_free_model(model):
+        raise ProviderConflict(
+            "free_only provider: model must end in ':free' or be 'openrouter/free'")
+
+
 class ProviderCreate(_Fields):
     label: str = Field(min_length=1, max_length=80)
     kind: Kind
@@ -106,6 +122,7 @@ class ProviderCreate(_Fields):
     api_key: SecretStr | None = None
     allowed_roles: Roles = Field(default_factory=list)
     enabled: bool = True
+    free_only: bool = False  # openrouter: refuse any model that is not free
 
 
 class ProviderUpdate(_Fields):
@@ -116,6 +133,7 @@ class ProviderUpdate(_Fields):
     api_key: SecretStr | None = None
     allowed_roles: Roles | None = None
     enabled: bool | None = None
+    free_only: bool | None = None
 
 
 class Provider(BaseModel):
@@ -129,6 +147,7 @@ class Provider(BaseModel):
     key_hint: str
     allowed_roles: list[str]
     enabled: bool
+    free_only: bool = False
     created_at: float
     updated_at: float
 
@@ -162,13 +181,14 @@ def create(conn, master_key: str | None, body: ProviderCreate) -> Provider:
     url = body.base_url or DEFAULT_URLS.get(body.kind)
     if url is None:
         raise ProviderConflict("openai_compat needs a base_url")
+    check_free_only(body.free_only, body.kind, body.default_model)
     now = time.time()
     values = {"provider_id": uuid.uuid4().hex, "label": body.label, "kind": body.kind,
               "base_url": url, "default_model": body.default_model,
               **(_secret_columns(master_key, body.api_key) if body.api_key
                  else {"api_key_enc": "", "key_hint": ""}),
               "allowed_roles": json.dumps(body.allowed_roles), "enabled": body.enabled,
-              "created_at": now, "updated_at": now}
+              "free_only": body.free_only, "created_at": now, "updated_at": now}
     conn.execute(f"INSERT INTO providers ({', '.join(values)}) "
                  f"VALUES ({', '.join('?' * len(values))})", tuple(values.values()))
     return public(get_row(conn, values["provider_id"]))
@@ -181,6 +201,8 @@ def update(conn, master_key: str | None, row, body: ProviderUpdate) -> Provider:
     if changes.get("base_url", row["base_url"]) != row["base_url"] and body.api_key is None:
         # Otherwise the stored key could be sent to a host it was never meant for.
         raise ProviderConflict("changing base_url requires sending api_key again")
+    check_free_only(changes.get("free_only", bool(row["free_only"])), row["kind"],
+                    changes.get("default_model", row["default_model"]))
     if "allowed_roles" in changes:
         changes["allowed_roles"] = json.dumps(changes["allowed_roles"])
     if body.api_key is not None:
