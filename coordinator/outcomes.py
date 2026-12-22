@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 
-from . import actions, db, leases
+from . import actions, db, gates, leases
 from .loop_schema import Trigger
 from .models import (LEASE_TTL_SECONDS, Lease, ReviewInput, RunStage, Stage, Task,
                      TaskStatus, UploadLease, Verdict)
@@ -34,7 +34,10 @@ def _reviews_of(conn, task: Task) -> list[Task]:
 
 def _retry_cap(conn, run_id: str | None) -> int:
     run = db.run_row(conn, run_id) if run_id else None
-    return run["max_retries"] if run else 0  # A task outside a run has no retries.
+    if run is None:
+        return 0  # A task outside a run has no retries.
+    rounds = run["max_rounds"]  # Attempts, so one more than retries. The lower limit wins.
+    return run["max_retries"] if rounds is None else min(run["max_retries"], rounds - 1)
 
 
 def _count_failure(conn, task_id: str) -> int:
@@ -80,6 +83,8 @@ def record_verdict(conn, task_id: str, node_id: str, lease_id: str, verdict: Ver
     """
     leases.require_running(conn, task_id, node_id, lease_id)
     task = leases.get_task(conn, task_id)
+    if verdict in (Verdict.PASS, Verdict.WARN):
+        gates.require_passed(conn, task)
     conn.execute("UPDATE tasks SET verdict = ?, outages = CASE WHEN ? = 'FAIL' THEN outages "
                  "ELSE 0 END WHERE task_id = ?", (verdict, verdict, task_id))
     db.add_event(conn, "task.verdict", task_id=task_id, run_id=task.run_id, node_id=node_id,
@@ -91,6 +96,10 @@ def record_verdict(conn, task_id: str, node_id: str, lease_id: str, verdict: Ver
     if rework:
         _rework(conn, task, critique)
     elif rejected:
+        if task.repo_id and critique.strip():  # The next attempt is told what went wrong.
+            payload = {**task.payload, "critique": critique[:CRITIQUE_LIMIT]}
+            conn.execute("UPDATE tasks SET payload = ? WHERE task_id = ?",
+                         (json.dumps(payload), task_id))
         # Only rejected attempts count; lease expiry and toggle-off do not.
         if verdict == Verdict.FAIL and _count_failure(conn, task_id) <= _retry_cap(
                 conn, task.run_id):
@@ -114,8 +123,8 @@ def unblock(conn, run_id: str, note: str = "", add_retries: int = 0) -> None:
         raise leases.LeaseError("run is not blocked")
     # sync_run never leaves BLOCKED by itself, so clear it here first.
     conn.execute("UPDATE runs SET stage = ?, status = 'running', "
-                 "max_retries = max_retries + ? WHERE run_id = ?",
-                 (Stage.FAN_OUT, add_retries, run_id))
+                 "max_retries = max_retries + ?, max_rounds = max_rounds + ? WHERE run_id = ?",
+                 (Stage.FAN_OUT, add_retries, add_retries, run_id))
     tasks = [leases.to_task(row) for row in db.task_rows_for_run(conn, run_id)]
     requeued = [t for t in tasks if t.status == TaskStatus.FAILED]
     for task in requeued:

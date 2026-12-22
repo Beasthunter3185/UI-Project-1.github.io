@@ -11,7 +11,7 @@ import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 
-from .. import artifacts, chain, db, ingest, leases, outcomes, routing
+from .. import artifacts, chain, db, ingest, leases, outcomes, repos, routing
 from ..auth import require_any
 from ..models import Artifact, Run, RunCreate, RunDetail, UnblockRequest
 from .common import DASHBOARD, tx
@@ -26,6 +26,7 @@ def create_run(body: RunCreate, request: Request):
     with tx(request) as conn:
         route = routing.resolve(conn, body.provider_id, body.preferred_backend,
                                 check_role=False)
+        repos.check_run(conn, body, route)
         chain.validate_routes(conn, body.role_routing, request.app.state.settings.master_key)
     if route["provider_id"]:
         route["model"] = None  # Each task takes its provider's model.

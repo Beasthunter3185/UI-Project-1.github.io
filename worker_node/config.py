@@ -1,9 +1,10 @@
 """Environment configuration. The token is a SecretStr so it is never logged."""
 
 import os
+import sys
 from pathlib import Path
 
-from pydantic import BaseModel, Field, HttpUrl, SecretStr, model_validator
+from pydantic import BaseModel, Field, HttpUrl, SecretStr, field_validator, model_validator
 
 from coordinator.models import HEARTBEAT_SECONDS, LEASE_TTL_SECONDS
 
@@ -26,11 +27,24 @@ class WorkerSettings(BaseModel):
     lease_ttl_seconds: float = Field(default=LEASE_TTL_SECONDS, gt=0, le=LEASE_TTL_SECONDS)
     idle_poll_seconds: float = Field(default=5, gt=0)
     output_dir: Path = DEFAULT_OUTPUT_DIR
+    # Repo tasks need both: a folder whose subfolders are the repos, and permission to run
+    # checks, which execute code a model wrote (checks.py).
+    repos_root: Path | None = None
+    allow_checks: bool = False
+
+    @field_validator("repos_root")
+    @classmethod
+    def real_folder(cls, value):
+        if value is not None and not (value.is_absolute() and value.is_dir()):
+            raise ValueError("must be the full path of an existing folder")
+        return value and value.resolve()
 
     @model_validator(mode="after")
     def heartbeat_fits_lease(self):
         if self.heartbeat_seconds >= self.lease_ttl_seconds:
             raise ValueError("HEARTBEAT_SECONDS must be shorter than LEASE_TTL_SECONDS")
+        if self.allow_checks and sys.version_info < (3, 12):
+            raise ValueError("WORKER_ALLOW_CHECKS needs Python 3.12 or newer (link checks)")
         return self
 
 
@@ -43,6 +57,8 @@ ENV_NAMES = {
     "backend": "WORKER_BACKEND",
     "heartbeat_seconds": "HEARTBEAT_SECONDS",
     "lease_ttl_seconds": "LEASE_TTL_SECONDS",
+    "repos_root": "WORKER_REPOS_ROOT",
+    "allow_checks": "WORKER_ALLOW_CHECKS",
 }
 
 

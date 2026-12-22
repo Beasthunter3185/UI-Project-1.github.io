@@ -1,0 +1,58 @@
+"""Repository registry (dashboard) and stop_hook gate results (worker reports, dashboard reads)."""
+
+from fastapi import APIRouter, Request, Response
+
+from .. import db, gates, leases, outcomes, repos
+from ..gate_models import GateOutcome, Repo, RepoCreate, RepoUpdate
+from ..models import GateReport, Verdict
+from .common import DASHBOARD, WORKER, tx
+
+router = APIRouter()
+
+
+@router.get("/repos", response_model=list[Repo], dependencies=DASHBOARD)
+def list_repos(request: Request):
+    with tx(request) as conn:
+        return repos.list_all(conn)
+
+
+@router.post("/repos", response_model=Repo, status_code=201, dependencies=DASHBOARD)
+def create_repo(body: RepoCreate, request: Request):
+    with tx(request) as conn:
+        return repos.create(conn, body)
+
+
+@router.patch("/repos/{repo_id}", response_model=Repo, dependencies=DASHBOARD)
+def update_repo(repo_id: str, body: RepoUpdate, request: Request):
+    with tx(request) as conn:
+        return repos.set_cloud_review(conn, repo_id, body.allow_cloud_review)
+
+
+@router.delete("/repos/{repo_id}", status_code=204, dependencies=DASHBOARD)
+def delete_repo(repo_id: str, request: Request):
+    """Forgets the registration only. Nothing on any PC is deleted."""
+    with tx(request) as conn:
+        repos.delete(conn, repo_id)
+    return Response(status_code=204)
+
+
+@router.post("/tasks/{task_id}/gate", response_model=GateOutcome, dependencies=WORKER)
+def report_gate(task_id: str, body: GateReport, request: Request):
+    """Store the checks' results. If a required one did not pass, the attempt ends here."""
+    with tx(request) as conn:
+        leases.require_running(conn, task_id, body.node_id, body.lease_id)
+        task = leases.get_task(conn, task_id)
+        outcome = gates.record(conn, task, body.node_id, body.head_sha, body.results)
+        if not outcome.passed:
+            reason, critique = gates.critique(conn, task)
+            outcomes.record_verdict(conn, task_id, body.node_id, body.lease_id, Verdict.FAIL,
+                                    reason, critique)
+        return outcome
+
+
+@router.get("/runs/{run_id}/gates", dependencies=DASHBOARD)
+def list_gates(run_id: str, request: Request):
+    with tx(request) as conn:
+        if db.run_row(conn, run_id) is None:
+            raise leases.NotFound("unknown run")
+        return gates.for_run(conn, run_id)

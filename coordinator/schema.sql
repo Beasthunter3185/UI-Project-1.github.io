@@ -1,4 +1,4 @@
--- Coordinator schema, version 8. Applied by migrate.init_db() on every start, so
+-- Coordinator schema (version: migrate.SCHEMA_VERSION; repos are in schema_repos.sql). Applied by migrate.init_db() on every start, so
 -- every statement must be idempotent. A new column on an existing table also
 -- needs an entry in migrate.ADDED_COLUMNS.
 
@@ -45,7 +45,12 @@ CREATE TABLE IF NOT EXISTS runs (
     provider_id TEXT,                     -- default for the run's tasks
     kind        TEXT,
     model       TEXT,
-    backend     TEXT NOT NULL DEFAULT 'ollama'
+    backend     TEXT NOT NULL DEFAULT 'ollama',
+    repo_id     TEXT REFERENCES repos(repo_id),  -- NULL: no repo; the next four are NULL too
+    base_ref    TEXT,                     -- NULL: the repo's default branch
+    max_rounds  INTEGER,                  -- caps max_retries (outcomes._retry_cap)
+    stop_hook_policy TEXT,                -- JSON, gate_models.StopHookPolicy
+    repo_node_id TEXT                     -- the PC holding this run's branches
 );
 
 CREATE TABLE IF NOT EXISTS tasks (
@@ -69,7 +74,11 @@ CREATE TABLE IF NOT EXISTS tasks (
     model          TEXT,
     backend        TEXT NOT NULL DEFAULT 'ollama',
     outages        INTEGER NOT NULL DEFAULT 0,  -- provider unavailable in a row
-    not_before     REAL                         -- cool-down after an outage
+    not_before     REAL,                        -- cool-down after an outage
+    repo_id        TEXT REFERENCES repos(repo_id), -- set only on tasks that change files
+    worktree_path  TEXT,                        -- relative to the worker's worktrees root
+    work_branch    TEXT,
+    base_sha       TEXT                         -- where work_branch starts; reported once
 );
 
 -- The authority on whether a lease is live; tasks.lease_id mirrors it.

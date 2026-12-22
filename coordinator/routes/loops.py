@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Query, Request, Response
 
-from .. import actions, checkpoints, db, fanout, leases
+from .. import actions, checkpoints, db, fanout, leases, repos
 from ..loop_schema import ActionItem, ProgressRequest, Trigger
 from .common import DASHBOARD, WORKER, tx
 
@@ -51,4 +51,5 @@ def report_progress(task_id: str, body: ProgressRequest, request: Request):
         if (task.run_id != report.run_id or report.attempt != task.attempt
                 or report.sub_loop_id != checkpoints.sub_loop_of(task)):
             raise leases.LeaseError("report does not match this task's run, sub-loop or attempt")
+        repos.record_base(conn, task, report.branch, report.base_sha)
         return {"checkpoint_id": checkpoints.record_report(conn, task, body.node_id, report)}

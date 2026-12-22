@@ -7,8 +7,10 @@ import httpx
 from pydantic import BaseModel
 
 from coordinator.artifacts import MAX_ARTIFACT_BYTES
+from coordinator.gate_models import CheckResult, GateOutcome
+from coordinator.loop_schema import ProgressReport, ProgressRequest
 from coordinator.models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest,
-                                HeartbeatRequest, HeartbeatResponse, Node,
+                                GateReport, HeartbeatRequest, HeartbeatResponse, Node,
                                 RegisterRequest, Stage, Task, UploadLease, UploadLeaseRequest,
                                 Verdict, VerdictRequest)
 from coordinator.usage import Usage, UsageReport
@@ -36,6 +38,10 @@ class UploadRejected(CoordinatorError):
     """The coordinator will never accept this upload, so do not retry."""
 
 
+class ProgressReply(BaseModel):
+    checkpoint_id: int
+
+
 class CoordinatorClient:
     def __init__(self, base_url: str, token: str, node_id: str):
         self.node_id = node_id
@@ -57,7 +63,9 @@ class CoordinatorClient:
 
     async def _post(self, path: str, body: BaseModel, reply: type[Reply]) -> Reply:
         try:
-            response = await self._http.post(path, json=body.model_dump(mode="json"))
+            # Unset fields are left out: an older coordinator refuses ones it does not know.
+            response = await self._http.post(
+                path, json=body.model_dump(mode="json", exclude_unset=True))
             self._check(response, path)
             return reply.model_validate_json(response.content)
         except (httpx.HTTPError, ValueError) as exc:
@@ -71,9 +79,20 @@ class CoordinatorClient:
         body = HeartbeatRequest(lease_ids=lease_ids, **capabilities)
         return await self._post(f"/nodes/{self.node_id}/heartbeat", body, HeartbeatResponse)
 
-    async def claim(self) -> ClaimResponse:
-        return await self._post("/tasks/claim", ClaimRequest(node_id=self.node_id),
+    async def claim(self, repos: list[str] | None = None) -> ClaimResponse:
+        extra = {"repos": repos} if repos else {}
+        return await self._post("/tasks/claim", ClaimRequest(node_id=self.node_id, **extra),
                                 ClaimResponse)
+
+    async def progress(self, task_id: str, lease_id: str, report: ProgressReport) -> None:
+        body = ProgressRequest(node_id=self.node_id, lease_id=lease_id, report=report)
+        await self._post(f"/tasks/{task_id}/progress", body, ProgressReply)
+
+    async def gate(self, task_id: str, lease_id: str, head_sha: str,
+                   results: list[CheckResult]) -> GateOutcome:
+        body = GateReport(node_id=self.node_id, lease_id=lease_id, head_sha=head_sha,
+                          results=results)
+        return await self._post(f"/tasks/{task_id}/gate", body, GateOutcome)
 
     async def upload(self, run_id: str, task_id: str, lease_id: str, role: str,
                      filename: str, data: bytes) -> None:

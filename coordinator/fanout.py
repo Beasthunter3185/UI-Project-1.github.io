@@ -79,6 +79,9 @@ def submit(conn, run_id: str, schema: LoopSchema, master_key: str | None) -> str
     run = _run(conn, run_id)
     if schema.run_id != run_id:
         raise leases.LeaseError("loop schema run_id does not match the run")
+    if run["repo_id"] and any(len(s.depends_on) > 1 for s in schema.sub_loops):
+        raise leases.LeaseError("in a repo run a sub-loop can depend on only one other; "
+                                "nothing merges their branches yet")
     spec = _spec(run)
     if spec.get(KEY, {}).get("status") in ("pending", "approved"):
         raise leases.LeaseError("run already has a pending or approved loop schema")

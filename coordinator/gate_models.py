@@ -1,0 +1,105 @@
+"""Schemas for repositories, stop_hook policies and gate reports.
+
+A policy names checks; it never holds a command. The worker owns the command behind each name.
+"""
+
+from typing import Annotated, Literal
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+
+from .names import BranchName, RepoRef, is_reserved_name
+
+CheckName = Literal["pytest", "node-check", "ruff", "svg-build"]
+CheckStatus = Literal["passed", "failed", "timeout", "error"]
+OUTPUT_LIMIT = 4000
+URL_HOSTS = ("https://github.com/", "https://gitlab.com/", "https://bitbucket.org/")
+
+
+def _folder(value: str) -> str:
+    if value.endswith(".") or is_reserved_name(value):
+        raise ValueError("not a usable folder name")
+    return value
+
+
+def _known_host(value: str) -> str:
+    if not value.startswith(URL_HOSTS):
+        raise ValueError("url must be https on github.com, gitlab.com or bitbucket.org")
+    return value
+
+
+# One path component: no separators, drive letters, leading dots or "..".
+FolderName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}$"),
+                       AfterValidator(_folder)]
+RepoUrl = Annotated[RepoRef, AfterValidator(_known_host)]
+FullSha = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class RepoCreate(_Strict):
+    name: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")]
+    root_path: FolderName  # Looked up under the worker's own WORKER_REPOS_ROOT.
+    url: RepoUrl | None = None
+    default_branch: BranchName = "main"
+    allow_cloud_review: bool = False
+
+
+class RepoUpdate(_Strict):
+    allow_cloud_review: bool
+
+
+class Repo(RepoCreate):
+    repo_id: str
+    created_at: float
+
+
+class CheckSpec(_Strict):
+    name: CheckName
+    required: bool = True
+    timeout_seconds: int = Field(default=300, ge=5, le=900)
+
+
+class StopHookPolicy(_Strict):
+    checks: list[CheckSpec] = Field(min_length=1, max_length=4)
+    allow_test_edits: bool = False  # Existing tests and check settings may be changed.
+
+    @model_validator(mode="after")
+    def _usable(self):
+        names = [c.name for c in self.checks]
+        if len(set(names)) != len(names):
+            raise ValueError("each check may appear once")
+        if not any(c.required for c in self.checks):
+            raise ValueError("at least one check must be required")
+        return self
+
+
+class RepoAssignment(BaseModel):
+    """What a worker needs to set up a repo task. Sent only in the claim reply."""
+
+    root_path: str
+    base_ref: str
+    base_sha: str | None = None  # None: the worker resolves base_ref and reports it.
+    work_branch: str
+    worktree_path: str  # Relative to the worker's worktrees root.
+    policy: StopHookPolicy
+
+
+class CheckResult(_Strict):
+    name: CheckName
+    status: CheckStatus
+    exit_code: int | None = None
+    duration_seconds: float = Field(ge=0, le=100_000)
+    output: str = Field(default="", max_length=OUTPUT_LIMIT)
+
+    @model_validator(mode="after")
+    def _passed_means_zero(self):
+        if self.status == "passed" and self.exit_code != 0:
+            raise ValueError("a passed check has exit code 0")
+        return self
+
+
+class GateOutcome(BaseModel):
+    passed: bool
+    attempt: int

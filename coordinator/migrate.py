@@ -2,7 +2,8 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
-Version 12 adds the token_usage table (new table only). Version 11 adds the notifications table (new table only). Version 10 adds providers.rpm (a plain ADD COLUMN). Version 9: action_items.trigger also accepts repo_setup_suggested (a CHECK cannot be
+Version 13 adds repos and gate_results (schema_repos.sql) and nullable columns on runs and
+tasks. Version 12 adds the token_usage table (new table only). Version 11 adds the notifications table (new table only). Version 10 adds providers.rpm (a plain ADD COLUMN). Version 9: action_items.trigger also accepts repo_setup_suggested (a CHECK cannot be
 altered, so that table is rebuilt). Each step checks the actual columns,
 so it is safe to repeat.
 """
@@ -11,7 +12,8 @@ import sqlite3
 from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 12
+REPOS_PATH = Path(__file__).with_name("schema_repos.sql")
+SCHEMA_VERSION = 13
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -25,14 +27,18 @@ ADDED_COLUMNS = {
              "max_retries": "INTEGER NOT NULL DEFAULT 2",
              "updated_at": "REAL NOT NULL DEFAULT 0", "reported_at": "REAL",
              "base_branch": "TEXT", "commit_sha": "TEXT", "provider_id": "TEXT",
-             "kind": "TEXT", "model": "TEXT", "backend": "TEXT NOT NULL DEFAULT 'ollama'"},
+             "kind": "TEXT", "model": "TEXT", "backend": "TEXT NOT NULL DEFAULT 'ollama'",
+             "repo_id": "TEXT REFERENCES repos(repo_id)", "base_ref": "TEXT",
+             "max_rounds": "INTEGER", "stop_hook_policy": "TEXT", "repo_node_id": "TEXT"},
     "tasks": {"run_id": "TEXT REFERENCES runs(run_id)", "role": "TEXT",
               "parent_task_id": "TEXT REFERENCES tasks(task_id)",
               "attempt": "INTEGER NOT NULL DEFAULT 0", "verdict": "TEXT",
               "claimed_by": "TEXT REFERENCES nodes(node_id)", "claimed_at": "REAL",
               "lease_id": "TEXT", "failures": "INTEGER NOT NULL DEFAULT 0", "provider_id": "TEXT", "kind": "TEXT",
               "model": "TEXT", "backend": "TEXT NOT NULL DEFAULT 'ollama'",
-              "outages": "INTEGER NOT NULL DEFAULT 0", "not_before": "REAL"},
+              "outages": "INTEGER NOT NULL DEFAULT 0", "not_before": "REAL",
+              "repo_id": "TEXT REFERENCES repos(repo_id)", "worktree_path": "TEXT",
+              "work_branch": "TEXT", "base_sha": "TEXT"},
     "providers": {"free_only": "INTEGER NOT NULL DEFAULT 0", "rpm": "INTEGER"},
 }
 
@@ -116,8 +122,9 @@ def _upgrade(conn: sqlite3.Connection) -> None:
         # Indexes follow a renamed table under their old names; schema.sql must recreate them.
         conn.execute("DROP INDEX IF EXISTS idx_actions_open")
         conn.execute("DROP INDEX IF EXISTS idx_actions_status")
-    for statement in _statements(SCHEMA_PATH.read_text(encoding="utf-8")):
-        conn.execute(statement)
+    for path in (SCHEMA_PATH, REPOS_PATH):
+        for statement in _statements(path.read_text(encoding="utf-8")):
+            conn.execute(statement)
     if rebuild:
         conn.execute(_COPY_ARTIFACTS)
         conn.execute("DROP TABLE artifacts_v2")  # Nothing references artifacts.

@@ -43,7 +43,7 @@ def test_v8_upgrade_keeps_rows_and_indexes(tmp_path):
     for _ in range(2):  # Repeating is harmless.
         Database(path)
     with Database(path).transaction() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 12
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 13
         got = [tuple(r) for r in conn.execute(
             "SELECT action_id, run_id, trigger, ref, detail, status, created_at, resolved_at "
             "FROM action_items ORDER BY action_id")]

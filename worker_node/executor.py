@@ -5,6 +5,7 @@ import logging
 import time
 from pathlib import Path
 
+from coordinator.gate_models import RepoAssignment
 from coordinator.models import ReviewInput, Stage, Task, Verdict
 from coordinator.prompting import build_prompt, judge
 
@@ -12,6 +13,8 @@ from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .jobs import Job, Jobs
 from .outbox import Outbox
+from .paths import repo_folders
+from .repo_task import NotVerified, RepoTask
 from .review import work_under_review
 from .runner import Runner, TransientRunnerError
 from .schemas import LeaseLost, TaskPayload, TaskResult
@@ -66,6 +69,67 @@ class Executor:
         except CoordinatorError as exc:  # LeaseLost still propagates and stops the job.
             log.info("task %s: usage not reported (%s)", job.task_id, exc)
 
+    async def _deliver(self, job: Job, task: Task, model: str, prompt: str, response: str,
+                       verdict: Verdict, reason: str) -> tuple[Verdict, str]:
+        """Save the result here and upload it. An upload problem turns PASS into WARN."""
+        result = TaskResult(task_id=task.task_id, topic=task.topic, model=model,
+                            prompt=prompt, response=response, completed_at=time.time())
+        path = await asyncio.to_thread(_save, self.settings.output_dir, result)
+        log.info("task %s: output saved to %s", task.task_id, path)
+        if not task.run_id:
+            return verdict, reason
+        # Before REACH: the upload needs the lease, which ends there.
+        problem, retry_later = await upload_result(
+            self.client, self.jobs, job, task, path, self.settings.upload_retry_seconds)
+        if retry_later:
+            self.outbox.add(task.task_id, task.run_id, task.role or DEFAULT_ROLE)
+        if problem:
+            reason = f"{reason}; " if reason else ""
+            reason += f"output kept only on the worker ({problem})"
+            verdict = Verdict.WARN if verdict == Verdict.PASS else verdict
+        return verdict, reason
+
+    def repo_names(self) -> list[str]:
+        """Repos to offer when claiming. None unless this PC's owner allowed checks."""
+        return repo_folders(self.settings.repos_root) if self.settings.allow_checks else []
+
+    async def _repo_pipeline(self, job: Job, task: Task, repo: RepoAssignment) -> None:
+        """Like _pipeline, but the result is a commit that passed the stop_hook checks."""
+        if not self.settings.allow_checks or self.settings.repos_root is None:
+            raise ValueError("this worker does not take repo tasks")
+        await self._advance(job, Stage.ISOLATE)
+        payload = TaskPayload.model_validate(task.payload)
+        model = self.active_model = payload.model or self.settings.default_model
+        work = RepoTask(self.settings.repos_root, task, repo, payload)
+        try:
+            await self.client.progress(job.task_id, job.lease_id, await work.prepare())
+            await self._advance(job, Stage.RUN)
+            self.outbox.discard(task.task_id)
+            prompt = build_prompt(await work.prompt(), payload.critique, False, "")
+            response = await self._generate(job, prompt, model)
+            self.jobs.check(job)
+            await self._report_usage(job, response)
+            head = await work.write(response)
+            await self._advance(job, Stage.GOVERN)
+            results = await work.verify(head)
+            self.jobs.check(job)
+            outcome = await self.client.gate(job.task_id, job.lease_id, head, results)
+            if not outcome.passed:
+                log.info("task %s: checks failed on attempt %d", task.task_id, outcome.attempt)
+                return  # The coordinator ended this attempt.
+            verified = await work.finish(head, results)
+            # Only now does anything reach the coordinator for a reviewer to read.
+            verdict, reason = await self._deliver(job, task, model, payload.prompt, verified,
+                                                  Verdict.PASS, "stop_hook checks passed")
+            await self.client.verdict(job.task_id, job.lease_id, verdict, reason)
+            for stage in (Stage.TRACE, Stage.REACH):
+                await self._advance(job, stage)
+        except NotVerified as exc:
+            self.jobs.check(job)
+            await self.client.verdict(job.task_id, job.lease_id, Verdict.FAIL, str(exc), str(exc))
+        finally:
+            await work.close()
+
     async def _pipeline(self, job: Job, task: Task, source: ReviewInput | None) -> None:
         if task.stage != Stage.FAN_OUT:
             raise ValueError(f"claimed task starts at {task.stage}, expected FAN_OUT")
@@ -85,23 +149,8 @@ class Executor:
         self.jobs.check(job)
         await self._report_usage(job, response)  # Now, so the rate is fresh.
         self.jobs.check(job)
-        result = TaskResult(task_id=task.task_id, topic=task.topic, model=model,
-                            prompt=payload.prompt, response=response, completed_at=time.time())
-        path = await asyncio.to_thread(_save, self.settings.output_dir, result)
-        log.info("task %s: output saved to %s", task.task_id, path)
-
-        verdict, reason = judge(response, payload.review)
-        if task.run_id:
-            # Before REACH: the upload needs the lease, which ends there.
-            problem, retry_later = await upload_result(
-                self.client, self.jobs, job, task, path, self.settings.upload_retry_seconds)
-            if retry_later:
-                self.outbox.add(task.task_id, task.run_id, task.role or DEFAULT_ROLE)
-            if problem:
-                reason = f"{reason}; " if reason else ""
-                reason += f"output kept only on the worker ({problem})"
-                if verdict == Verdict.PASS:
-                    verdict = Verdict.WARN
+        verdict, reason = await self._deliver(job, task, model, payload.prompt, response,
+                                              *judge(response, payload.review))
 
         await self._advance(job, Stage.GOVERN)
         self.jobs.check(job)
@@ -115,9 +164,13 @@ class Executor:
             await self._advance(job, stage)
 
     async def run(self, job: Job, task: Task,
-                  review_input: ReviewInput | None = None) -> None:
+                  review_input: ReviewInput | None = None,
+                  repo: RepoAssignment | None = None) -> None:
         try:
-            await self._pipeline(job, task, review_input)
+            if repo is not None:
+                await self._repo_pipeline(job, task, repo)
+            else:
+                await self._pipeline(job, task, review_input)
             log.info("task %s: finished", task.task_id)
             self._outages.pop(task.task_id, None)
         except LeaseLost as exc:

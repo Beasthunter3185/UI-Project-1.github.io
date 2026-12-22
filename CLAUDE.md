@@ -33,7 +33,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 
 ## Auth
 - Two Bearer tokens that must differ: `WORKER_AUTH_TOKEN`, `DASHBOARD_AUTH_TOKEN`. Never log them.
-- Worker: register, heartbeat, claim, advance, usage, verdict, fail, upload, upload-lease. Dashboard: compute toggle, role approval, node list, providers, create tasks, run create/list/read/unblock, download, SSE, upload. Both: read a task. A worker may download an artifact only while leasing a review of the task that produced it.
+- Worker: register, heartbeat, claim, advance, progress, gate, usage, verdict, fail, upload, upload-lease. Dashboard: repo registry, gate results, compute toggle, role approval, node list, providers, create tasks, run create/list/read/unblock, download, SSE, upload. Both: read a task. A worker may download an artifact only while leasing a review of the task that produced it.
 
 ## Live Events (`GET /events/stream`)
 - Dashboard token in `Authorization`, so browsers need `fetch` streaming, not `EventSource`.
@@ -101,6 +101,15 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `limits.py` (pure): pool caps in the claim SQL (`db.next_claimable_task`, `routing.next_cloud_task`) and an in-memory per-provider rpm window + cooldown. A 429 is not retried in-call (`ProviderRateLimited`); the runner pauses the whole provider (`Retry-After`, else 30 s doubling, cap 15 min), requeues with `not_before`, and never touches `tasks.outages`. 5xx/transport errors keep their bounded in-call retries and outage rounds.
 - `providers.free_only` (openrouter) restricts models to `:free` / `openrouter/free` at creation and again in `provider_runner`.
 
+## Repo Runs & stop_hook Gate (`docs/loop-schema-and-checkpoints.md`, schema v13)
+- The coordinator never runs git or opens a repo path: `repos.root_path` is one folder name that a worker resolves under its own `WORKER_REPOS_ROOT`. A repo task is claimable only by a worker that lists that folder, and a run stays on the PC that first claimed it.
+- `gates.require_passed` guards PASS/WARN and TRACE/REACH. Never add a path around it. `gate_results` is append-only.
+- A policy names checks (`gate_models.CheckName`); the commands live only in `worker_node/checks.py`. Never accept a command, argument or environment value from the API. Checks execute model-written code, so they stay off without `WORKER_ALLOW_CHECKS=1`.
+- Every worker path into a repo goes through `paths.inside`; every git call through `gitops.git` (no hooks, no network). Worktrees are removed after each attempt; only `wip/` and `ckpt/` branches survive.
+- Only the verified diff is uploaded for review. Repo work is never routed to a cloud provider; cloud reviews need `repos.allow_cloud_review`.
+- `max_rounds` caps `max_retries` through `outcomes._retry_cap`; there is one failure counter.
+- Schemas: `entities.py` (state), `requests.py` (bodies), re-exported by `models.py`. Exceptions are in `errors.py`, node reads in `node_store.py`.
+
 ## Dashboard (`dashboard/`)
 - Plain HTML, CSS and classic scripts, no build step. Five tabs: Stage (default), Nodes & Tok/s, DAG & Loops, Deploy, Alerts. `core.js` (helpers, `App` state) loads first, `shell.js` (tabs, run bar, polling) last.
 - `server.py` serves only the names in `ASSET_NAMES` and `ORBITAL_NAMES`; a new file must be added there and in `index.html` (a test compares them). The orbital modules are served from `docs/orbital/`, their only copy, so deploy that directory too.
@@ -112,7 +121,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v12 once this build is deployed).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v13 once this build is deployed).
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
 - **Never commit:** `dashboard/dashboard_config.json` (must stay gitignored).

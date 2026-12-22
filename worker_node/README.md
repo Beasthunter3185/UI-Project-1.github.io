@@ -22,6 +22,8 @@ worker cannot connect.
 | `WORKER_BACKEND` | no | `ollama` | Backend name reported to the coordinator |
 | `HEARTBEAT_SECONDS` | no | `20` | Must be shorter than the lease TTL |
 | `LEASE_TTL_SECONDS` | no | `60` | At most 60 |
+| `WORKER_REPOS_ROOT` | for repo tasks | | Full path of a folder whose subfolders are git repositories |
+| `WORKER_ALLOW_CHECKS` | for repo tasks | `0` | `1` lets the stop_hook checks run on this PC. Read "Repo tasks" first |
 
 Use plain HTTP only over Tailscale, which encrypts the traffic.
 
@@ -72,3 +74,23 @@ counts as a `FAIL`.
 
 GPU memory is read from `nvidia-smi`, `rocm-smi` or the Windows display driver
 registry. If none works, `vram_mb` is reported as null.
+
+## Repo tasks
+
+A run with a `repo_id` changes files. Its tasks go only to a worker that has both
+`WORKER_REPOS_ROOT` and `WORKER_ALLOW_CHECKS=1` set, Python 3.12+ and git, and a repository
+folder with the registered name.
+
+**`WORKER_ALLOW_CHECKS=1` runs code a model just wrote, under your Windows account.** The checks
+are a fixed list, but `pytest` and `svg-build` execute files from the repository. They get no
+tokens or keys in their environment and are killed at a time limit, but this is not a sandbox:
+such code could read your files or use the network. For real isolation, run the worker as a
+separate Windows user that can only reach the repositories.
+
+- Clone the repositories into `WORKER_REPOS_ROOT` yourself. The worker never clones, fetches or
+  pushes, and never touches your own checkout or branches.
+- Each attempt works in `<WORKER_REPOS_ROOT>/.agent-worktrees/<repo>/<run>/<sub_loop>` and
+  removes it afterwards. Results are the branches `wip/<run>/<sub_loop>` and, once verified,
+  `ckpt/<run>/<sub_loop>-a<attempt>`. Merge what you want by hand.
+- `pytest` and `ruff` must be installed for the Python that runs the worker, along with whatever
+  the repository's tests import.

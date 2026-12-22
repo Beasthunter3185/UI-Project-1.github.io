@@ -121,6 +121,58 @@ Handshake: scope -> Loop Schema -> optional `plan_review` gate -> fan-out. Code:
 - Workers must run a build whose `worker_node.schemas.TaskPayload` accepts these four fields;
   an older worker rejects the task.
 
+## Repo runs and the stop_hook gate (implemented, schema v13)
+
+Code: `coordinator/{repos,gates,gate_models}.py`, `routes/repos.py`; on the worker `repo_task.py`,
+`worktrees.py`, `gitops.py`, `edits.py`, `paths.py`, `checks.py`, `proc.py`.
+
+**Registry** (dashboard token): `GET/POST /repos`, `PATCH /repos/{id}` (`allow_cloud_review`),
+`DELETE /repos/{id}` (409 once a run uses it). `{name, root_path, url?, default_branch?,
+allow_cloud_review?}`. `root_path` is one folder name, looked up by each worker under its own
+`WORKER_REPOS_ROOT`; the coordinator never opens it. `url` is a label (https on GitHub, GitLab or
+Bitbucket): nothing clones, fetches or pushes.
+
+**A repo run**: `POST /runs` with `repo_id` and `stop_hook_policy`, optionally `base_ref` and
+`max_rounds`.
+
+```json
+{"topic": "Fix add in calc.py", "repo_id": "<id>", "max_rounds": 3,
+ "stop_hook_policy": {"checks": [{"name": "pytest", "required": true, "timeout_seconds": 300}],
+                      "allow_test_edits": false}}
+```
+
+- Check names: `pytest`, `node-check`, `ruff`, `svg-build`. A policy never holds a command; the worker
+  maps each name to fixed arguments. At least one check must be required.
+- `max_rounds` is a number of attempts. It caps `max_retries` (the lower limit wins) and shares its
+  `failures` counter. `unblock` with `add_retries` raises both.
+- Developer tasks run on a local worker only (422 otherwise). A cloud reviewer is a 422 unless
+  the repo has `allow_cloud_review`, because reviewing sends the diff to that provider.
+- One task that changes files per sub-loop (409). At most one `depends_on` per sub-loop (409): nothing
+  merges branches. A dependent sub-loop starts from the verified commit of the one before.
+
+**Claiming**: a worker lists its repo folders in `POST /tasks/claim` (`repos`), so older workers never
+get a repo task. The reply's `repo` has the base, branch, worktree path and policy. The first claim
+ties the run to that PC (`runs.repo_node_id`), because the branches exist only there.
+
+**The attempt**: ISOLATE creates the worktree and reports `base_sha` with `/progress` (fixed from then
+on). RUN asks the model for whole files, applies them and commits to `wip/`. GOVERN runs the checks and
+sends `POST /tasks/{id}/gate` `{node_id, lease_id, head_sha, results}`.
+
+- The coordinator refuses (409) a PASS or WARN verdict, and TRACE or REACH, until every required
+  check passed on the current attempt.
+- A failed gate ends the attempt like a FAIL: one round is used, and the end of the output becomes
+  `payload.critique`. A missing tool, a timeout and "no tests found" are failures.
+- Only a verified change is uploaded, as `ckpt/` branch, check results and diff. That is what
+  reviewers read, never the model's raw answer.
+- The model may replace only files it was shown, and may not change existing tests or check settings
+  unless `allow_test_edits` is true.
+- `gate_results` is append-only (triggers); `GET /runs/{id}/gates` lists it. Output is the last 4000
+  characters, redacted.
+
+Limits: this is an allowlist, not a sandbox (see `worker_node/README.md`). A test added by the model
+can still be a weak one; that is for the reviewers. If the PC holding a run is gone for good, the run
+waits; start a new one.
+
 ## Branches
 
 | Branch | Purpose | Mutability |

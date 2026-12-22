@@ -8,45 +8,18 @@ import sqlite3
 import time
 import uuid
 
-from . import actions, checkpoints, db, providers, routing, runtime_keys
+from . import actions, checkpoints, db, gates, providers, repos, routing, runtime_keys
 from .db import add_event
+from .errors import LeaseError, NotFound
 from .loop_schema import Trigger
-from .models import (LEASE_TTL_SECONDS, NODE_ONLINE_TTL_SECONDS, Lease, Node,
-                     NodeStatus, Stage, StageTransition, Task, TaskStatus, Verdict)
+from .models import (LEASE_TTL_SECONDS, Lease, Node, Stage, StageTransition, Task, TaskStatus,
+                     Verdict)
+from .node_store import get_node, gpu_vram, list_nodes  # noqa: F401  (list_nodes: re-exported)
 from .runstate import sync_run
 
 
 # A lease lapsing or a worker re-registering means it dropped work it was holding.
 OFFLINE_REASONS = ("lease_expired", "node_registered")
-
-
-class LeaseError(Exception):
-    """A request that conflicts with current state (HTTP 409)."""
-
-
-class NotFound(Exception):
-    """An unknown node, task, run or artifact (HTTP 404)."""
-
-
-def _node(conn: sqlite3.Connection, row: sqlite3.Row) -> Node:
-    roles = db.role_rows(conn, row["node_id"])
-    return Node(**{**dict(row), "hardware": json.loads(row["hardware"])},
-                roles=[r["role"] for r in roles],
-                declared_roles=[r["role"] for r in roles if r["declared"]],
-                approved_roles=[r["role"] for r in roles if r["approved"]])
-
-
-def get_node(conn: sqlite3.Connection, node_id: str) -> Node:
-    row = db.node_row(conn, node_id)
-    if row is None:
-        raise NotFound("unknown node")
-    return _node(conn, row)
-
-
-def list_nodes(conn: sqlite3.Connection) -> list[NodeStatus]:
-    cutoff = time.time() - NODE_ONLINE_TTL_SECONDS
-    return [NodeStatus(**_node(conn, row).model_dump(), online=row["last_seen"] > cutoff)
-            for row in db.node_rows(conn) if row["node_id"] != routing.CLOUD_NODE]
 
 
 def to_task(row: sqlite3.Row) -> Task:
@@ -93,21 +66,13 @@ def release_node(conn: sqlite3.Connection, node_id: str, reason: str) -> None:
         requeue(conn, lease, reason)
 
 
-def _gpu_vram(hardware: dict) -> int | None:
-    """Largest GPU in the hardware profile; the dict is free-form, so be lenient."""
-    gpus = hardware.get("gpus")
-    sizes = [g.get("vram_mb") for g in gpus if isinstance(g, dict)] if isinstance(
-        gpus, list) else []
-    return max((size for size in sizes if isinstance(size, int)), default=None)
-
-
 def register(conn: sqlite3.Connection, node_id: str, hardware: dict,
              roles: list[str] | None = None, active_model: str | None = None,
              backend: str | None = None, vram_mb: int | None = None) -> Node:
     # A (re)starting worker holds no jobs and must be switched ON again explicitly.
     release_node(conn, node_id, "node_registered")
     meta = {"active_model": active_model, "backend": backend,
-            "vram_mb": _gpu_vram(hardware) if vram_mb is None else vram_mb}
+            "vram_mb": gpu_vram(hardware) if vram_mb is None else vram_mb}
     db.upsert_node(conn, node_id, hardware, time.time(), meta)
     if roles is not None:
         db.declare_roles(conn, node_id, roles)
@@ -161,12 +126,12 @@ def heartbeat(conn: sqlite3.Connection, node_id: str, lease_ids: list[str],
     return node.compute_enabled, active
 
 
-def claim(conn: sqlite3.Connection, node_id: str):
+def claim(conn: sqlite3.Connection, node_id: str, folders=()):
     """Lease the oldest queued task to the node, or return (None, None)."""
     expire_stale(conn)
     if not get_node(conn, node_id).compute_enabled:
         raise LeaseError("compute is disabled for this node")
-    row = db.next_claimable_task(conn, node_id, TaskStatus.QUEUED)
+    row = db.next_claimable_task(conn, node_id, TaskStatus.QUEUED, folders)
     if row is None:
         return None, None
     return grant(conn, row["task_id"], node_id)
@@ -226,7 +191,8 @@ def create_task(conn: sqlite3.Connection, topic: str, payload: dict,
             raise providers.ProviderConflict("cloud tasks need payload.prompt")
         if require_key:
             runtime_keys.require_usable(conn, route["provider_id"], master_key)
-    task = Task(**route, task_id=uuid.uuid4().hex, topic=topic, payload=payload,
+    bound = repos.bind_new_task(conn, run_id, payload, route["provider_id"])
+    task = Task(**route, **bound, task_id=uuid.uuid4().hex, topic=topic, payload=payload,
                 created_at=time.time(), run_id=run_id, role=role,
                 parent_task_id=parent_task_id)
     db.insert_task(conn, task.model_dump(mode="json"))
@@ -248,6 +214,8 @@ def advance(conn, task_id: str, node_id: str, lease_id: str, to_stage: Stage) ->
         move = StageTransition(from_stage=get_task(conn, task_id).stage, to_stage=to_stage)
     except ValueError as exc:
         raise LeaseError(f"illegal transition to {to_stage}") from exc
+    if move.to_stage in (Stage.TRACE, Stage.REACH):
+        gates.require_passed(conn, get_task(conn, task_id))
     conn.execute("UPDATE tasks SET stage = ? WHERE task_id = ?", (move.to_stage, task_id))
     add_event(conn, "task.stage", task_id=task_id, node_id=node_id,
               from_stage=move.from_stage, to_stage=move.to_stage)

@@ -162,7 +162,9 @@ def approve_roles(conn, node_id: str, roles: list[str], now: float) -> None:
 # --- runs, tasks and artifacts ---
 
 def insert_run(conn, values: dict) -> None:
-    _insert(conn, "runs", {**values, "spec": json.dumps(values["spec"])})
+    policy = values.get("stop_hook_policy")
+    _insert(conn, "runs", {**values, "spec": json.dumps(values["spec"]),
+                           "stop_hook_policy": json.dumps(policy) if policy else None})
 
 
 def run_row(conn, run_id: str):
@@ -190,9 +192,10 @@ def task_rows_for_run(conn, run_id: str):
     return _all(conn, "SELECT * FROM tasks WHERE run_id = ? ORDER BY created_at", run_id)
 
 
-def next_claimable_task(conn, node_id: str, status: str):
+def next_claimable_task(conn, node_id: str, status: str, folders=()):
     """Oldest task this node may take: role approved, run not BLOCKED, and for a
-    review, its parent finished."""
+    review, its parent finished. folders: the repos this worker has."""
+    from .repos import CLAIMABLE  # Imported here: repos itself uses this module.
     return _one(
         conn,
         "SELECT t.task_id FROM tasks t LEFT JOIN runs r ON r.run_id = t.run_id "
@@ -200,7 +203,8 @@ def next_claimable_task(conn, node_id: str, status: str):
         "AND (t.role IS NULL "
         "OR t.role IN (SELECT role FROM node_roles WHERE node_id = ? AND approved = 1)) "
         f"AND NOT ({REVIEW_WAITS}) AND NOT {limits.pool_full_sql('t')} "
-        "ORDER BY t.created_at LIMIT 1", status, node_id)
+        f"AND {CLAIMABLE} ORDER BY t.created_at LIMIT 1", status, node_id,
+        json.dumps(list(folders)), node_id, node_id)
 
 
 def mark_claimed(conn, task_id: str, node_id: str, lease_id: str, now: float) -> None:

@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request
 
-from .. import leases, outcomes
+from .. import leases, outcomes, repos
 from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, Task,
                       TaskCreate, UploadLease, UploadLeaseRequest, Verdict, VerdictRequest)
 from .common import ANY_ROLE, DASHBOARD, WORKER, tx
@@ -20,9 +20,10 @@ def create_task(body: TaskCreate, request: Request):
 @router.post("/tasks/claim", response_model=ClaimResponse, dependencies=WORKER)
 def claim(body: ClaimRequest, request: Request):
     with tx(request) as conn:
-        task, lease = leases.claim(conn, body.node_id)
+        task, lease = leases.claim(conn, body.node_id, body.repos)
         source = outcomes.review_input(conn, task) if task else None
-    return ClaimResponse(task=task, lease=lease, review_input=source)
+        repo = repos.assignment(conn, task)
+    return ClaimResponse(task=task, lease=lease, review_input=source, repo=repo)
 
 
 @router.get("/tasks/{task_id}", response_model=Task, dependencies=ANY_ROLE)
