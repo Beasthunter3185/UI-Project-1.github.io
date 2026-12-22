@@ -39,6 +39,7 @@ class Trigger(StrEnum):
     NODE_OFFLINE = "node_offline_mid_loop"         # A worker vanished while holding a lease.
     SCHEMA_APPROVAL = "schema_needs_approval"      # A Loop Schema waits for the operator.
     RETRIES_EXHAUSTED = "retries_exhausted"        # runs.max_retries is used up.
+    REPO_SETUP = "repo_setup_suggested"            # Suggestion only: the operator approves any repo.
 
 
 class ActionItem(BaseModel):

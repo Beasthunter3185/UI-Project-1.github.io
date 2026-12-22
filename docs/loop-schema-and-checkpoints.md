@@ -136,12 +136,15 @@ At most one open item per (run, trigger, ref). Resolve one with
 | `node_offline_mid_loop` | a worker's lease expired, or it re-registered, while holding a task | task_id | the task is leased again |
 | `schema_needs_approval` | a Loop Schema with `requires_approval` is waiting (no producer yet) | schema id | the operator resolves it |
 | `retries_exhausted` | a FAIL used up `runs.max_retries` or the review rework budget | task_id | `POST /runs/{id}/unblock`, or dismissed |
-| `repo_setup_suggested` | **target, not implemented**: a run has no `repo` and the operator might want one bound | run_id | the operator approves or dismisses it |
+| `repo_setup_suggested` | storage implemented (schema v9); **no producer yet**. Meant for a run with no `repo` that the operator might want bound | run_id | the operator approves or dismisses it |
 
 `repo_setup_suggested` only suggests. Nothing creates a repository without an explicit
-operator action. Adding it needs schema v9: `action_items.trigger` has a `CHECK` list of
-four values, and SQLite cannot alter a `CHECK`, so the table must be rebuilt (copy rows,
-keep `idx_actions_open`).
+operator action, and the coordinator still never runs git.
+
+Schema v9 widened the `CHECK` list on `action_items.trigger`. SQLite cannot alter a
+`CHECK`, so `migrate.py` rebuilds the table inside the upgrade transaction: rename, drop the
+two indexes (they follow the renamed table), recreate from `schema.sql`, copy every row,
+drop the old table. It detects the old shape from the stored DDL, so repeating it is harmless.
 
 Switching compute OFF on purpose is not an offline event. A `BLOCK` verdict does not
 open `retries_exhausted` (it is not a spent retry budget); the run is `needs_review` as before.

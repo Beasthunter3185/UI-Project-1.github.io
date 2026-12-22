@@ -1,7 +1,9 @@
 """Create or upgrade the database in one transaction.
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
-user_version 0 or 2). Version 8 is schema.sql (7 + checkpoints, action_items, providers.free_only). Each step checks the actual columns,
+user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
+Version 9 is schema.sql: action_items.trigger also accepts repo_setup_suggested (a CHECK cannot be
+altered, so that table is rebuilt). Each step checks the actual columns,
 so it is safe to repeat.
 """
 
@@ -9,7 +11,7 @@ import sqlite3
 from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -62,6 +64,20 @@ FROM artifacts_v2
 """
 
 
+_COPY_ACTIONS = """
+INSERT INTO action_items (action_id, run_id, trigger, ref, detail, status, created_at, resolved_at)
+SELECT action_id, run_id, trigger, ref, detail, status, created_at, resolved_at
+FROM action_items_v8
+"""
+
+
+def _actions_need_rebuild(conn: sqlite3.Connection) -> bool:
+    """True while action_items still has the v8 CHECK list. Reads the real DDL, not user_version."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' "
+                       "AND name = 'action_items'").fetchone()
+    return row is not None and "repo_setup_suggested" not in row[0]
+
+
 def _columns(conn: sqlite3.Connection, table: str) -> set[str]:
     return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
 
@@ -94,11 +110,20 @@ def _upgrade(conn: sqlite3.Connection) -> None:
     if rebuild:
         conn.execute("ALTER TABLE artifacts RENAME TO artifacts_v2")
     conn.execute("DROP INDEX IF EXISTS idx_tasks_queue")  # Now idx_tasks_claim.
+    rebuild_actions = _actions_need_rebuild(conn)
+    if rebuild_actions:
+        conn.execute("ALTER TABLE action_items RENAME TO action_items_v8")
+        # Indexes follow a renamed table under their old names; schema.sql must recreate them.
+        conn.execute("DROP INDEX IF EXISTS idx_actions_open")
+        conn.execute("DROP INDEX IF EXISTS idx_actions_status")
     for statement in _statements(SCHEMA_PATH.read_text(encoding="utf-8")):
         conn.execute(statement)
     if rebuild:
         conn.execute(_COPY_ARTIFACTS)
         conn.execute("DROP TABLE artifacts_v2")  # Nothing references artifacts.
+    if rebuild_actions:
+        conn.execute(_COPY_ACTIONS)
+        conn.execute("DROP TABLE action_items_v8")  # Nothing references action_items.
     for key, statement in BACKFILLS.items():
         if key in added:
             conn.execute(statement)

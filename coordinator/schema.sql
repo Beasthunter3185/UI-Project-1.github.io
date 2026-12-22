@@ -150,7 +150,8 @@ CREATE TABLE IF NOT EXISTS action_items (
     action_id   TEXT PRIMARY KEY,
     run_id      TEXT REFERENCES runs(run_id),
     trigger     TEXT NOT NULL CHECK (trigger IN ('reenter_key', 'node_offline_mid_loop',
-                'schema_needs_approval', 'retries_exhausted')),
+                'schema_needs_approval', 'retries_exhausted',
+                'repo_setup_suggested')),
     ref         TEXT NOT NULL DEFAULT '',     -- task_id, or provider_id for reenter_key
     detail      TEXT NOT NULL DEFAULT '',
     status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),

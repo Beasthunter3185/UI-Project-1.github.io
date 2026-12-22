@@ -88,13 +88,13 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 ## Loop Schema, Checkpoints, Action Items (`docs/loop-schema-and-checkpoints.md`)
 - `loop_schema.py` holds the payload models and branch rules (`wip/<run_id>/<sub_loop>`, `ckpt/<run_id>/<sub_loop>-a<attempt>`, `quarantine/<run_id>`). The coordinator never runs git: the worker commits and reports `branch`/`base_sha` via `POST /tasks/{id}/progress`.
 - `checkpoints` is append-only (UPDATE/DELETE triggers abort). `leases.advance` writes one row per stage change. Never edit rows; add a new one.
-- `action_items` (`actions.py`, `GET /action-items`) is the "needs you" list: `reenter_key`, `node_offline_mid_loop`, `schema_needs_approval`, `retries_exhausted`. Opening or resolving one never changes a run's stage: `BLOCKED` is still left only by `unblock`.
+- `action_items` (`actions.py`, `GET /action-items`) is the "needs you" list: `reenter_key`, `node_offline_mid_loop`, `schema_needs_approval`, `retries_exhausted`, `repo_setup_suggested`. Opening or resolving one never changes a run's stage: `BLOCKED` is still left only by `unblock`.
 - `providers.free_only` (openrouter) restricts models to `:free` / `openrouter/free` at creation and again in `provider_runner`.
 
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v8).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v9).
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
 - **Never commit:** `dashboard/dashboard_config.json` (must stay gitignored).
@@ -106,7 +106,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
   - `wip/<run_id>/<sub_loop_id>` for in-progress commits
   - `ckpt/<run_id>/<sub_loop_id>-a<attempt>` for verified snapshots
   - `quarantine/<run_id>` on exhausted retries (respect protected-branch rules)
-- **Action-item triggers:** `retries_exhausted`, `node_offline_mid_loop`, `reenter_key`, `schema_needs_approval`. `repo_setup_suggested` is **Target (not yet implemented)**: it needs schema v9, because `action_items.trigger` has a `CHECK` list.
+- **Action-item triggers:** `retries_exhausted`, `node_offline_mid_loop`, `reenter_key`, `schema_needs_approval`, `repo_setup_suggested`. The last is stored and listed (schema v9 widened the `CHECK`); **Target (not yet implemented):** nothing opens it yet. It only suggests: the operator approves any repo binding, and nothing creates a repository on its own.
 - **Sticky `BLOCKED`:** Unblocking via `POST /runs/{run_id}/unblock` must not silently erase audit history; resolve action items explicitly via `/action-items`.
 
 ## OpenRouter & Provider Guardrails
