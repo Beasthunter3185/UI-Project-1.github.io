@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class Settings:
-    worker_auth_token: str = field(repr=False)
+    worker_auth_token: str | None = field(repr=False)  # Shared by PCs that were not paired.
     dashboard_auth_token: str = field(repr=False)
     gemini_api_key: str | None = field(default=None, repr=False)
     groq_api_key: str | None = field(default=None, repr=False)
@@ -30,11 +30,13 @@ def _required_token(name: str) -> str:
 def load_settings() -> Settings:
     worker = _required_token("WORKER_AUTH_TOKEN")
     dashboard = _required_token("DASHBOARD_AUTH_TOKEN")
+    if worker == "off":  # Every PC has its own token (enroll.py), so the shared one is closed.
+        worker = None
     if worker == dashboard:
         # A shared value would give every worker operator rights.
         raise RuntimeError("WORKER_AUTH_TOKEN and DASHBOARD_AUTH_TOKEN must differ")
     publisher = os.environ.get("PUBLISHER_AUTH_TOKEN", "").strip() or None
-    if publisher in (worker, dashboard):
+    if publisher and publisher in (worker, dashboard):
         raise RuntimeError("PUBLISHER_AUTH_TOKEN must differ from the other two tokens")
     return Settings(
         publisher_auth_token=publisher,

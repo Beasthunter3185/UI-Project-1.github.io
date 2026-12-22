@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Worker</title>
+  <link rel="stylesheet" href="/panel.css" />
+</head>
+<body>
+  <header><h1 id="name">Agent Worker</h1><span id="state" role="status">Starting</span></header>
+  <p id="hint" class="muted"></p>
+  <div class="row"><button id="pause" hidden></button></div>
+  <p id="error" class="err" role="alert"></p>
+
+  <section>
+    <h2>1. This PC</h2>
+    <p id="gpu" class="muted"></p>
+    <div id="programs"></div>
+    <p id="work" class="muted" role="status"></p>
+  </section>
+
+  <section>
+    <h2>2. Model</h2>
+    <label>Model for this PC <select id="model"></select></label>
+    <div class="row"><button id="pull"></button></div>
+  </section>
+
+  <section id="connect">
+    <h2>3. Connect</h2>
+    <div id="ask">
+      <label>Name of this PC <input id="node" maxlength="64" /></label>
+      <label>Coordinator <input id="address" list="found" placeholder="100.x.y.z" /></label><datalist id="found"></datalist>
+      <div class="row"><button id="find">Find it for me</button><button id="join" class="primary">Ask to join</button></div>
+    </div>
+    <div id="code" hidden>
+      <p>Open the dashboard, tab <b>Nodes</b>, and approve the PC that shows this code:</p>
+      <p id="digits"></p>
+      <button id="cancel">Cancel</button>
+    </div>
+    <p id="joined" hidden></p>
+    <button id="unpair" hidden>Connect again with a new code</button>
+  </section>
+
+  <section>
+    <h2>4. When it may work</h2>
+    <label class="check"><input type="checkbox" id="pause_on_battery" /> Not while running on battery</label>
+    <label class="check"><input type="checkbox" id="yield_gpu" /> Not while a game or other program needs the graphics memory</label>
+    <label class="check"><input type="checkbox" id="autostart" /> Start when I sign in to Windows</label>
+    <label>Hours, for example 22-7 (empty: always) <input id="hours" maxlength="5" /></label>
+  </section>
+
+  <section>
+    <h2>5. Work on repos (optional)</h2>
+    <label>Folder that holds the repos <input id="repos_root" placeholder="C:\agent-repos" /></label>
+    <label class="check"><input type="checkbox" id="allow_checks" /> Let agents change these repos and run their tests</label>
+    <p class="muted">Tests run code that a model wrote, under your Windows account and without a sandbox. Leave this off if this PC holds things such code must not reach.</p>
+  </section>
+
+  <div class="row"><button id="save" class="primary">Save</button> <span id="saved" class="muted" role="status"></span></div>
+  <details id="logs"><summary>Log</summary><pre id="log"></pre></details>
+  <p class="muted">You can close this window. The worker keeps running. Version <span id="version"></span></p>
+  <script src="/panel.js"></script>
+</body>
+</html>

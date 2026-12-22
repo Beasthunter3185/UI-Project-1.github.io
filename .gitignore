@@ -21,3 +21,4 @@ worker_node/output/*.json
 *.bak
 /dist/
 /dashboard/state/
+/build/

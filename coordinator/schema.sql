@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS nodes (
     active_model      TEXT,
     backend           TEXT,               -- e.g. ollama, huggingface
     vram_mb           INTEGER,
-    resume_until      REAL                -- until then a restart turns compute on again (overnight.py)
+    resume_until      REAL,               -- until then a restart turns compute on again (overnight.py)
+    load              TEXT                -- latest load as JSON (node_load.py)
 );
 
 -- declared: the worker says it can. approved: the operator allows it.

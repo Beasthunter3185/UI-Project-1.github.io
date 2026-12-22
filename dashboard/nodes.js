@@ -37,22 +37,26 @@ async function setCompute(nodeId, enabled) {
   await refreshAll();
 }
 
+const loads = [];  // One line per worker, same order as App.nodes.
 function renderNodes() {
   const nodes = App.nodes.map((n) => ({
     id: n.node_id, on: !!n.compute_enabled,
-    note: [n.online ? "online" : "offline", n.compute_enabled ? "compute on" : "compute off",
+    note: [n.online ? "online" : "offline", n.compute_enabled ? "compute on" : "compute off", Pairing.accessText(n.access),
            n.active_model || n.backend || "no model reported"].join(", "),
     until: n.resume_until && n.resume_until * 1000 > Date.now() ? n.resume_until : null,
-    roles: (n.approved_roles || []).join(", ") || "none",
+    roles: (n.approved_roles || []).join(", ") || "none", roleList: n.approved_roles || [], access: n.access || "shared",
     rate: Stage.rateText(n.tokens_per_sec), usage: Stage.usageText(n.last_usage) }));
-  renderIf("nodes", nodes, () => $("nodeList").replaceChildren(...(nodes.length ? nodes.map((n) => {
+  renderIf("nodes", nodes, () => $("nodeList").replaceChildren(...(nodes.length ? nodes.map((n, i) => {
     const line = row(n.id, n.note, n.rate, n.usage);
     line.firstChild.append(el("small", `approved roles: ${n.roles}`));
     const button = el("button", n.on ? "Turn compute off" : "Turn compute on");
     button.onclick = () => setCompute(n.id, !n.on);
-    line.firstChild.append(button, overnight(n));
+    line.firstChild.append(loads[i] = el("small"), ...(n.access === "withdrawn" ? [] : [button, overnight(n)]), Pairing.access(n));
     return line;
   }) : [el("p", "No worker has registered yet.", "muted")])));
+
+  // Changes with every heartbeat, so it is written apart: a redraw would close an open form.
+  App.nodes.forEach((n, i) => { if (loads[i]) loads[i].textContent = Pairing.loadText(n.load); });
 
   const limits = new Map(((App.limits || {}).providers || []).map((p) => [p.provider_id, p]));
   const now = Stage.coordinatorNow(App.limits, (performance.now() - App.limitsAt) / 1000, Date.now() / 1000);

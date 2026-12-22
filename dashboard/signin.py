@@ -27,7 +27,7 @@ _FREE = [(m, re.compile(p.replace("ID", _ID))) for m, p in (
     ("POST", "/runs"), ("POST", "/runs/(remove|restore)"), ("POST", "/runs/ID/unblock"),
     ("POST", "/runs/ID/loop-schema/reject"), ("POST", "/nodes/ID/(compute|overnight)"),
     ("POST", "/action-items/ID/resolve"), ("POST", "/notifications/(read-all|ID/read)"),
-    ("POST", "/providers/ID/test"), ("POST", "/publish/check"), ("PATCH", "/config"),
+    ("POST", "/enroll/ID/reject"), ("POST", "/providers/ID/test"), ("POST", "/publish/check"), ("PATCH", "/config"),
     ("POST", "/schematics"), ("POST", "/schematics/ID/(messages|generate|freeze|reopen|archive|hand-off)"),
     ("PUT", "/schematics/ID/draft"), ("POST", "/schematics/ID/sources"),
     ("PATCH", "/schematics/ID/sources/ID"), ("POST", "/schematics/ID/sources/ID/listing"))]

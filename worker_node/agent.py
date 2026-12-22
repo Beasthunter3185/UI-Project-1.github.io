@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 
+from . import load
 from .client import AuthError, CoordinatorClient, CoordinatorError, UnknownNode
 from .config import WorkerSettings
 from .executor import Executor
@@ -27,12 +28,24 @@ class Agent:
         self._hardware: dict = {}
         self._registered = False
         self._awake = KeepAwake()
+        self.load, self._accepts = None, []  # load.py; what the coordinator's version understands.
 
     def _capabilities(self) -> dict:
         sizes = [gpu["vram_mb"] for gpu in self._hardware.get("gpus", [])]
         return {"active_model": self.executor.active_model,
                 "backend": self.settings.backend,
                 "vram_mb": max(sizes, default=None)}
+
+    async def _measure(self) -> None:
+        """Best effort: a PC that cannot be measured works as if it were idle."""
+        try:
+            memory = getattr(self.runner, "memory", None)
+            used, size = await memory(self.settings.default_model) if memory else (0, None)
+            self.load = await asyncio.to_thread(load.measure, self._capabilities()["vram_mb"], used,
+                                                self.settings.output_dir)
+            self.load.waiting = load.waiting(self.load, self.settings, size)
+        except Exception as exc:
+            log.debug("load not measured: %s", type(exc).__name__)
 
     async def register(self) -> None:
         """Retry until registered. Registration always leaves compute OFF."""
@@ -61,7 +74,9 @@ class Agent:
             sent_ids, sent_at = self.jobs.lease_ids(), time.monotonic()
             was_enabled = self.jobs.compute_enabled
             try:
-                reply = await self.client.heartbeat(sent_ids, **self._capabilities())
+                extra = {"load": self.load} if self.load and "load" in self._accepts else {}
+                reply = await self.client.heartbeat(sent_ids, **self._capabilities(), **extra)
+                self._accepts = reply.accepts
                 self.jobs.apply_heartbeat(sent_ids, sent_at, reply)
                 if reply.compute_enabled != was_enabled:
                     log.info("compute is now %s", "ON" if reply.compute_enabled else "OFF")
@@ -72,6 +87,7 @@ class Agent:
             except (CoordinatorError, LeaseLost) as exc:
                 # Jobs keep running only until their local deadline.
                 log.warning("heartbeat failed: %s", exc)
+            await self._measure()  # After the heartbeat, so it can never make one late.
             elapsed = time.monotonic() - sent_at
             await asyncio.sleep(max(0, self.settings.heartbeat_seconds - elapsed))
 
@@ -91,7 +107,8 @@ class Agent:
 
     async def _claim_and_run(self) -> bool:
         """Run at most one task. Returns False if there was nothing to do."""
-        if not self.jobs.compute_enabled:
+        if not self.jobs.compute_enabled or load.waiting(None, self.settings, None) or (
+                self.load and self.load.waiting):
             return False
         await self.runner.list_models()  # Don't take a task the backend can't serve.
         sent_at = time.monotonic()

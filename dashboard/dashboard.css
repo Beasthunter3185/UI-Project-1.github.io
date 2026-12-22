@@ -51,6 +51,7 @@ main { flex: 1; min-height: 0; }
 button.pick[aria-pressed=true] b { color: var(--hub); }
 .item { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); }
 .item > div { min-width: 0; overflow-wrap: anywhere; } .item > div:last-child { flex: 0 1 46%; text-align: right; font-variant-numeric: tabular-nums; }
+.paircode { font: 600 26px/1.2 Consolas, monospace; letter-spacing: 2px; color: var(--hub); margin: 8px 0; }
 .item b { font-weight: 600; } .item button { margin-top: 8px; }
 button.pick { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; }
 button.pick:hover b { color: var(--hub); }

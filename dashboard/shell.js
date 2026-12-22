@@ -60,7 +60,7 @@
     }
     history.replaceState(null, "", "#" + name);
     scheduleStage();
-    if (App.loaded && (name === "dag" || name === "plan")) refreshAll();  // Through the queue, so two runs never draw at once.
+    if (App.loaded && (name === "dag" || name === "plan" || name === "nodes")) refreshAll();  // Through the queue, so two runs never draw at once.
   }
 
   // Form selects are rebuilt only when the provider list really changed, not on every poll.
@@ -95,6 +95,7 @@
     renderBlocked();
     if (!$("p-plan").hidden) loadPlan();
     if (!$("p-deploy").hidden) loadGithub();
+    if (!$("p-nodes").hidden) loadPairing();
     await Promise.all([renderRuns(), loadNeeds(App.items), loadNotes()]).catch(() => {});
   }
 

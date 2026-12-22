@@ -1,0 +1,7 @@
+# Exact versions that go into the setup. pytest and ruff are for the checks on repos.
+pydantic==2.13.4
+httpx==0.28.1
+psutil==7.2.2
+cryptography==49.0.0
+pytest==9.2.0
+ruff==0.17.8

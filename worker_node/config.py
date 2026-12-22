@@ -31,6 +31,18 @@ class WorkerSettings(BaseModel):
     # checks, which execute code a model wrote (checks.py).
     repos_root: Path | None = None
     allow_checks: bool = False
+    # When to leave new work alone (load.py). Off unless set, as in Worker.exe.
+    hours: str | None = None  # "22-7": from 22:00 until 07:00.
+    pause_on_battery: bool = False
+    yield_gpu: bool = False
+
+    @field_validator("hours")
+    @classmethod
+    def two_hours(cls, value):
+        parts = (value or "0-1").split("-")
+        if len(parts) != 2 or not all(p.isdigit() and int(p) <= 24 for p in parts) or parts[0] == parts[1]:
+            raise ValueError("must look like 22-7")
+        return value
 
     @field_validator("repos_root")
     @classmethod
@@ -59,6 +71,10 @@ ENV_NAMES = {
     "lease_ttl_seconds": "LEASE_TTL_SECONDS",
     "repos_root": "WORKER_REPOS_ROOT",
     "allow_checks": "WORKER_ALLOW_CHECKS",
+    "output_dir": "WORKER_OUTPUT_DIR",
+    "hours": "WORKER_HOURS",
+    "pause_on_battery": "WORKER_PAUSE_ON_BATTERY",
+    "yield_gpu": "WORKER_YIELD_GPU",
 }
 
 

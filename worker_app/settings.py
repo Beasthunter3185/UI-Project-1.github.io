@@ -1,0 +1,94 @@
+"""What the owner chose on this PC, and the PC's token. Both stay in the owner's own folder."""
+
+import json
+import os
+import platform
+import re
+import secrets
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from worker_node.config import ENV_NAMES, WorkerSettings
+
+from . import windows
+
+
+def _own_name() -> str:
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", platform.node()).strip("-._").lower()
+    return name[:64] or "my-pc"
+
+
+class Choices(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    coordinator_url: str = ""
+    node_id: str = Field(default_factory=_own_name)
+    ollama_url: str = "http://127.0.0.1:11434"
+    default_model: str = ""
+    repos_root: str = ""
+    allow_checks: bool = False
+    hours: str = ""
+    pause_on_battery: bool = True
+    yield_gpu: bool = True
+    paused: bool = False
+    request_id: str = ""  # An open question to the coordinator (pairing.py).
+    paired: bool = False
+
+
+class Store:
+    def __init__(self, folder: Path | None = None):
+        self.folder = folder or Path(os.environ["LOCALAPPDATA"]) / windows.NAME
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self._file, self._token = self.folder / "settings.json", self.folder / "token.bin"
+        try:
+            self.choices = Choices.model_validate_json(self._file.read_text(encoding="utf-8"))
+        except (OSError, ValidationError):
+            self.choices = Choices()
+
+    def save(self, **changes) -> None:
+        """Checked as the worker itself will check them, so a bad value never gets stored."""
+        new = Choices(**{**self.choices.model_dump(), **changes})
+        if new.coordinator_url:
+            self._worker_settings(new)
+        temp = self._file.with_suffix(".tmp")
+        temp.write_text(json.dumps(new.model_dump(), indent=2), encoding="utf-8")
+        temp.replace(self._file)
+        self.choices = new
+
+    def _values(self, c: Choices) -> dict:
+        return {"coordinator_url": c.coordinator_url, "node_id": c.node_id, "ollama_url": c.ollama_url,
+                "default_model": c.default_model, "repos_root": c.repos_root,
+                "allow_checks": c.allow_checks and "1", "hours": c.hours,
+                "pause_on_battery": c.pause_on_battery and "1", "yield_gpu": c.yield_gpu and "1",
+                "output_dir": str(self.folder / "output")}
+
+    def _worker_settings(self, c: Choices) -> WorkerSettings:
+        try:
+            return WorkerSettings(worker_auth_token="x", **{k: v for k, v in self._values(c).items() if v})
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            name = str(first["loc"][0]).replace("_", " ") if first["loc"] else "settings"
+            raise ValueError(f"{name}: {first['msg'].removeprefix('Value error, ')}") from exc
+
+    def new_token(self) -> str:
+        token = secrets.token_urlsafe(32)
+        self._token.write_bytes(windows.protect(token.encode()))
+        return token
+
+    def token(self) -> str | None:
+        try:
+            return windows.unprotect(self._token.read_bytes()).decode()
+        except OSError:
+            return None
+
+    def forget(self) -> None:
+        self._token.unlink(missing_ok=True)
+        self._file.unlink(missing_ok=True)
+        self.choices = Choices()
+
+    def environment(self) -> dict[str, str]:
+        """For the worker process: this PC's normal environment plus its settings."""
+        env = {k: v for k, v in os.environ.items() if k not in ENV_NAMES.values()}
+        values = {**self._values(self.choices), "worker_auth_token": self.token()}
+        return env | {ENV_NAMES[k]: v for k, v in values.items() if v}

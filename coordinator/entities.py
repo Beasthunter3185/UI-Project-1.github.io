@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import AfterValidator, BaseModel, Field, computed_field, model_validator
 
 from .file_scope import StoredFiles
+from .node_load import Load
 
 LEASE_TTL_SECONDS = 60
 HEARTBEAT_SECONDS = 20
@@ -88,6 +89,8 @@ class Node(BaseModel):
 
 class NodeStatus(Node):
     online: bool
+    access: str = "shared"  # own, shared or withdrawn: which token it uses (enroll.py).
+    load: Load | None = None  # Latest, only while online.
 
 
 class Lease(BaseModel):

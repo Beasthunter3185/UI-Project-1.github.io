@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request
 
-from .. import leases, overnight, reassign, usage_store
+from .. import leases, node_load, overnight, reassign, usage_store
 from ..routing import CLOUD_NODE
 from ..models import (ComputeRequest, HeartbeatRequest, HeartbeatResponse, Node, OvernightRequest,
                       RegisterRequest, RolesUpdate)
@@ -35,8 +35,9 @@ def list_nodes(request: Request):
 def heartbeat(node_id: str, body: HeartbeatRequest, request: Request):
     with tx(request) as conn:
         overnight.resume(conn, _external(node_id))
-        enabled, active = leases.heartbeat(conn, _external(node_id), **body.model_dump())
-    return HeartbeatResponse(compute_enabled=enabled, active_lease_ids=active)
+        enabled, active = leases.heartbeat(conn, _external(node_id), **body.model_dump(exclude={"load"}))
+        node_load.save(conn, node_id, body.load)
+    return HeartbeatResponse(compute_enabled=enabled, active_lease_ids=active, accepts=["load"])
 
 
 @router.post("/nodes/{node_id}/compute", response_model=Node, dependencies=DASHBOARD)

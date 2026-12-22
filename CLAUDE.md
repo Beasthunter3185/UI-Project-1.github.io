@@ -40,6 +40,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 
 ## Auth
 - Two Bearer tokens that must differ: `WORKER_AUTH_TOKEN`, `DASHBOARD_AUTH_TOKEN`. Never log them.
+- A paired PC has its own worker token, valid for that PC only (`enroll.py`). `WORKER_AUTH_TOKEN=off` closes the shared one.
 - Worker: register, heartbeat, claim, advance, progress, gate, usage, verdict, fail, reply, listing, upload, upload-lease. Dashboard: repo registry, gate results, compute toggle, overnight, waiting list, role approval, node list, providers, create tasks, run create/list/read/unblock, download, SSE, upload. Both: read a task. A worker may download an artifact only while leasing a review of the task that produced it.
 
 ## Live Events (`GET /events/stream`)
@@ -106,6 +107,13 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - The first passkey needs a code from `dashboard/admin.py` on that machine. Never offer another way in from the network. `dashboard/state/` holds public keys and a code hash only.
 - `webauthn` is needed only with sign-in on; keep its import lazy (`server.py`). `apps/dashboard/` is the Windows launcher (C# 5, built with Windows' own compiler); it holds no secrets.
 
+## Worker App and Pairing (`docs/worker-app.md`, schema v20)
+- `enroll.py`: a PC sends the SHA-256 of a token it made; the operator compares a code and approves. `POST /enroll`, `GET /enroll/{id}/status` and `GET /enroll/about` need no token: never return anything useful there, and keep the limits.
+- `auth._claimed_node` decides which node a request speaks for, and must read it from where the route does. A new worker route must carry `node_id` in its path or JSON body. A node with a `node_tokens` row never works with the shared token, also after withdrawal.
+- New heartbeat fields go out only if the reply's `accepts` names them (`agent.py`), so older coordinators keep working. `nodes.load` is for display; the PC itself skips claiming (`worker_node/load.py`).
+- `worker_app/`: one host process per Windows session, the worker as its child (closing its stdin stops it cleanly), and a panel on `127.0.0.1` behind a one-time link, a cookie, and Host and Origin checks. It never turns compute on. Programs it installs are a fixed list.
+- `apps/worker/build.py` builds `dist/CommandCenterSetup.exe`. Never put a token, key or address in it. Pinned packages are in `apps/worker/requirements.txt`.
+
 ## Publishing to GitHub (`docs/github-publishing.md`, schema v19)
 - `publisher/` is a separate program and the only holder of the GitHub token. The coordinator (`publish.py`, `publish_jobs`) stores requests and results; never let a token, or a git call, into the coordinator, a worker or the dashboard.
 - Every job starts with an operator's click on a completed run whose checks passed. Nothing may queue one automatically. Requests expire after 10 minutes.
@@ -162,7 +170,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v19 once this build is deployed).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v20 once this build is deployed).
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
 - **Never commit:** `dashboard/dashboard_config.json` (must stay gitignored).

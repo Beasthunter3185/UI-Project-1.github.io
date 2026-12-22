@@ -47,6 +47,17 @@ class OllamaRunner:
         except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
             raise RunnerError(f"Ollama unavailable: {exc!r}") from exc
 
+    async def memory(self, model: str) -> tuple[int, int | None]:
+        """(graphics memory Ollama uses now, size of this model), both in MB. For load.py only."""
+        try:
+            loaded = (await self._http.get("/api/ps", timeout=3)).json().get("models") or []
+            known = (await self._http.get("/api/tags", timeout=3)).json().get("models") or []
+            sizes = {m["name"]: m["size"] for m in known}
+            size = sizes.get(model) or sizes.get(f"{model}:latest")
+            return sum(m.get("size_vram") or 0 for m in loaded) // 1024**2, size and size // 1024**2
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+            return 0, None
+
     async def generate(self, prompt: str, model: str, check: Callable[[], None]) -> str:
         parts: list[str] = []
         body = {"model": model, "prompt": prompt, "stream": True}

@@ -4,7 +4,7 @@ import json
 import sqlite3
 import time
 
-from . import db, routing
+from . import db, node_load, routing
 from .errors import NotFound
 from .models import NODE_ONLINE_TTL_SECONDS, Node, NodeStatus
 
@@ -26,7 +26,12 @@ def get_node(conn: sqlite3.Connection, node_id: str) -> Node:
 
 def list_nodes(conn: sqlite3.Connection) -> list[NodeStatus]:
     cutoff = time.time() - NODE_ONLINE_TTL_SECONDS
-    return [NodeStatus(**_node(conn, row).model_dump(), online=row["last_seen"] > cutoff)
+    # Lazy: enroll builds on leases, which builds on this module.
+    from .enroll import access
+    tokens = access(conn)
+    return [NodeStatus(**_node(conn, row).model_dump(), online=row["last_seen"] > cutoff,
+                       access=tokens.get(row["node_id"], "shared"),
+                       load=node_load.read(row["load"]) if row["last_seen"] > cutoff else None)
             for row in db.node_rows(conn) if row["node_id"] != routing.CLOUD_NODE]
 
 

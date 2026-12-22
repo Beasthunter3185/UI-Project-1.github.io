@@ -8,6 +8,7 @@ from .entities import Backend, Lease, Stage, Task, Verdict, WorkerNodeId
 from .file_scope import AllowedFiles
 from .gate_models import CheckResult, FolderName, FullSha, RepoAssignment, StopHookPolicy
 from .names import BranchName, CommitSha, RepoRef, RoleName, Roles
+from .node_load import Load
 from .role_models import RunModels
 
 
@@ -102,9 +103,11 @@ class UploadLease(BaseModel):
 class HeartbeatRequest(NodeMetadata):
     # Only listed leases are renewed, so a lease the worker never received expires.
     lease_ids: list[str] = Field(default_factory=list)
+    load: Load | None = None  # Sent only to a coordinator whose reply said it accepts it.
 
 
 class HeartbeatResponse(BaseModel):
+    accepts: list[str] = Field(default_factory=list)  # Optional fields this version understands.
     compute_enabled: bool
     active_lease_ids: list[str]  # A worker must stop any job not listed here.
 
