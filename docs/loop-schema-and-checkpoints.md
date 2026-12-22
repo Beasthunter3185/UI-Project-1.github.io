@@ -247,3 +247,19 @@ model list is trimmed to allowed ids.
   and Reject (note); anything else has Dismiss. The bell shows the unread count and lists
   notifications. The page polls; nothing streams through the proxy.
 - Run presets (browser only): `local-heavy`, `local-light`, `free-cloud`; see CLAUDE.md.
+
+## Token usage and tokens/sec (implemented, schema v12)
+
+- `POST /tasks/{id}/usage` (worker token, live lease, 204): `{node_id, lease_id, input_tokens,
+  output_tokens, duration_seconds, duration_source}`; every count may be null. One row per
+  attempt; a repeat is ignored. The coordinator adds backend, provider, model and its own time.
+- Ollama: `prompt_eval_count`, `eval_count`, `eval_duration` (`duration_source: "backend"`).
+  Cloud: `usage.prompt_tokens` / `completion_tokens`, or Gemini `usageMetadata` (thinking tokens
+  count as output), timed over the successful HTTP request (`"wall"`), so cloud rates include
+  network and prompt time and read lower than the model's own speed.
+- `GET /nodes` and `GET /providers` return `tokens_per_sec` and `last_usage`; `GET /limits`
+  returns `tokens_per_sec` per provider. A node's figure covers only work it ran itself.
+- `null` means no measurable call in the last 30 s. `0.0` means one finished and produced nothing.
+- Usage arrives when a generation finishes: a long job reads `null` while running, then shows
+  its rate for up to 30 s. Mid-stream reporting is not implemented.
+- Deploy the coordinator first. Either order is safe; an older worker just stays `null`.

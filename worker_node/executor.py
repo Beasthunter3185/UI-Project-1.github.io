@@ -56,6 +56,16 @@ class Executor:
         self.jobs.check(job)
         await self.client.advance(job.task_id, job.lease_id, stage)
 
+    async def _report_usage(self, job: Job, response: str) -> None:
+        """Best effort: an older coordinator answers 404, and the job carries on."""
+        usage = getattr(response, "usage", None)
+        if usage is None:
+            return
+        try:
+            await self.client.report_usage(job.task_id, job.lease_id, usage)
+        except CoordinatorError as exc:  # LeaseLost still propagates and stops the job.
+            log.info("task %s: usage not reported (%s)", job.task_id, exc)
+
     async def _pipeline(self, job: Job, task: Task, source: ReviewInput | None) -> None:
         if task.stage != Stage.FAN_OUT:
             raise ValueError(f"claimed task starts at {task.stage}, expected FAN_OUT")
@@ -72,6 +82,8 @@ class Executor:
         response = await self._generate(
             job, build_prompt(payload.prompt, payload.critique, payload.review, work), model)
 
+        self.jobs.check(job)
+        await self._report_usage(job, response)  # Now, so the rate is fresh.
         self.jobs.check(job)
         result = TaskResult(task_id=task.task_id, topic=task.topic, model=model,
                             prompt=payload.prompt, response=response, completed_at=time.time())

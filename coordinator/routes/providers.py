@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
-from .. import leases, model_catalog, providers, runtime_keys
+from .. import leases, model_catalog, providers, runtime_keys, usage_store
 from ..providers import (Provider, ProviderCreate, ProviderDeleted, ProviderUpdate,
                          TestResult)
 from .common import DASHBOARD, tx
@@ -23,10 +23,10 @@ def create_provider(body: ProviderCreate, request: Request):
         return providers.create(conn, request.app.state.settings.master_key, body)
 
 
-@router.get("", response_model=list[Provider])
+@router.get("", response_model=list[usage_store.ProviderTelemetry])
 def list_providers(request: Request):
     with tx(request) as conn:
-        return providers.list_all(conn)
+        return usage_store.provider_list(conn)
 
 
 @router.patch("/{provider_id}", response_model=Provider)

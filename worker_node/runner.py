@@ -6,6 +6,8 @@ from typing import Protocol
 
 import httpx
 
+from coordinator.usage import Completion, from_ollama
+
 
 class RunnerError(Exception):
     """The backend could not produce a complete response."""
@@ -23,6 +25,7 @@ class Runner(Protocol):
         """Call check() while working; it raises when the job must stop.
 
         Must also stop promptly when the surrounding asyncio task is cancelled.
+        May return a usage.Completion to report token counts; a plain str reports none.
         """
 
     async def aclose(self) -> None: ...
@@ -63,7 +66,7 @@ class OllamaRunner:
                         raise RunnerError(f"Ollama: {chunk['error']}")
                     parts.append(chunk.get("response", ""))
                     if chunk.get("done"):
-                        return "".join(parts)
+                        return Completion("".join(parts), from_ollama(chunk))
         except httpx.TransportError as exc:  # Refused, reset or timed out.
             raise TransientRunnerError(f"Ollama unreachable: {exc!r}") from exc
         except (httpx.HTTPError, ValueError) as exc:

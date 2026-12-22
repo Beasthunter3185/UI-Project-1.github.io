@@ -7,10 +7,11 @@ where a short upstream message (e.g. "model has been decommissioned") is attache
 
 import asyncio
 import json
+import time
 
 import httpx
 
-from . import runtime_keys
+from . import runtime_keys, usage
 from .providers import Kind
 
 ATTEMPTS = 3
@@ -93,8 +94,11 @@ async def _once(client: httpx.AsyncClient, url: str, headers: dict, body: dict):
 
 async def complete(row, model: str, prompt: str, key: str,
                    transport: httpx.AsyncBaseTransport | None = None,
-                   on_attempt=None) -> str:
-    """`on_attempt()` is called before every real HTTP request (for the rpm window)."""
+                   on_attempt=None) -> usage.Completion:
+    """`on_attempt()` is called before every real HTTP request (for the rpm window).
+
+    The returned text carries `.usage`, timed over the successful request only.
+    """
     url, headers, body = _request(row, model, prompt, key)
     async with httpx.AsyncClient(transport=transport, timeout=TIMEOUT,
                                  trust_env=False) as client:
@@ -103,9 +107,12 @@ async def complete(row, model: str, prompt: str, key: str,
             try:
                 if on_attempt:
                     on_attempt()
+                started = time.monotonic()
                 status, data, retry_after, detail = await _once(client, url, headers, body)
                 if data is not None:
-                    return _text(row["kind"], data)
+                    elapsed = time.monotonic() - started
+                    return usage.Completion(_text(row["kind"], data),
+                                            usage.from_cloud(row["kind"], data, elapsed))
                 if status == 429:  # A retry storm starts here: let the runner back off.
                     raise ProviderRateLimited(float(retry_after) if retry_after.isdigit() else None)
                 if status < 500:

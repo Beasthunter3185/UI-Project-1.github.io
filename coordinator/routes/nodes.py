@@ -2,10 +2,10 @@
 
 from fastapi import APIRouter, Request
 
-from .. import leases
+from .. import leases, usage_store
 from ..routing import CLOUD_NODE
 from ..models import (ComputeRequest, HeartbeatRequest, HeartbeatResponse, Node,
-                      NodeStatus, RegisterRequest, RolesUpdate)
+                      RegisterRequest, RolesUpdate)
 from .common import DASHBOARD, WORKER, tx
 
 router = APIRouter()
@@ -23,11 +23,11 @@ def register(body: RegisterRequest, request: Request):
         return leases.register(conn, **body.model_dump())
 
 
-@router.get("/nodes", response_model=list[NodeStatus], dependencies=DASHBOARD)
+@router.get("/nodes", response_model=list[usage_store.NodeTelemetry], dependencies=DASHBOARD)
 def list_nodes(request: Request):
     with tx(request) as conn:
         leases.expire_stale(conn)
-        return leases.list_nodes(conn)
+        return usage_store.nodes(conn)
 
 
 @router.post("/nodes/{node_id}/heartbeat", response_model=HeartbeatResponse,

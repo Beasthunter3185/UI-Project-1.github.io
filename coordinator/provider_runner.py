@@ -9,7 +9,7 @@ import logging
 import time
 
 from . import (actions, artifacts, db, ingest, leases, outcomes, providers, reports,
-               routing, runtime_keys)
+               routing, runtime_keys, usage_store)
 from .loop_schema import Trigger
 from .models import HEARTBEAT_SECONDS, Stage, TaskStatus, Verdict
 from .prompting import build_prompt, judge
@@ -156,6 +156,7 @@ async def _execute(app, task, lease, provider) -> None:
                                   app.state.provider_transport,
                                   on_attempt=lambda: limiter.record(pid))
         limiter.succeeded(pid)
+        await asyncio.to_thread(usage_store.record_safe, database, task, CLOUD_NODE, response.usage)
         # The key works again: clear any "re-enter key" request for this provider.
         await asyncio.to_thread(_step, database, actions.resolve_where, Trigger.REENTER_KEY,
                                 None, provider["provider_id"])

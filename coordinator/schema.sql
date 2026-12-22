@@ -173,6 +173,26 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications(read_at, notification_id);
 
+-- What each model call cost, one row per task attempt. Counts and timings only; NULL means
+-- the backend did not report it. Pruned in code. Never read by routing.
+CREATE TABLE IF NOT EXISTS token_usage (
+    usage_id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id          TEXT NOT NULL REFERENCES tasks(task_id),
+    attempt          INTEGER NOT NULL,
+    run_id           TEXT,
+    node_id          TEXT NOT NULL,            -- coordinator-cloud for cloud calls
+    provider_id      TEXT,                     -- NULL: a local worker ran it
+    backend          TEXT NOT NULL,
+    model            TEXT,
+    input_tokens     INTEGER,
+    output_tokens    INTEGER,
+    duration_seconds REAL,
+    duration_source  TEXT CHECK (duration_source IN ('backend', 'wall')),
+    created_at       REAL NOT NULL,            -- when the call finished, coordinator clock
+    UNIQUE (task_id, attempt)
+);
+CREATE INDEX IF NOT EXISTS idx_token_usage_time ON token_usage(created_at);
+
 CREATE TABLE IF NOT EXISTS events (
     id   INTEGER PRIMARY KEY AUTOINCREMENT,
     ts   REAL NOT NULL,

@@ -215,7 +215,7 @@ def test_v7_database_upgrades_in_place_and_keeps_its_rows(tmp_path):
     with Database(path).transaction() as conn:
         row = conn.execute("SELECT * FROM providers").fetchone()
         assert (row["provider_id"], row["enabled"], row["free_only"]) == ("p1", 0, 0)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 11
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 12
         names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
         assert {"checkpoints", "action_items", "checkpoints_no_update",
                 "checkpoints_no_delete", "idx_actions_open"} <= names

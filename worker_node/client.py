@@ -11,6 +11,7 @@ from coordinator.models import (AdvanceRequest, ClaimRequest, ClaimResponse, Fai
                                 HeartbeatRequest, HeartbeatResponse, Node,
                                 RegisterRequest, Stage, Task, UploadLease, UploadLeaseRequest,
                                 Verdict, VerdictRequest)
+from coordinator.usage import Usage, UsageReport
 
 from .schemas import LeaseLost
 
@@ -120,6 +121,15 @@ class CoordinatorClient:
         body = VerdictRequest(node_id=self.node_id, lease_id=lease_id, verdict=verdict,
                               reason=reason[:500], critique=critique[:8000])
         return await self._post(f"/tasks/{task_id}/verdict", body, Task)
+
+    async def report_usage(self, task_id: str, lease_id: str, usage: Usage) -> None:
+        body = UsageReport(node_id=self.node_id, lease_id=lease_id, **usage.model_dump())
+        path = f"/tasks/{task_id}/usage"
+        try:
+            response = await self._http.post(path, json=body.model_dump(mode="json"))
+        except httpx.HTTPError as exc:
+            raise CoordinatorError(f"{path}: {exc!r}") from exc
+        self._check(response, path)
 
     async def advance(self, task_id: str, lease_id: str, to_stage: Stage) -> Task:
         body = AdvanceRequest(node_id=self.node_id, lease_id=lease_id, to_stage=to_stage)
