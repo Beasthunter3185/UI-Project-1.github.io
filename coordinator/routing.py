@@ -7,6 +7,7 @@ import json
 import re
 
 from . import db, limits, providers, runtime_keys
+from .role_models import is_cloud_model
 
 LOCAL = "ollama"
 # Internal node that holds the leases of cloud tasks. Workers may not use this ID.
@@ -53,6 +54,9 @@ def resolve(conn, provider_id: str | None, backend: str | None, role: str | None
         provider_id = run["provider_id"] if run else None
     row = _find(conn, provider_id, backend, role, check_role)
     if row is None:
+        if is_cloud_model(model):  # The PC would pass the prompt on to someone else's server.
+            raise providers.ProviderConflict(
+                "Ollama's -cloud models run on Ollama's servers, not on the PC")
         return {"provider_id": None, "kind": None, "model": model, "backend": LOCAL}
     model = model or runtime_keys.effective(row)["default_model"]
     if not _MODEL.fullmatch(model) or ".." in model:

@@ -39,6 +39,13 @@ class ProviderRateLimited(ProviderUnavailable):
         self.retry_after = retry_after
 
 
+class ProviderBusy(ProviderUnavailable):
+    """Our own request limit is reached. Nothing was sent, so waiting costs the task nothing."""
+
+    def __init__(self):
+        super().__init__("provider is at its request limit or cooling down")
+
+
 class ProviderRejected(Exception):
     """The request will not succeed until someone changes the key, model or prompt."""
 
@@ -121,7 +128,8 @@ async def _once(client: httpx.AsyncClient, url: str, headers: dict, body: dict):
 async def complete(row, model: str, prompt: str, key: str,
                    transport: httpx.AsyncBaseTransport | None = None,
                    on_attempt=None) -> usage.Completion:
-    """`on_attempt()` is called before every real HTTP request (for the rpm window).
+    """`on_attempt()` is called before every real HTTP request and returns False if the
+    provider's request limit leaves no slot. A retry then stops as an ordinary outage.
 
     The returned text carries `.usage`, timed over the successful request only.
     """
@@ -131,8 +139,10 @@ async def complete(row, model: str, prompt: str, key: str,
         for attempt in range(1, ATTEMPTS + 1):
             wait = BACKOFF_SECONDS * 2 ** (attempt - 1)
             try:
-                if on_attempt:
-                    on_attempt()
+                if on_attempt and on_attempt() is False:
+                    if attempt == 1:
+                        raise ProviderBusy
+                    break
                 started = time.monotonic()
                 status, data, retry_after, detail = await _once(client, url, headers, body)
                 if data is not None:

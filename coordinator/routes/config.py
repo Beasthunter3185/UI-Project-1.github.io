@@ -9,14 +9,13 @@ from typing import Any
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ValidationError
 
-from .. import app_config, hierarchy, limits, providers, runtime_keys, schematic_local
+from .. import app_config, hierarchy, limits, providers, runtime_keys
 from ..app_config import Settings, SettingsUpdate
 from ..migrate import SCHEMA_VERSION
-from ..role_models import LOCAL, MAX_CHOICES, dump
+from ..role_models import MAX_CHOICES, dump
 from .common import DASHBOARD, tx
 
 router = APIRouter(prefix="/config", dependencies=DASHBOARD)
-PLAN_ROLES = ("planner", "critic")
 
 
 class ProviderFacts(BaseModel):
@@ -53,14 +52,6 @@ def _facts() -> dict:
                           "WORKER_REPOS_ROOT", "worktree clean-up (after every attempt)"],
         "set_on_the_server": ["provider API keys", "COORDINATOR_MASTER_KEY",
                               "POOL_PLANNER_SLOTS", "POOL_CONTRARIAN_SLOTS"]}
-
-
-def _check_models(conn, models: dict) -> None:
-    for role in PLAN_ROLES:
-        for choice in models.get(role, []):
-            if choice["provider_id"] == LOCAL:
-                schematic_local.check_model(choice)
-    hierarchy.validate(conn, models)
 
 
 def _warnings(conn, models: dict) -> list[str]:
@@ -101,7 +92,7 @@ def update_config(body: SettingsUpdate, request: Request):
         except ValidationError as exc:
             raise providers.ProviderConflict(exc.errors()[0]["msg"]) from None
         if body.role_models:
-            _check_models(conn, {role: choices for role, choices in dump(
+            hierarchy.validate(conn, {role: choices for role, choices in dump(
                 settings.role_models).items() if role in body.role_models})
         app_config.save(conn, settings)
         return _view(conn)

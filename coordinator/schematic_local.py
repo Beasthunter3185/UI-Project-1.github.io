@@ -14,18 +14,12 @@ from .db import add_event
 from .errors import LeaseError
 from .models import Stage, Task, TaskStatus, Verdict
 from .providers import ProviderConflict
-from .role_models import LOCAL, is_cloud_model
+from .role_models import LOCAL
 
 ROLE = "planner"  # Critiques too: one role to approve and one pool.
 
 
-def check_model(choice: dict) -> None:
-    if is_cloud_model(choice.get("model")):
-        raise ProviderConflict("Ollama's -cloud models run on Ollama's servers, not on the PC")
-
-
-def check(conn, choice: dict) -> None:
-    check_model(choice)
+def check(conn) -> None:
     if not hierarchy._worker_ready(conn, ROLE):
         raise ProviderConflict("no PC is online, switched on and approved for the planner role")
 

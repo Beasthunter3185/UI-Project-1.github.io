@@ -90,7 +90,9 @@ PC, and cloud reviewers need `allow_cloud_review`.
   and the approval in Alerts are unchanged.
 - An error, an empty or cut-off draft, or a PC that goes offline moves on to the next entry. If none is
   left the message fails. An older worker that never replies counts as an error.
-- Ollama's `-cloud` models are refused by the coordinator and again by the worker, because they run on
-  Ollama's servers.
-- The PC gets only the newest 8000 characters of the chat, because Ollama silently drops the start of a
-  prompt that is longer than its context.
+- Ollama's `-cloud` models run on Ollama's servers, so they are refused for every role, not only for
+  planning: by the coordinator (`routing.resolve`) and again by the worker, whose own default model the
+  coordinator cannot see.
+- `prompt_budget.py` limits the whole prompt: 8000 characters on the PC, because Ollama silently drops the
+  start of a longer one, and 120,000 in the cloud with at most 24,000 of chat. Only the oldest chat is cut,
+  and the model is told so. A plan too large for an entry moves on to the next one.

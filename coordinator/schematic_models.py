@@ -160,6 +160,7 @@ class TaskSpec(BaseModel):
 
 class Frozen(Session):
     task_specs: list[TaskSpec] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class HandedOff(Session):

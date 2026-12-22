@@ -12,7 +12,7 @@ creates nothing and does not BLOCK the run: a revised schema may be submitted.
 import json
 import time
 
-from . import actions, db, hierarchy, leases
+from . import actions, db, hierarchy, leases, plan_view, scope_overlap
 from .loop_schema import LoopSchema, Trigger
 from .role_models import dump
 
@@ -110,6 +110,9 @@ def submit(conn, run_id: str, schema: LoopSchema, master_key: str | None) -> str
     if run["repo_id"] and any(len(s.depends_on) > 1 for s in schema.sub_loops):
         raise leases.LeaseError("in a repo run a sub-loop can depend on only one other; "
                                 "nothing merges their branches yet")
+    clash = scope_overlap.conflict(schema.sub_loops) if run["repo_id"] else None
+    if clash:
+        raise leases.LeaseError(clash)
     for sub in schema.sub_loops:
         hierarchy.validate(conn, dump(sub.role_models), hierarchy.repo_of(conn, run))
     spec = _spec(run)
@@ -140,8 +143,12 @@ def _pending(conn, run_id: str):
     return run, spec, LoopSchema(**spec[KEY]["schema"])
 
 
-def approve(conn, run_id: str, master_key: str | None) -> str:
+def approve(conn, run_id: str, master_key: str | None, digest: str | None = None) -> str:
+    """digest: the plan the operator was shown (plan_view.py); None skips that check."""
     run, spec, schema = _pending(conn, run_id)
+    if digest is not None and digest != plan_view.digest(run):
+        raise leases.LeaseError("the plan changed after it was shown to you; "
+                                "review it again before approving")
     _decide(conn, run_id, spec, "approved")
     _fan_out(conn, run, spec, schema, master_key)  # A bad route raises: nothing is kept.
     db.add_event(conn, "loop_schema.approved", run_id=run_id)

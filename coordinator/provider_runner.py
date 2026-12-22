@@ -13,7 +13,7 @@ from .cloud_io import ParentUnavailable, parent_output as _parent_output, store 
 from .loop_schema import Trigger
 from .models import HEARTBEAT_SECONDS, Stage, Verdict
 from .prompting import build_prompt, judge
-from .provider_client import (ProviderRateLimited, ProviderRejected, ProviderUnavailable,
+from .provider_client import (ProviderBusy, ProviderRateLimited, ProviderRejected, ProviderUnavailable,
                               complete)
 from .routing import CLOUD_NODE
 
@@ -90,7 +90,7 @@ def _defer(conn, task_id: str, lease_id: str, reason: str) -> None:
 
 
 def _rate_limited(conn, task_id: str, lease_id: str, until: float) -> None:
-    """A 429: wait for the provider's cooldown, at no cost to the task (outages untouched)."""
+    """A 429 or a full window: wait for the provider, at no cost to the task (outages untouched)."""
     leases.require_running(conn, task_id, CLOUD_NODE, lease_id)
     conn.execute("UPDATE tasks SET not_before = ? WHERE task_id = ?", (until, task_id))
     _release(conn, lease_id, "rate_limited")
@@ -133,7 +133,7 @@ async def _execute(app, task, lease, provider) -> None:
         limiter, pid = app.state.limits, provider["provider_id"]
         response = await complete(runtime_keys.effective(provider), task.model, prompt, key,
                                   app.state.provider_transport,
-                                  on_attempt=lambda: limiter.record(pid))
+                                  on_attempt=lambda: limiter.reserve(provider))
         limiter.succeeded(pid)
         await asyncio.to_thread(usage_store.record_safe, database, task, CLOUD_NODE, response.usage)
         # The key works again: clear any "re-enter key" request for this provider.
@@ -163,6 +163,9 @@ async def _execute(app, task, lease, provider) -> None:
         log.warning("task %s: rate limited, provider paused", task.task_id)
         if not await next_model("rate limited (HTTP 429)", wait=False):
             await asyncio.to_thread(_step, database, _rate_limited, task.task_id, lease_id, until)
+    except ProviderBusy:  # Another caller took the last slot after this task was claimed.
+        await asyncio.to_thread(_step, database, _rate_limited, task.task_id, lease_id,
+                                app.state.limits.opens_at(provider["provider_id"]))
     except ProviderUnavailable as exc:
         if not isinstance(exc, ParentUnavailable) and await next_model(str(exc), wait=False):
             return

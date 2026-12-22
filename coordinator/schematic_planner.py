@@ -13,16 +13,15 @@ import json
 import logging
 import time
 
-from . import (app_config, hierarchy, limits, providers, repos, runtime_keys, schematic_local,
-               schematic_replies, schematics)
+from . import (app_config, hierarchy, limits, prompt_budget, providers, repos,
+               runtime_keys, schematic_local, schematic_replies, schematics)
 from .errors import LeaseError
-from .provider_client import ProviderRateLimited, ProviderRejected, ProviderUnavailable, complete
+from .provider_client import (ProviderBusy, ProviderRateLimited, ProviderRejected,
+                              ProviderUnavailable, complete)
 from .role_models import LOCAL, dump
 
 log = logging.getLogger(__name__)
 POLL_SECONDS = 1.0
-CONTEXT_LIMIT = 24_000  # Characters of chat; the newest part is kept.
-LOCAL_CONTEXT_LIMIT = 8_000  # Ollama silently drops the start of a prompt that is too long.
 RULES = ("You help plan a software task before anyone starts it. You cannot see the code or run "
          "anything, so say what you assume instead of inventing file contents.")
 ASK = {
@@ -57,7 +56,7 @@ def _check_privacy(conn, session) -> None:
 def _check_entry(conn, session, role: str, choice: dict) -> dict:
     """The entry's route, or ProviderConflict saying why it may not answer this session."""
     if choice["provider_id"] == LOCAL:
-        schematic_local.check(conn, choice)
+        schematic_local.check(conn)
     else:
         _check_privacy(conn, session)
     return hierarchy.check(conn, role, choice)
@@ -103,15 +102,20 @@ def fail_interrupted(conn) -> None:
                  "AND task_id IS NULL", (time.time(),))
 
 
-def _prompt(conn, message, limit: int = CONTEXT_LIMIT) -> str:
+def _prompt(conn, message, limit: int, chat_limit: int | None = None) -> str:
+    """Raises ProviderConflict, so the next list entry is tried, if the plan does not fit."""
     session = schematics.get(conn, message["session_id"])
     chat = "\n\n".join(f"{m.role}: {m.content}" for m in schematics.messages(
         conn, session.session_id) if m.status == "done" and m.content)
     saved = schematics.draft(conn, session.session_id, message["base_version"])
     plan = json.dumps(saved.draft.model_dump(mode="json", exclude={"parts": {
-        "__all__": {"role_models"}}}), indent=1) if saved else "none yet"
-    return (f"{RULES}\n\nTask: {session.title}\n\nCurrent draft: {plan}\n\n"
-            f"Conversation:\n{chat[-limit:]}\n\n{ASK[message['mode']]}")
+        "__all__": {"role_models"}}}), separators=(",", ":"), ensure_ascii=False) if saved else "none yet"
+    try:
+        return prompt_budget.fit(
+            f"{RULES}\n\nTask: {session.title}\n\nCurrent draft: {plan}\n\nConversation:\n",
+            chat, f"\n\n{ASK[message['mode']]}", limit, chat_limit)
+    except prompt_budget.PromptTooLarge as exc:
+        raise providers.ProviderConflict(str(exc)) from None
 
 
 def _claim(conn):
@@ -125,7 +129,7 @@ def _claim(conn):
         return None
     conn.execute("UPDATE schematic_messages SET started_at = ? WHERE message_id = ?",
                  (time.time(), message["message_id"]))
-    return dict(message), _prompt(conn, message), *_models(conn, message["mode"])
+    return dict(message), *_models(conn, message["mode"])
 
 
 def _open_route(app, conn, message: dict, role: str, choice: dict):
@@ -133,18 +137,19 @@ def _open_route(app, conn, message: dict, role: str, choice: dict):
     route = _check_entry(conn, schematics.get(conn, message["session_id"]), role, choice)
     row = providers.get_row(conn, route["provider_id"])
     if row["provider_id"] in app.state.limits.skip(conn):
-        raise ProviderUnavailable("provider is at its request limit or cooling down")
-    return route, runtime_keys.effective(row), runtime_keys.resolve_key(
+        raise ProviderBusy
+    prompt = _prompt(conn, message, prompt_budget.CLOUD_LIMIT, prompt_budget.CLOUD_CHAT)
+    return route, runtime_keys.effective(row), prompt, runtime_keys.resolve_key(
         row, app.state.settings.master_key)
 
 
 def _hand_to_pc(conn, message: dict, role: str, choice: dict, passed: list[dict]) -> None:
     _check_entry(conn, schematics.get(conn, message["session_id"]), role, choice)
-    prompt = _prompt(conn, message, LOCAL_CONTEXT_LIMIT)
+    prompt = _prompt(conn, message, prompt_budget.LOCAL_LIMIT)
     schematic_local.queue(conn, message, prompt, choice, passed)
 
 
-async def _answer(app, message: dict, prompt: str, role: str, choices: list[dict]):
+async def _answer(app, message: dict, role: str, choices: list[dict]):
     """The arguments of schematic_replies.finish from the first model that answers, or None
     if the PC was asked: its worker sends the reply later (schematic_local.py)."""
     passed, limiter = schematic_replies.tried(message), app.state.limits
@@ -162,11 +167,11 @@ async def _answer(app, message: dict, prompt: str, role: str, choices: list[dict
             if pid == LOCAL:
                 await asyncio.to_thread(step, _hand_to_pc, message, role, choice, passed)
                 return None
-            route, row, key = await asyncio.to_thread(
+            route, row, prompt, key = await asyncio.to_thread(
                 step, lambda conn: _open_route(app, conn, message, role, choice))
             reply = await complete(row, route["model"], prompt, key,
                                    app.state.provider_transport,
-                                   on_attempt=lambda: limiter.record(pid))
+                                   on_attempt=lambda: limiter.reserve(row))
             limiter.succeeded(pid)
             text = reply.replace(key, "[redacted]")
             reason = schematic_replies.unusable(message["mode"], text, reply.truncated)

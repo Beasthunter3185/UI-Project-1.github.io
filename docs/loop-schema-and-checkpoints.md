@@ -103,7 +103,15 @@ Handshake: scope -> Loop Schema -> optional `plan_review` gate -> fan-out. Code:
 - `POST /runs/{id}/loop-schema/approve` resolves the item and fans out in one transaction (a bad
   provider route aborts it and nothing is kept). `POST .../reject` (`{note}`) resolves the item,
   creates nothing, and does not BLOCK the run; a revised schema may then be submitted.
-  `GET .../loop-schema` returns `{status}` (`none` if nothing was submitted).
+  `GET .../loop-schema` returns the status (`none` if nothing was submitted) and what the approval
+  card shows (`plan_view.py`): `schema`, `digest`, `repo` (name, base, checks), `models` per part and
+  role in the order they are tried, and `warnings`.
+- Approve takes an optional `{digest}`. It is a hash of the plan, repo, base, checks, models and round
+  limits; if any of them differs from what was shown, the answer is 409 and nothing starts. The
+  dashboard always sends it. Without a body the check is skipped (older dashboards).
+- In a repo run, two parts that do not depend on each other may not list the same file
+  (`scope_overlap.py`, 409, also when a schematic is frozen): nothing merges their branches. Case is
+  ignored, as on Windows. A part with no file list is only a warning.
 - `POST /action-items/{id}/resolve` on a `schema_needs_approval` item returns 409: an
   approval is decided with approve/reject, never by dismissing the item.
 - `requires_approval: false` approves and fans out immediately.
@@ -290,7 +298,9 @@ model list is trimmed to allowed ids.
   schematic replies, on the PC or in the cloud.
 - `providers.rpm` (1-600, null = per-kind default: gemini 10, groq 30, openrouter 20,
   openai_compat 30; cannot be reset to null once set) bounds requests in a sliding minute. Each real
-  HTTP attempt counts, retries included.
+  HTTP attempt counts, retries included. `reserve()` checks and counts in one step just before each
+  request, so the task runner and the planner never share a slot. A task that loses its slot goes
+  back to the queue at no cost; a retry that finds none ends as an ordinary outage round.
 - A 429 is not retried in-call. The runner pauses the whole provider until `Retry-After`
   (capped at 15 minutes), else 30 s doubling per consecutive 429, and requeues the task with
   `not_before`. A rate limit never increments `tasks.outages`, so it cannot cost a retry or
@@ -309,9 +319,8 @@ model list is trimmed to allowed ids.
   closes, and repeating a close writes nothing. Pruned to the newest 500 rows.
 - `GET /notifications[?unread=true&limit=]` returns `{unread, items}`. `POST /notifications/{id}/read`
   is an idempotent 204 (404 if unknown). `POST /notifications/read-all` needs a JSON body: `{}`.
-- `GET /runs/{id}/loop-schema` returns `{run_id, status, schema}` (`schema` is the stored Loop
-  Schema, goals and roles, or null).
-- Dashboard, Alerts tab: "Needs you" lists open action items. A pending plan shows its sub-loops with Approve
+- Dashboard, Alerts tab: "Needs you" lists open action items. A pending plan shows its repo, base,
+  checks, warnings and each part's files and models (`dashboard/plan-card.js`), with Approve
   and Reject (note); anything else has Dismiss. Notifications are listed below, and the
   tab shows how many items are open. The page polls; nothing streams through the proxy.
 - Run presets (browser only): `local-heavy`, `local-light`, `free-cloud`; see CLAUDE.md.

@@ -10,6 +10,7 @@ from coordinator.models import ReviewInput, Stage, Task, Verdict
 from coordinator.prompting import build_prompt, judge
 from coordinator.role_models import is_cloud_model
 
+from . import replies
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .jobs import Job, Jobs
@@ -43,6 +44,14 @@ class Executor:
         self.active_model = settings.default_model  # Reported with each heartbeat.
         self.outbox = Outbox(client, jobs, settings.output_dir)
         self._outages: dict[str, int] = {}
+
+    def choose_model(self, payload: TaskPayload) -> str:
+        """The task's model, else this PC's default, which the coordinator cannot check."""
+        model = payload.model or self.settings.default_model
+        if is_cloud_model(model):
+            raise ValueError("Ollama's -cloud models do not run on this PC")
+        self.active_model = model
+        return model
 
     async def _generate(self, job: Job, prompt: str, model: str) -> str:
         attempts = self.settings.generate_attempts
@@ -100,7 +109,7 @@ class Executor:
             raise ValueError("this worker does not take repo tasks")
         await self._advance(job, Stage.ISOLATE)
         payload = TaskPayload.model_validate(task.payload)
-        model = self.active_model = payload.model or self.settings.default_model
+        model = self.choose_model(payload)
         work = RepoTask(self.settings.repos_root, task, repo, payload)
         try:
             await self.client.progress(job.task_id, job.lease_id, await work.prepare())
@@ -132,27 +141,12 @@ class Executor:
         finally:
             await work.close()
 
-    async def _reply_pipeline(self, job: Job, task: Task) -> None:
-        """Write a schematic reply. The text goes to the coordinator only, not to a file here."""
-        await self._advance(job, Stage.ISOLATE)
-        payload = TaskPayload.model_validate(task.payload)
-        model = self.active_model = payload.model or self.settings.default_model
-        if is_cloud_model(model):  # The coordinator cannot see this PC's default model.
-            raise ValueError("Ollama's -cloud models do not run on this PC")
-        await self._advance(job, Stage.RUN)
-        response = await self._generate(job, payload.prompt, model)
-        self.jobs.check(job)
-        await self._report_usage(job, response)
-        self.jobs.check(job)
-        await self.client.reply(job.task_id, job.lease_id, response, model,
-                                getattr(response, "truncated", False))
-
     async def _pipeline(self, job: Job, task: Task, source: ReviewInput | None) -> None:
         if task.stage != Stage.FAN_OUT:
             raise ValueError(f"claimed task starts at {task.stage}, expected FAN_OUT")
         await self._advance(job, Stage.ISOLATE)
         payload = TaskPayload.model_validate(task.payload)
-        model = self.active_model = payload.model or self.settings.default_model
+        model = self.choose_model(payload)
 
         await self._advance(job, Stage.RUN)
         self.outbox.discard(task.task_id)  # This attempt replaces any unsent result.
@@ -185,7 +179,7 @@ class Executor:
                   repo: RepoAssignment | None = None, schematic_reply: bool = False) -> None:
         try:
             if schematic_reply:
-                await self._reply_pipeline(job, task)
+                await replies.run(self, job, task)
             elif repo is not None:
                 await self._repo_pipeline(job, task, repo)
             else:

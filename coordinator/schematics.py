@@ -9,7 +9,7 @@ import json
 import time
 import uuid
 
-from . import app_config, db, fanout, repos, runtime_keys
+from . import app_config, db, fanout, repos, runtime_keys, scope_overlap
 from .errors import LeaseError, NotFound
 from .gate_models import CheckSpec, StopHookPolicy
 from .models import RunCreate
@@ -136,11 +136,16 @@ def freeze(conn, session_id: str, version: int, accept_open_questions: bool) -> 
     if session.repo_id and any(len(p.depends_on) > 1 for p in plan.parts):
         raise LeaseError("in a repo a part can depend on only one other; "
                          "nothing merges their branches yet")
+    subs = [p.sub_loop() for p in plan.parts] if session.repo_id else []
+    clash = scope_overlap.conflict(subs)
+    if clash:
+        raise LeaseError(clash)
     _set(conn, session_id, status="frozen", frozen_version=version)
     db.add_event(conn, "schematic.frozen", session_id=session_id, version=version)
     specs = [TaskSpec(sub_loop_id=p.id, roles=p.roles, depends_on=p.depends_on, checks=p.checks,
                       **fanout.task_spec(session.title, p.sub_loop())) for p in plan.parts]
-    return Frozen(**get(conn, session_id).model_dump(), task_specs=specs)
+    return Frozen(**get(conn, session_id).model_dump(), task_specs=specs,
+                  warnings=scope_overlap.warnings(subs))
 
 
 def reopen(conn, session_id: str) -> Session:

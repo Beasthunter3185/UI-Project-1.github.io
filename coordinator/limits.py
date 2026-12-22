@@ -71,10 +71,25 @@ class ProviderLimits:
         while entry["calls"] and entry["calls"][0] <= now - WINDOW_SECONDS:
             entry["calls"].popleft()
 
-    def record(self, provider_id: str, now: float | None = None) -> None:
-        """One real HTTP attempt to the provider, retries included."""
+    def reserve(self, row, now: float | None = None) -> bool:
+        """Take a slot for one HTTP attempt, retries included. False: none is free now.
+
+        Checking and counting are one step, so two callers cannot both take the last slot.
+        """
+        now = now if now is not None else time.time()
         with self._lock:
-            self._entry(provider_id)["calls"].append(now if now is not None else time.time())
+            entry = self._entry(row["provider_id"])
+            self._trim(entry, now)
+            if entry["until"] > now or len(entry["calls"]) >= rpm_of(row):
+                return False
+            entry["calls"].append(now)
+            return True
+
+    def opens_at(self, provider_id: str) -> float:
+        """When the next slot could be free."""
+        with self._lock:
+            entry = self._entry(provider_id)
+            return max(entry["until"], entry["calls"][0] + WINDOW_SECONDS if entry["calls"] else 0)
 
     def rate_limited(self, provider_id: str, retry_after: float | None,
                      now: float | None = None) -> float:

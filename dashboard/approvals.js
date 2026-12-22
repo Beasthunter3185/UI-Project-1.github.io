@@ -2,6 +2,7 @@
 // DOM glue. Every server-provided string is set with textContent, never innerHTML: a
 // sub-loop goal can come from a model.
 (function (root) {
+  const PlanCard = typeof module !== "undefined" && module.exports ? require("./plan-card.js") : root.PlanCard;
   const TRIGGER_HELP = {
     schema_needs_approval: "A plan is waiting for your approval before any work starts.",
     reenter_key: "A provider key was lost (keys held in memory are wiped on restart). Re-enter it under Deploy, Provider keys.",
@@ -15,6 +16,7 @@
   function itemModel(item, schemaStatus) {
     const isPlan = item.trigger === "schema_needs_approval";
     const pending = isPlan && schemaStatus && schemaStatus.status === "pending";
+    const plan = pending && schemaStatus.schema ? PlanCard.model(schemaStatus) : null;
     return {
       id: item.action_id,
       title: item.trigger + (item.run_id ? " \u00b7 run " + shortId(item.run_id) : ""),
@@ -24,16 +26,8 @@
       canDecide: !!pending,
       // A pending plan is decided with approve/reject; dismissing it is refused by the server.
       canDismiss: !pending,
-      subLoops: pending && schemaStatus.schema ? schemaRows(schemaStatus.schema) : [],
+      plan, subLoops: plan ? plan.parts : [],
     };
-  }
-
-  function schemaRows(schema) {
-    return (schema.sub_loops || []).map((s) => ({
-      id: s.sub_loop_id, goal: s.goal,
-      roles: (s.roles || []).join(", "),
-      after: (s.depends_on || []).join(", "),
-    }));
   }
 
   function noteText(n) {
@@ -62,14 +56,7 @@
       card.appendChild(el(doc, "strong", m.title));
       if (m.help) card.appendChild(el(doc, "div", m.help, "muted"));
       if (m.detail) card.appendChild(el(doc, "div", m.detail));
-      if (m.subLoops.length) {
-        const list = el(doc, "ul");
-        for (const s of m.subLoops) {
-          const text = s.id + ": " + s.goal + "  [" + s.roles + "]" + (s.after ? "  after " + s.after : "");
-          list.appendChild(el(doc, "li", text));
-        }
-        card.appendChild(list);
-      }
+      if (m.plan) PlanCard.render(doc, card, m.plan);
       const row = el(doc, "div", null, "row");
       if (m.canDecide) {
         row.appendChild(button(doc, "Approve", () => handlers.approve(m)));
@@ -100,7 +87,7 @@
     }
   }
 
-  const api_ = { itemModel, schemaRows, noteText, renderNeeds, renderNotes };
+  const api_ = { itemModel, noteText, renderNeeds, renderNotes };
 
   // --- glue (browser only): uses the globals from core.js, runs.js and shell.js ------------
   async function loadNeeds(items) {
@@ -119,7 +106,8 @@
       models.push(itemModel(item, held));
     }
     renderIf("needs", models, () => renderNeeds(document, document.getElementById("needs"), models, {
-      approve: (m) => decide(m, "approve"),
+      // The digest makes the server refuse if the plan is no longer the one on this card.
+      approve: (m) => decide(m, "approve", m.plan && m.plan.digest ? { digest: m.plan.digest } : undefined),
       reject: (m) => {
         const note = window.prompt("Why reject this plan? (optional)", "");
         if (note === null) return;
