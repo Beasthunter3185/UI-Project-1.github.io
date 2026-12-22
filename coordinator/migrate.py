@@ -2,7 +2,8 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
-Version 15 adds runs.removed_at (a plain ADD COLUMN).
+Version 16 adds tasks.allowed_files, token_usage.prompt_seconds and three columns on
+schematic_messages (plain ADD COLUMNs). Version 15 adds runs.removed_at (likewise).
 Version 14 adds the schematic tables and app_config (schema_schematics.sql, new tables only).
 Version 13 adds repos and gate_results (schema_repos.sql) and nullable columns on runs and
 tasks. Version 12 adds the token_usage table (new table only). Version 11 adds the notifications table (new table only). Version 10 adds providers.rpm (a plain ADD COLUMN). Version 9: action_items.trigger also accepts repo_setup_suggested (a CHECK cannot be
@@ -16,7 +17,7 @@ from pathlib import Path
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 REPOS_PATH = Path(__file__).with_name("schema_repos.sql")
 SCHEMATICS_PATH = Path(__file__).with_name("schema_schematics.sql")
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -41,7 +42,10 @@ ADDED_COLUMNS = {
               "model": "TEXT", "backend": "TEXT NOT NULL DEFAULT 'ollama'",
               "outages": "INTEGER NOT NULL DEFAULT 0", "not_before": "REAL",
               "repo_id": "TEXT REFERENCES repos(repo_id)", "worktree_path": "TEXT",
-              "work_branch": "TEXT", "base_sha": "TEXT"},
+              "work_branch": "TEXT", "base_sha": "TEXT", "allowed_files": "TEXT"},
+    "token_usage": {"prompt_seconds": "REAL"},
+    "schematic_messages": {"task_id": "TEXT REFERENCES tasks(task_id)", "node_id": "TEXT",
+                           "fallbacks": "TEXT NOT NULL DEFAULT '[]'"},
     "providers": {"free_only": "INTEGER NOT NULL DEFAULT 0", "rpm": "INTEGER"},
 }
 

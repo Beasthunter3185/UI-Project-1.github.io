@@ -6,6 +6,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, Field, computed_field, model_validator
 
+from .file_scope import StoredFiles
+
 LEASE_TTL_SECONDS = 60
 HEARTBEAT_SECONDS = 20
 # A node is "online" if it registered or sent a heartbeat this recently.
@@ -122,6 +124,7 @@ class Task(Routing):
     worktree_path: str | None = None
     work_branch: str | None = None
     base_sha: str | None = None
+    allowed_files: StoredFiles = None  # None: no limit (file_scope.py).
     # tasks.lease_id is deliberately absent: it is part of the holder's upload proof.
 
 

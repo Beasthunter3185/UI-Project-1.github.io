@@ -1,8 +1,9 @@
 """Schemas of a schematic: a plan discussed and edited before any task exists."""
 
+import json
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
 
 from .gate_models import CheckName, StopHookPolicy
 from .loop_schema import Brief, LoopSchema, SubLoop
@@ -107,6 +108,14 @@ class Session(BaseModel):
     updated_at: float
 
 
+class Fallback(BaseModel):
+    """A list entry that did not answer, and why the next one was asked."""
+
+    provider_id: str
+    model: str | None = None
+    reason: str
+
+
 class Message(BaseModel):
     message_id: int
     role: str
@@ -114,8 +123,11 @@ class Message(BaseModel):
     content: str
     status: Literal["pending", "done", "failed"]
     reason: str = ""
-    provider_id: str | None = None
+    provider_id: str | None = None  # Who answered; "ollama" is the PC named in node_id.
     model: str | None = None
+    node_id: str | None = None
+    fallbacks: Annotated[list[Fallback], BeforeValidator(
+        lambda v: json.loads(v) if isinstance(v, str) else v)] = Field(default_factory=list)
     input_tokens: int | None = None   # null: not reported.
     output_tokens: int | None = None
     base_version: int = 0

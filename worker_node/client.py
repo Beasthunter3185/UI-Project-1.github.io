@@ -11,7 +11,7 @@ from coordinator.gate_models import CheckResult, GateOutcome
 from coordinator.loop_schema import ProgressReport, ProgressRequest
 from coordinator.models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest,
                                 GateReport, HeartbeatRequest, HeartbeatResponse, Node,
-                                RegisterRequest, Stage, Task, UploadLease, UploadLeaseRequest,
+                                RegisterRequest, ReplyRequest, Stage, Task, UploadLease, UploadLeaseRequest,
                                 Verdict, VerdictRequest)
 from coordinator.usage import Usage, UsageReport
 
@@ -89,9 +89,12 @@ class CoordinatorClient:
         await self._post(f"/tasks/{task_id}/progress", body, ProgressReply)
 
     async def gate(self, task_id: str, lease_id: str, head_sha: str,
-                   results: list[CheckResult]) -> GateOutcome:
+                   results: list[CheckResult],
+                   changed_files: list[str] | None = None) -> GateOutcome:
+        # Sent only for a scoped task, which an older coordinator never hands out.
+        extra = {} if changed_files is None else {"changed_files": changed_files}
         body = GateReport(node_id=self.node_id, lease_id=lease_id, head_sha=head_sha,
-                          results=results)
+                          results=results, **extra)
         return await self._post(f"/tasks/{task_id}/gate", body, GateOutcome)
 
     async def upload(self, run_id: str, task_id: str, lease_id: str, role: str,
@@ -145,10 +148,16 @@ class CoordinatorClient:
         body = UsageReport(node_id=self.node_id, lease_id=lease_id, **usage.model_dump())
         path = f"/tasks/{task_id}/usage"
         try:
-            response = await self._http.post(path, json=body.model_dump(mode="json"))
+            response = await self._http.post(path, json=body.model_dump(mode="json", exclude_none=True))
         except httpx.HTTPError as exc:
             raise CoordinatorError(f"{path}: {exc!r}") from exc
         self._check(response, path)
+
+    async def reply(self, task_id: str, lease_id: str, text: str, model: str,
+                    truncated: bool) -> Task:
+        body = ReplyRequest(node_id=self.node_id, lease_id=lease_id, text=text[:200_000],
+                            model=model, truncated=truncated or len(text) > 200_000)
+        return await self._post(f"/tasks/{task_id}/reply", body, Task)
 
     async def advance(self, task_id: str, lease_id: str, to_stage: Stage) -> Task:
         body = AdvanceRequest(node_id=self.node_id, lease_id=lease_id, to_stage=to_stage)

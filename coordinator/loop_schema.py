@@ -60,7 +60,8 @@ Note = Annotated[str, StringConstraints(min_length=1, max_length=300)]
 
 
 class Brief(_Strict):
-    """What the agents are told besides the goal. Advice: nothing enforces the file list yet."""
+    """What the agents are told besides the goal. In a repo run `files` is also a hard
+    limit on what the developer may change (file_scope.py); elsewhere it is advice."""
 
     files: list[RelativeFile] = Field(default_factory=list, max_length=40)
     invariants: list[Note] = Field(default_factory=list, max_length=20)

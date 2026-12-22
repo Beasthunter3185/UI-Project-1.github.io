@@ -8,7 +8,8 @@ import sqlite3
 import time
 import uuid
 
-from . import actions, checkpoints, db, gates, hierarchy, providers, repos, routing, runtime_keys
+from . import (actions, checkpoints, db, file_scope, gates, hierarchy, providers, repos, routing,
+               runtime_keys)
 from .db import add_event
 from .errors import LeaseError, NotFound
 from .loop_schema import Trigger
@@ -177,7 +178,8 @@ def create_task(conn: sqlite3.Connection, topic: str, payload: dict,
                 run_id: str | None = None, role: str | None = None,
                 parent_task_id: str | None = None, provider_id: str | None = None,
                 preferred_backend: str | None = None,
-                master_key: str | None = None, require_key: bool = True) -> Task:
+                master_key: str | None = None, require_key: bool = True,
+                allowed_files: list[str] | None = None) -> Task:
     if run_id is not None and db.run_row(conn, run_id) is None:
         raise NotFound("unknown run")
     if parent_task_id is not None and get_task(conn, parent_task_id).run_id != run_id:
@@ -194,11 +196,12 @@ def create_task(conn: sqlite3.Connection, topic: str, payload: dict,
             raise providers.ProviderConflict("cloud tasks need payload.prompt")
         if require_key:
             runtime_keys.require_usable(conn, route["provider_id"], master_key)
-    bound = repos.bind_new_task(conn, run_id, payload, route["provider_id"])
+    bound = repos.bind_new_task(conn, run_id, payload, route["provider_id"], allowed_files)
     task = Task(**route, **bound, task_id=uuid.uuid4().hex, topic=topic, payload=payload,
                 created_at=time.time(), run_id=run_id, role=role,
                 parent_task_id=parent_task_id)
-    db.insert_task(conn, task.model_dump(mode="json"))
+    db.insert_task(conn, {**task.model_dump(mode="json"),
+                          "allowed_files": file_scope.dump(task.allowed_files)})
     sync_run(conn, run_id)
     add_event(conn, "task.created", task_id=task.task_id, stage=task.stage)
     return task

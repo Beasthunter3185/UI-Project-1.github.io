@@ -84,6 +84,7 @@ class RepoAssignment(BaseModel):
     work_branch: str
     worktree_path: str  # Relative to the worker's worktrees root.
     policy: StopHookPolicy
+    allowed_files: list[str] | None = None  # None: no limit (file_scope.py).
 
 
 class CheckResult(_Strict):

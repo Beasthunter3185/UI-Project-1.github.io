@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re
 
+from coordinator import file_scope
 from coordinator.gate_models import CheckResult, RepoAssignment
 from coordinator.loop_schema import DEFAULT_SUB_LOOP, ProgressReport
 from coordinator.models import Stage, Task
@@ -37,6 +38,8 @@ class RepoTask:
         self.tree = Worktree(repos_root, repo)
         self.base_files: list[str] = []
         self.shown: set[str] = set()
+        self.allowed = repo.allowed_files or []  # Empty: no limit.
+        self.changed: list[str] | None = None  # Reported with the check results.
 
     async def prepare(self) -> ProgressReport:
         base = await asyncio.to_thread(self.tree.create)
@@ -57,8 +60,8 @@ class RepoTask:
                        for n in {path.lower(), path.lower().rsplit("/", 1)[-1]})
 
         out, left = "", MAX_CONTEXT
-        for path in sorted(files, key=lambda p: p not in changed):
-            if path not in changed and not named(path):
+        for path in sorted(files, key=lambda p: (p not in changed, p not in self.allowed)):
+            if path not in changed and path not in self.allowed and not named(path):
                 continue
             try:
                 text = inside(tree.path, path).read_text(encoding="utf-8")
@@ -74,14 +77,29 @@ class RepoTask:
         return f"\n\nFiles in the repository:\n{listed}{more}{out}"
 
     async def prompt(self) -> str:
-        return self.payload.prompt + FORMAT + await asyncio.to_thread(self._context)
+        scope = ""
+        if self.allowed:
+            scope = ("\n\nYou may change, add or delete only these files. If you touch any other "
+                     "file, tests included, the whole answer is refused:\n"
+                     + "\n".join(f"- {path}" for path in self.allowed))
+        return self.payload.prompt + FORMAT + scope + await asyncio.to_thread(self._context)
+
+    def _check_scope(self, paths: list[str]) -> None:
+        problem = file_scope.problem(paths, self.allowed)
+        if problem:
+            raise NotVerified(problem)
 
     def _write(self, answer: str) -> str:
         try:
-            edits.apply(self.tree.path, edits.parse(answer), self.base_files, self.shown,
+            found = edits.parse(answer)
+            self._check_scope([*found.write, *found.delete])  # Before anything is written.
+            edits.apply(self.tree.path, found, self.base_files, self.shown,
                         self.repo.policy.allow_test_edits)
         except edits.EditRejected as exc:
             raise NotVerified(f"your change was not applied: {exc}") from None
+        staged = self.tree.staged()
+        self._check_scope(staged)  # What git would really commit, whatever the answer said.
+        self.changed = staged if self.allowed else None
         head = self.tree.commit(f"{self.task.topic[:60]} (attempt {self.task.attempt})")
         if head is None:
             raise NotVerified("your answer did not change anything")

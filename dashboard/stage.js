@@ -28,7 +28,8 @@
     if (u.duration_seconds == null) return `${tokens}, time not reported`;
     const kind = u.duration_source === "backend" ? "generation time"
       : u.duration_source === "wall" ? "whole request, including network" : "timing kind unknown";
-    return `${tokens} in ${u.duration_seconds.toFixed(1)} s (${kind})`;
+    const speed = typeof u.generation_tps === "number" ? `, ${rateText(u.generation_tps)} while generating` : "";
+    return `${tokens} in ${u.duration_seconds.toFixed(1)} s (${kind})${speed}`;
   }
 
   // Cooldown ends are on the coordinator's clock; `now` in GET /limits lines ours up with it.

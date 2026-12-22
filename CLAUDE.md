@@ -33,7 +33,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 
 ## Auth
 - Two Bearer tokens that must differ: `WORKER_AUTH_TOKEN`, `DASHBOARD_AUTH_TOKEN`. Never log them.
-- Worker: register, heartbeat, claim, advance, progress, gate, usage, verdict, fail, upload, upload-lease. Dashboard: repo registry, gate results, compute toggle, role approval, node list, providers, create tasks, run create/list/read/unblock, download, SSE, upload. Both: read a task. A worker may download an artifact only while leasing a review of the task that produced it.
+- Worker: register, heartbeat, claim, advance, progress, gate, usage, verdict, fail, reply, upload, upload-lease. Dashboard: repo registry, gate results, compute toggle, role approval, node list, providers, create tasks, run create/list/read/unblock, download, SSE, upload. Both: read a task. A worker may download an artifact only while leasing a review of the task that produced it.
 
 ## Live Events (`GET /events/stream`)
 - Dashboard token in `Authorization`, so browsers need `fetch` streaming, not `EventSource`.
@@ -48,11 +48,12 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - 429/5xx/timeouts back off, then cool down; only the third outage in a row costs a retry. Other 4xx block the run. If the role has a model list, the next entry is tried first (`hierarchy.py`).
 - Never persist or log provider response bodies from errors, request headers or keys. One exception: on HTTP 400/404/422 only, `provider_client.error_detail` keeps the upstream `error.message` as a redacted (`runtime_keys.snippet`), single-line, <=200-char snippet in the task's failure reason and log line, so retired model IDs are obvious.
 
-## Token Usage (`usage.py`, `usage_store.py`, schema v12)
+## Token Usage (`usage.py`, `usage_store.py`, schema v12, v16)
 - `usage.py` is pure (parsers, `Completion`, `rolling_tps`) and shared with the worker. `Completion` is a `str` with `.usage`; a plain `str` from a runner means "not reported".
 - `token_usage` holds one row per task attempt (counts, duration, backend, provider; newest 5000). Never prompts, keys or lease IDs. Routing must never read it.
 - Workers send `POST /tasks/{id}/usage` (live lease, 204) right after generating. It is optional: older workers skip it, and a worker ignores a 404 from an older coordinator. Do not add usage to heartbeat or verdict bodies: older coordinators reject extra fields.
 - `GET /nodes` and `GET /providers` return `tokens_per_sec` and `last_usage`; `GET /limits` providers return `tokens_per_sec`. `null` means nothing measured in the last 30 s; never replace it with 0 or an estimate. Usage arrives only when a generation finishes.
+- `tokens_per_sec` is a 30 s average. `last_usage.generation_tps` is one call's own speed, only from Ollama's `eval_duration` (`timing_kind: generation`); a `request` timing never fills it. `prompt_seconds` is kept apart.
 
 ## Provider Keys
 - `COORDINATOR_MASTER_KEY` (a Fernet key) is required to add, rotate or test a provider key; without it those return 503. Never generate one at runtime, commit it or log it.
@@ -106,13 +107,15 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Lists refuse disabled providers and every non-free OpenRouter model, on saving and again on use. Never add a list key to a task payload: older workers reject unknown keys.
 - `run_create.create` is the only way to create a run (`POST /runs` and the schematic hand-off).
 - `app_config.Settings` holds non-secret fields only; `GET /config` never returns a key, hint or URL. `allowed_checks` can only narrow `gate_models.CheckName`.
-- A schematic never creates a task: hand-off makes a run with a pending loop schema, approved in Alerts as usual. `schematic_planner` calls a model only after `generate`, checks repo privacy again right before the call, and its output is only text or a new draft version.
+- A schematic never creates a task that does its work: hand-off makes a run with a pending loop schema, approved in Alerts as usual. `schematic_planner` calls a model only after `generate`, checks repo privacy per list entry again right before the call, and its output is only text or a new draft version.
+- **Planning on Ollama** (`schematic_local.py`, schema v16): an `ollama` entry becomes a `planner` task with no run; the worker answers with `POST /tasks/{id}/reply`. Never let a chat without cloud consent reach a cloud entry, or an Ollama `-cloud` model. `schematic_replies.finish` is the only code that stores a reply.
 - `schematic_messages` (once finished) and `schematic_drafts` are append-only. Text goes through `schematics.scrub` before it is stored.
 - A review cut off by the output limit is a `FAIL` of the review itself, not of the developer's work (`prompting.judge(..., truncated)`).
 
 ## Repo Runs & stop_hook Gate (`docs/loop-schema-and-checkpoints.md`, schema v13)
 - The coordinator never runs git or opens a repo path: `repos.root_path` is one folder name that a worker resolves under its own `WORKER_REPOS_ROOT`. A repo task is claimable only by a worker that lists that folder, and a run stays on the PC that first claimed it.
 - `gates.require_passed` guards PASS/WARN and TRACE/REACH. Never add a path around it. `gate_results` is append-only.
+- **File scope** (`file_scope.py`, schema v16): `tasks.allowed_files` is a hard limit on repo tasks, set at creation from a part's `files` or `POST /tasks`. The worker checks before writing and before committing; the coordinator checks `changed_files` before recording a gate result. Never put the list in a payload (older workers reject unknown keys).
 - A policy names checks (`gate_models.CheckName`); the commands live only in `worker_node/checks.py`. Never accept a command, argument or environment value from the API. Checks execute model-written code, so they stay off without `WORKER_ALLOW_CHECKS=1`.
 - Every worker path into a repo goes through `paths.inside`; every git call through `gitops.git` (no hooks, no network). Worktrees are removed after each attempt; only `wip/` and `ckpt/` branches survive.
 - Only the verified diff is uploaded for review. Repo work is never routed to a cloud provider; cloud reviews need `repos.allow_cloud_review`.
@@ -131,7 +134,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v15 once this build is deployed).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v16 once this build is deployed).
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
 - **Never commit:** `dashboard/dashboard_config.json` (must stay gitignored).

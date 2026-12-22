@@ -8,6 +8,7 @@ from pathlib import Path
 from coordinator.gate_models import RepoAssignment
 from coordinator.models import ReviewInput, Stage, Task, Verdict
 from coordinator.prompting import build_prompt, judge
+from coordinator.role_models import is_cloud_model
 
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
@@ -113,7 +114,8 @@ class Executor:
             await self._advance(job, Stage.GOVERN)
             results = await work.verify(head)
             self.jobs.check(job)
-            outcome = await self.client.gate(job.task_id, job.lease_id, head, results)
+            outcome = await self.client.gate(job.task_id, job.lease_id, head, results,
+                                             work.changed)
             if not outcome.passed:
                 log.info("task %s: checks failed on attempt %d", task.task_id, outcome.attempt)
                 return  # The coordinator ended this attempt.
@@ -129,6 +131,21 @@ class Executor:
             await self.client.verdict(job.task_id, job.lease_id, Verdict.FAIL, str(exc), str(exc))
         finally:
             await work.close()
+
+    async def _reply_pipeline(self, job: Job, task: Task) -> None:
+        """Write a schematic reply. The text goes to the coordinator only, not to a file here."""
+        await self._advance(job, Stage.ISOLATE)
+        payload = TaskPayload.model_validate(task.payload)
+        model = self.active_model = payload.model or self.settings.default_model
+        if is_cloud_model(model):  # The coordinator cannot see this PC's default model.
+            raise ValueError("Ollama's -cloud models do not run on this PC")
+        await self._advance(job, Stage.RUN)
+        response = await self._generate(job, payload.prompt, model)
+        self.jobs.check(job)
+        await self._report_usage(job, response)
+        self.jobs.check(job)
+        await self.client.reply(job.task_id, job.lease_id, response, model,
+                                getattr(response, "truncated", False))
 
     async def _pipeline(self, job: Job, task: Task, source: ReviewInput | None) -> None:
         if task.stage != Stage.FAN_OUT:
@@ -165,9 +182,11 @@ class Executor:
 
     async def run(self, job: Job, task: Task,
                   review_input: ReviewInput | None = None,
-                  repo: RepoAssignment | None = None) -> None:
+                  repo: RepoAssignment | None = None, schematic_reply: bool = False) -> None:
         try:
-            if repo is not None:
+            if schematic_reply:
+                await self._reply_pipeline(job, task)
+            elif repo is not None:
                 await self._repo_pipeline(job, task, repo)
             else:
                 await self._pipeline(job, task, review_input)

@@ -171,6 +171,20 @@ sends `POST /tasks/{id}/gate` `{node_id, lease_id, head_sha, results}`.
 - `gate_results` is append-only (triggers); `GET /runs/{id}/gates` lists it. Output is the last 4000
   characters, redacted.
 
+**File scope** (schema v16, `file_scope.py`): a part's `files` (`brief.files` of a sub-loop) or
+`allowed_files` on `POST /tasks` fixes which paths the task may change. It is stored on the task and sent
+in the claim reply's `repo`, never in the payload.
+
+- Exact paths, letter case included. New files and new tests must be listed too. The rules above about
+  existing tests and check settings still apply. No list means no limit; tasks created before v16 have none.
+- The worker checks the answer before it writes anything and the staged diff before it commits, with a
+  rename counted as both paths. A violation is a `FAIL` that names the files: it uses one round, becomes
+  the next critique, and nothing is committed or run.
+- The gate report then needs `changed_files`, which the coordinator checks again. A scoped task without it
+  (an older worker) fails the attempt, whatever the checks said.
+- The list comes from the worker's own git diff, so this stops a model, not a tampered worker.
+- `POST /runs` has no such field: the first task of a plain repo run is not limited.
+
 Limits: this is an allowlist, not a sandbox (see `worker_node/README.md`). A test added by the model
 can still be a weak one; that is for the reviewers. If the PC holding a run is gone for good, the run
 waits; start a new one.
@@ -272,8 +286,8 @@ model list is trimmed to allowed ids.
 - Pool caps: a `planner` or `contrarian` task is claimable only while fewer than `cap` leases
   are live on that role, across all runs and nodes, local and cloud. Defaults 1 and 2
   (`POOL_PLANNER_SLOTS`, `POOL_CONTRARIAN_SLOTS`). Checked inside the claim transaction. A full
-  pool leaves the task queued: no retry cost, no event, no reroute (a role with a model list moves on after a 429). `planner` has no tasks until
-  a Scoper runner exists.
+  pool leaves the task queued: no retry cost, no event, no reroute (a role with a model list moves on after a 429). `planner` is used by
+  schematic replies, on the PC or in the cloud.
 - `providers.rpm` (1-600, null = per-kind default: gemini 10, groq 30, openrouter 20,
   openai_compat 30; cannot be reset to null once set) bounds requests in a sliding minute. Each real
   HTTP attempt counts, retries included.
@@ -307,7 +321,12 @@ model list is trimmed to allowed ids.
 - `POST /tasks/{id}/usage` (worker token, live lease, 204): `{node_id, lease_id, input_tokens,
   output_tokens, duration_seconds, duration_source}`; every count may be null. One row per
   attempt; a repeat is ignored. The coordinator adds backend, provider, model and its own time.
-- Ollama: `prompt_eval_count`, `eval_count`, `eval_duration` (`duration_source: "backend"`).
+- Ollama: `prompt_eval_count`, `eval_count`, `eval_duration` (`duration_source: "backend"`). If
+  `eval_duration` is missing, the worker's time for the whole request is used (`"wall"`).
+- `prompt_seconds` (v16, nullable) is `prompt_eval_duration`. It is never part of a rate.
+- `last_usage.timing_kind` is `generation` (backend) or `request` (wall). `last_usage.generation_tps` is that
+  call's own speed, and null unless the timing is `generation`. `tokens_per_sec` stays the average over the
+  last 30 s, idle time included, so it reads lower than `generation_tps`.
   Cloud: `usage.prompt_tokens` / `completion_tokens`, or Gemini `usageMetadata` (thinking tokens
   count as output), timed over the successful HTTP request (`"wall"`), so cloud rates include
   network and prompt time and read lower than the model's own speed.
@@ -316,4 +335,5 @@ model list is trimmed to allowed ids.
 - `null` means no measurable call in the last 30 s. `0.0` means one finished and produced nothing.
 - Usage arrives when a generation finishes: a long job reads `null` while running, then shows
   its rate for up to 30 s. Mid-stream reporting is not implemented.
-- Deploy the coordinator first. Either order is safe; an older worker just stays `null`.
+- Deploy the coordinator first. An older worker keeps working. A v16 worker on an older coordinator also
+  works, but its usage reports are refused, so rates stay `null` until the coordinator is updated.

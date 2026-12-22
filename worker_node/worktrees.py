@@ -64,6 +64,13 @@ class Worktree:
             self.base_sha = base
             return base
 
+    def staged(self) -> list[str]:
+        """Stage everything and list what differs from the base. A rename lists both paths."""
+        with self._lock:
+            git(self.path, "add", "--all")
+            return [p for p in git(self.path, "diff", "--cached", "--name-only", "--no-renames",
+                                   "-z", self.base_sha).split("\0") if p]
+
     def commit(self, message: str) -> str | None:
         """Commit everything. None if the branch still equals its base."""
         with self._lock:

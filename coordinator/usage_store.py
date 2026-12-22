@@ -6,8 +6,9 @@ this table, so usage can never influence which provider runs a task.
 
 import logging
 import time
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
 
 from . import leases, limits, providers
 from .models import NodeStatus, Task
@@ -21,6 +22,19 @@ class LastUsage(Usage):
     model: str | None = None
     backend: str
     created_at: float
+
+    @computed_field
+    def timing_kind(self) -> Literal["generation", "request"] | None:
+        """What duration_seconds covers: generating only, or the whole request."""
+        return {"backend": "generation", "wall": "request"}.get(self.duration_source)
+
+    @computed_field
+    def generation_tps(self) -> float | None:
+        """This call's own speed. None unless the backend timed the generation itself."""
+        if self.timing_kind != "generation" or self.output_tokens is None \
+                or not self.duration_seconds:
+            return None
+        return self.output_tokens / self.duration_seconds
 
 
 class _Telemetry(BaseModel):
@@ -41,10 +55,11 @@ def record(conn, task: Task, node_id: str, usage: Usage, now: float | None = Non
     conn.execute(
         "INSERT OR IGNORE INTO token_usage (task_id, attempt, run_id, node_id, provider_id, "
         "backend, model, input_tokens, output_tokens, duration_seconds, duration_source, "
-        "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "prompt_seconds, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (task.task_id, task.attempt, task.run_id, node_id, task.provider_id, task.backend,
          task.model or task.payload.get("model"), usage.input_tokens, usage.output_tokens,
-         usage.duration_seconds, usage.duration_source, time.time() if now is None else now))
+         usage.duration_seconds, usage.duration_source, usage.prompt_seconds,
+         time.time() if now is None else now))
     conn.execute("DELETE FROM token_usage WHERE usage_id <= "
                  "(SELECT MAX(usage_id) FROM token_usage) - ?", (KEEP_ROWS,))
 

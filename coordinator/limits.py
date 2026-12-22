@@ -11,6 +11,7 @@ of each one probing it in turn. Nothing here ever moves a task to another provid
 only a model list the operator wrote can (hierarchy.py).
 
 A schematic reply being generated (schematic_planner.py) fills a planner slot like a lease does.
+One that was handed to the PC counts through its lease instead.
 """
 
 import threading
@@ -37,7 +38,7 @@ def _in_use_sql(role: str) -> str:
     if role != "planner":
         return leased
     return (f"({leased} + (SELECT COUNT(*) FROM schematic_messages "
-            "WHERE status = 'pending' AND started_at IS NOT NULL))")
+            "WHERE status = 'pending' AND started_at IS NOT NULL AND task_id IS NULL))")
 
 
 def pool_full_sql(alias: str = "t") -> str:

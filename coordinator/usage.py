@@ -25,6 +25,9 @@ class Usage(BaseModel):
                                            allow_inf_nan=False)
     # backend: generation time the backend measured. wall: the whole HTTP request.
     duration_source: Literal["backend", "wall"] | None = None
+    # Reading the prompt, if the backend timed it. Never part of duration_seconds or a rate.
+    prompt_seconds: float | None = Field(default=None, ge=0, le=MAX_DURATION,
+                                         allow_inf_nan=False)
 
 
 class UsageReport(Usage):
@@ -62,12 +65,24 @@ def _usage(input_tokens, output_tokens, duration, source) -> Usage | None:
                  duration_seconds=duration, duration_source=source)
 
 
-def from_ollama(chunk: dict) -> Usage | None:
-    """The final (done) stream chunk. eval_duration is generation time in nanoseconds."""
-    nanos = chunk.get("eval_duration") if isinstance(chunk, dict) else None
+def _seconds(chunk: Any, key: str) -> float | None:
+    """A positive duration Ollama reported in nanoseconds, else None."""
+    nanos = chunk.get(key) if isinstance(chunk, dict) else None
     known = isinstance(nanos, int) and not isinstance(nanos, bool)
-    return _usage(_count(chunk, "prompt_eval_count"), _count(chunk, "eval_count"),
-                  nanos / 1e9 if known else None, "backend")
+    return nanos / 1e9 if known and 0 < nanos <= MAX_DURATION * 1e9 else None
+
+
+def from_ollama(chunk: dict, elapsed: float | None = None) -> Usage | None:
+    """The final (done) stream chunk. eval_duration covers generation only.
+
+    Without it, `elapsed` (the whole request, on the worker's clock) is used and marked "wall".
+    """
+    generating = _seconds(chunk, "eval_duration")
+    found = _usage(_count(chunk, "prompt_eval_count"), _count(chunk, "eval_count"),
+                   generating or elapsed, "backend" if generating else "wall")
+    if found is not None:
+        found.prompt_seconds = _seconds(chunk, "prompt_eval_duration")
+    return found
 
 
 def from_cloud(kind: str, data: Any, elapsed: float) -> Usage | None:

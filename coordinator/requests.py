@@ -1,10 +1,11 @@
 """Request and response bodies of the REST API (Pydantic v2)."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 from .entities import Backend, Lease, Stage, Task, Verdict, WorkerNodeId
+from .file_scope import AllowedFiles
 from .gate_models import CheckResult, FolderName, FullSha, RepoAssignment, StopHookPolicy
 from .names import BranchName, CommitSha, RepoRef, RoleName, Roles
 from .role_models import RunModels
@@ -120,6 +121,7 @@ class TaskCreate(Request):
     parent_task_id: str | None = None
     provider_id: str | None = None
     preferred_backend: Backend | None = None
+    allowed_files: AllowedFiles | None = None  # Repo tasks only: nothing else may be changed.
 
     @model_validator(mode="before")
     @classmethod
@@ -156,6 +158,7 @@ class ClaimResponse(BaseModel):
     lease: Lease | None = None
     review_input: ReviewInput | None = None
     repo: RepoAssignment | None = None  # Set when the task changes files in a repo.
+    schematic_reply: bool = False  # The answer goes to /tasks/{id}/reply.
 
 
 class LeaseProof(Request):
@@ -178,6 +181,17 @@ class GateReport(LeaseProof):
 
     head_sha: FullSha
     results: list[CheckResult] = Field(min_length=1, max_length=4)
+    # Every path that differs from the base commit. Required if the task has a file scope.
+    changed_files: list[Annotated[str, Field(max_length=500)]] | None = Field(
+        default=None, max_length=1000)
+
+
+class ReplyRequest(LeaseProof):
+    """A schematic reply written on the PC (schematic_local.py)."""
+
+    text: str = Field(max_length=200_000)
+    model: str = Field(max_length=200)
+    truncated: bool = False
 
 
 class FailRequest(LeaseProof):

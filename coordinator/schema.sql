@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     repo_id        TEXT REFERENCES repos(repo_id), -- set only on tasks that change files
     worktree_path  TEXT,                        -- relative to the worker's worktrees root
     work_branch    TEXT,
-    base_sha       TEXT                         -- where work_branch starts; reported once
+    base_sha       TEXT,                        -- where work_branch starts; reported once
+    allowed_files  TEXT                         -- JSON array (file_scope.py); NULL: no limit
 );
 
 -- The authority on whether a lease is live; tasks.lease_id mirrors it.
@@ -198,6 +199,7 @@ CREATE TABLE IF NOT EXISTS token_usage (
     output_tokens    INTEGER,
     duration_seconds REAL,
     duration_source  TEXT CHECK (duration_source IN ('backend', 'wall')),
+    prompt_seconds   REAL,                     -- reading the prompt; never part of the rate
     created_at       REAL NOT NULL,            -- when the call finished, coordinator clock
     UNIQUE (task_id, attempt)
 );

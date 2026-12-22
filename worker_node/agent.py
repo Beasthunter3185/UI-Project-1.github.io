@@ -95,7 +95,8 @@ class Agent:
         if claim.task is None or claim.lease is None:
             return False
         job = self.jobs.add(claim.lease.lease_id, claim.task.task_id, sent_at)
-        job.runner_task = asyncio.create_task(self.executor.run(job, claim.task, claim.review_input, claim.repo))
+        job.runner_task = asyncio.create_task(self.executor.run(
+            job, claim.task, claim.review_input, claim.repo, claim.schematic_reply))
         # wait() returns normally if the job is cancelled, so this loop survives.
         await asyncio.wait([job.runner_task])
         return True

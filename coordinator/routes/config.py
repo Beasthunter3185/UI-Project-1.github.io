@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ValidationError
 
-from .. import app_config, hierarchy, limits, providers, runtime_keys
+from .. import app_config, hierarchy, limits, providers, runtime_keys, schematic_local
 from ..app_config import Settings, SettingsUpdate
 from ..migrate import SCHEMA_VERSION
 from ..role_models import LOCAL, MAX_CHOICES, dump
@@ -44,8 +44,10 @@ def _facts() -> dict:
         "pools": dict(limits.POOL_CAPS),
         "capabilities": {
             "cloud_planning": "needs a planner model list",
-            "local_planning": "not available",
-            "file_scope": "advice only; edits outside a part's files are not blocked",
+            "local_planning": "an ollama entry in the planner list; the PC must be online, "
+                              "switched on and approved for the planner role",
+            "file_scope": "enforced in repo runs: a change outside a part's files fails the "
+                          "attempt; advice only without a repo",
             "model_lists": "a task moves down its list when a model cannot answer"},
         "set_on_the_pc": ["WORKER_ALLOW_CHECKS=1 (runs checks; off by default)",
                           "WORKER_REPOS_ROOT", "worktree clean-up (after every attempt)"],
@@ -55,9 +57,9 @@ def _facts() -> dict:
 
 def _check_models(conn, models: dict) -> None:
     for role in PLAN_ROLES:
-        if any(c["provider_id"] == LOCAL for c in models.get(role, [])):
-            raise providers.ProviderConflict(f"{role}: local planning is not available yet; "
-                                             "pick a cloud provider")
+        for choice in models.get(role, []):
+            if choice["provider_id"] == LOCAL:
+                schematic_local.check_model(choice)
     hierarchy.validate(conn, models)
 
 

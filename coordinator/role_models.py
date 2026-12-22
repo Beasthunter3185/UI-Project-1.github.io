@@ -35,6 +35,11 @@ Choices = Annotated[list[ModelChoice], Field(min_length=1, max_length=MAX_CHOICE
 RunModels = dict[RunRole, Choices]
 
 
+def is_cloud_model(name: str | None) -> bool:
+    """Ollama serves these from its own servers, so the prompt would leave the PC."""
+    return (name or "").lower().endswith(("-cloud", ":cloud"))
+
+
 def dump(models: dict) -> dict:
     """JSON-ready, without the nulls."""
     return {role: [c.model_dump(exclude_none=True) for c in choices]

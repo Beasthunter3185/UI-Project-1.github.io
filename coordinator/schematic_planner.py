@@ -1,10 +1,11 @@
-"""Generates schematic replies with a cloud model, only when the operator asked for one.
+"""Generates schematic replies, only when the operator asked for one.
 
 POST /schematics/{id}/generate stores a pending message; this loop answers it. One reply is
 written at a time and it fills a planner slot (limits.py). The saved planner list, or critic
 list for a critique, decides the model and is tried from the top. The model sees the chat and
 the draft and nothing else: the coordinator has no access to repo files. Its answer is only
-text or a new draft version; it cannot freeze, hand off or start anything.
+text or a new draft version; it cannot freeze, hand off or start anything. An `ollama` entry
+is answered by the PC (schematic_local.py); cloud entries need the session's or repo's consent.
 """
 
 import asyncio
@@ -12,19 +13,16 @@ import json
 import logging
 import time
 
-from pydantic import ValidationError
-
-from . import (app_config, hierarchy, limits, providers, repos, runtime_keys, schematics,
-               usage)
+from . import (app_config, hierarchy, limits, providers, repos, runtime_keys, schematic_local,
+               schematic_replies, schematics)
 from .errors import LeaseError
 from .provider_client import ProviderRateLimited, ProviderRejected, ProviderUnavailable, complete
-from .role_models import dump
-from .schematic_models import Draft
+from .role_models import LOCAL, dump
 
 log = logging.getLogger(__name__)
 POLL_SECONDS = 1.0
 CONTEXT_LIMIT = 24_000  # Characters of chat; the newest part is kept.
-REPLY_LIMIT = 40_000
+LOCAL_CONTEXT_LIMIT = 8_000  # Ollama silently drops the start of a prompt that is too long.
 RULES = ("You help plan a software task before anyone starts it. You cannot see the code or run "
          "anything, so say what you assume instead of inventing file contents.")
 ASK = {
@@ -56,6 +54,30 @@ def _check_privacy(conn, session) -> None:
                                          "needs allow_cloud to send its chat to a cloud model")
 
 
+def _check_entry(conn, session, role: str, choice: dict) -> dict:
+    """The entry's route, or ProviderConflict saying why it may not answer this session."""
+    if choice["provider_id"] == LOCAL:
+        schematic_local.check(conn, choice)
+    else:
+        _check_privacy(conn, session)
+    return hierarchy.check(conn, role, choice)
+
+
+def _require_usable(conn, session, role: str, choices: list[dict]) -> None:
+    reasons = []
+    for choice in choices:
+        try:
+            route = _check_entry(conn, session, role, choice)
+            if route["provider_id"] is None or runtime_keys.source(
+                    providers.get_row(conn, route["provider_id"])) != "none":
+                return
+            reasons.append("the provider has no API key")
+        except providers.ProviderConflict as exc:
+            reasons.append(str(exc))
+    raise providers.ProviderConflict(f"no model in the {role} list can be used now: "
+                                     + "; ".join(dict.fromkeys(reasons)))
+
+
 def request(conn, session_id: str, mode: str):
     """Queue one reply. Refused at once if nothing could write it."""
     session = schematics._require(conn, session_id, "open")
@@ -63,13 +85,11 @@ def request(conn, session_id: str, mode: str):
         raise LeaseError("a reply is already being generated")
     if mode == "critique" and not session.latest_version:
         raise LeaseError("there is no draft to criticise yet")
-    _check_privacy(conn, session)
     role, choices = _models(conn, mode)
     if not choices:
         raise providers.ProviderConflict("no planner model is set: save a planner list with "
-                                         "PATCH /config (local planning is not available)")
-    if hierarchy.pick(conn, role, choices) is None:
-        raise providers.ProviderConflict(f"no model in the {role} list can be used now")
+                                         "PATCH /config")
+    _require_usable(conn, session, role, choices)
     conn.execute("INSERT INTO schematic_messages (session_id, role, mode, status, base_version, "
                  "created_at) VALUES (?, 'assistant', ?, 'pending', ?, ?)",
                  (session_id, mode, session.latest_version, time.time()))
@@ -77,12 +97,13 @@ def request(conn, session_id: str, mode: str):
 
 
 def fail_interrupted(conn) -> None:
-    """At startup: a restart ends whatever was being generated."""
+    """At startup: a restart ends what was being generated here. The PC's work goes on."""
     conn.execute("UPDATE schematic_messages SET status = 'failed', finished_at = ?, "
-                 "reason = 'the coordinator restarted' WHERE status = 'pending'", (time.time(),))
+                 "reason = 'the coordinator restarted' WHERE status = 'pending' "
+                 "AND task_id IS NULL", (time.time(),))
 
 
-def _prompt(conn, message) -> str:
+def _prompt(conn, message, limit: int = CONTEXT_LIMIT) -> str:
     session = schematics.get(conn, message["session_id"])
     chat = "\n\n".join(f"{m.role}: {m.content}" for m in schematics.messages(
         conn, session.session_id) if m.status == "done" and m.content)
@@ -90,7 +111,7 @@ def _prompt(conn, message) -> str:
     plan = json.dumps(saved.draft.model_dump(mode="json", exclude={"parts": {
         "__all__": {"role_models"}}}), indent=1) if saved else "none yet"
     return (f"{RULES}\n\nTask: {session.title}\n\nCurrent draft: {plan}\n\n"
-            f"Conversation:\n{chat[-CONTEXT_LIMIT:]}\n\n{ASK[message['mode']]}")
+            f"Conversation:\n{chat[-limit:]}\n\n{ASK[message['mode']]}")
 
 
 def _claim(conn):
@@ -107,48 +128,9 @@ def _claim(conn):
     return dict(message), _prompt(conn, message), *_models(conn, message["mode"])
 
 
-def _parse(text: str) -> Draft:
-    """The draft in a reply. ValueError with a short reason that does not quote the reply."""
-    start, end = text.find("{"), text.rfind("}")
-    try:
-        found = json.loads(text[start:end + 1])
-        for part in found.get("parts") or []:
-            part.pop("role_models", None)  # Models are the operator's choice.
-        return Draft(**found)
-    except ValidationError as exc:
-        first = exc.errors()[0]
-        where = ".".join(str(p) for p in first["loc"]) or "plan"
-        raise ValueError(f"the plan is not valid ({where}: {first['msg']})") from None
-    except (ValueError, TypeError, AttributeError):
-        raise ValueError("the reply is not a JSON plan") from None
-
-
-def _finish(conn, message: dict, reply: str, status: str, reason: str, route: dict,
-            spent: usage.Usage | None) -> None:
-    reply = schematics.scrub(reply)[:REPLY_LIMIT]
-    if status == "done" and message["mode"] == "draft":
-        try:
-            new = _parse(reply)
-            old = schematics.draft(conn, message["session_id"], message["base_version"])
-            kept = {p.id: p.role_models for p in old.draft.parts} if old else {}
-            for part in new.parts:
-                part.role_models = kept.get(part.id, {})
-            schematics.save_draft(conn, message["session_id"], message["base_version"], new,
-                                  "planner")
-        except (ValueError, LeaseError) as exc:  # Kept as text; the last draft stays.
-            status, reason = "failed", str(exc)
-    conn.execute(
-        "UPDATE schematic_messages SET status = ?, content = ?, reason = ?, provider_id = ?, "
-        "model = ?, input_tokens = ?, output_tokens = ?, finished_at = ? WHERE message_id = ?",
-        (status, reply, runtime_keys.snippet(reason, 300), route.get("provider_id"),
-         route.get("model"), spent and spent.input_tokens, spent and spent.output_tokens,
-         time.time(), message["message_id"]))
-
-
 def _open_route(app, conn, message: dict, role: str, choice: dict):
     """Checked again just before the call: settings may have changed since the click."""
-    _check_privacy(conn, schematics.get(conn, message["session_id"]))
-    route = hierarchy.check(conn, role, choice)
+    route = _check_entry(conn, schematics.get(conn, message["session_id"]), role, choice)
     row = providers.get_row(conn, route["provider_id"])
     if row["provider_id"] in app.state.limits.skip(conn):
         raise ProviderUnavailable("provider is at its request limit or cooling down")
@@ -156,39 +138,58 @@ def _open_route(app, conn, message: dict, role: str, choice: dict):
         row, app.state.settings.master_key)
 
 
+def _hand_to_pc(conn, message: dict, role: str, choice: dict, passed: list[dict]) -> None:
+    _check_entry(conn, schematics.get(conn, message["session_id"]), role, choice)
+    prompt = _prompt(conn, message, LOCAL_CONTEXT_LIMIT)
+    schematic_local.queue(conn, message, prompt, choice, passed)
+
+
 async def _answer(app, message: dict, prompt: str, role: str, choices: list[dict]):
-    """(reply, status, reason, route, usage) from the first model in the list that answers."""
-    reason, route, limiter = "the model list is empty", {}, app.state.limits
+    """The arguments of schematic_replies.finish from the first model that answers, or None
+    if the PC was asked: its worker sends the reply later (schematic_local.py)."""
+    passed, limiter = schematic_replies.tried(message), app.state.limits
+    done = {(f["provider_id"], f["model"]) for f in passed}
+
+    def step(action, *args):
+        with app.state.db.transaction() as conn:
+            return action(conn, *args)
+
     for choice in choices:
+        if (choice["provider_id"], choice.get("model")) in done:
+            continue  # Already failed for this message, before it came back from the PC.
+        pid = choice["provider_id"]
         try:
-            def open_route():
-                with app.state.db.transaction() as conn:
-                    return _open_route(app, conn, message, role, choice)
-            route, row, key = await asyncio.to_thread(open_route)
-            pid = route["provider_id"]
+            if pid == LOCAL:
+                await asyncio.to_thread(step, _hand_to_pc, message, role, choice, passed)
+                return None
+            route, row, key = await asyncio.to_thread(
+                step, lambda conn: _open_route(app, conn, message, role, choice))
             reply = await complete(row, route["model"], prompt, key,
                                    app.state.provider_transport,
                                    on_attempt=lambda: limiter.record(pid))
             limiter.succeeded(pid)
             text = reply.replace(key, "[redacted]")
-            if text.strip() and not (reply.truncated and message["mode"] == "draft"):
-                return text, "done", "", route, reply.usage
-            reason = "the reply was cut off" if text.strip() else "the reply was empty"
+            reason = schematic_replies.unusable(message["mode"], text, reply.truncated)
+            if reason is None:
+                return text, "done", "", route, reply.usage, passed
         except ProviderRateLimited as exc:
-            limiter.rate_limited(route["provider_id"], exc.retry_after)
+            limiter.rate_limited(pid, exc.retry_after)
             reason = str(exc)
         except (ProviderUnavailable, ProviderRejected, providers.ProviderConflict,
                 providers.MasterKeyError) as exc:
             reason = str(exc)
-    return "", "failed", reason, route, None
+        passed.append(schematic_replies.fallback(choice, reason))
+    reason = passed[-1]["reason"] if passed else "the model list is empty"
+    return "", "failed", reason, {}, None, passed
 
 
 async def run_once(app) -> bool:
-    """Answer at most one pending reply. False means there was nothing to do."""
+    """Work on at most one pending reply. False means there was nothing to do."""
     def step(action, *args):
         with app.state.db.transaction() as conn:
             return action(conn, *args)
 
+    await asyncio.to_thread(step, schematic_local.sweep)
     claimed = await asyncio.to_thread(step, _claim)
     if claimed is None:
         return False
@@ -197,8 +198,10 @@ async def run_once(app) -> bool:
         result = await _answer(app, *claimed)
     except Exception as exc:  # Never leave it pending: that would block the session.
         log.error("schematic reply failed (%s)", type(exc).__name__)
-        result = ("", "failed", f"internal error: {type(exc).__name__}", {}, None)
-    await asyncio.to_thread(step, _finish, message, *result)
+        result = ("", "failed", f"internal error: {type(exc).__name__}", {}, None,
+                  schematic_replies.tried(message))
+    if result is not None:
+        await asyncio.to_thread(step, schematic_replies.finish, message, *result)
     return True
 
 

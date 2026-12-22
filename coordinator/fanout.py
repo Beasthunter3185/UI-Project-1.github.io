@@ -89,9 +89,12 @@ def _fan_out(conn, run, spec: dict, schema: LoopSchema, master_key: str | None) 
                    "chain_roles": list(sub.roles)}
         if sub.depends_on:
             payload["depends_on"] = list(sub.depends_on)
+        # In a repo the part's file list is a hard limit; without one it is only advice.
+        files = list(sub.brief.files) if run["repo_id"] and sub.brief else None
         # The developer's model list decides, else the run's provider.
         leases.create_task(conn, task["topic"], payload,
-                           run_id=run["run_id"], role="developer", master_key=master_key)
+                           run_id=run["run_id"], role="developer", master_key=master_key,
+                           allowed_files=files)
 
 
 def _decide(conn, run_id: str, spec: dict, new: str) -> None:

@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter, Request
 
-from .. import hierarchy, leases, outcomes, removal, repos, runtime_keys
-from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, Task,
+from .. import hierarchy, leases, outcomes, removal, repos, runtime_keys, schematic_local
+from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, ReplyRequest, Task,
                       TaskCreate, UploadLease, UploadLeaseRequest, Verdict, VerdictRequest)
 from .common import ANY_ROLE, DASHBOARD, WORKER, tx
 
@@ -24,7 +24,9 @@ def claim(body: ClaimRequest, request: Request):
         task, lease = leases.claim(conn, body.node_id, body.repos)
         source = outcomes.review_input(conn, task) if task else None
         repo = repos.assignment(conn, task)
-    return ClaimResponse(task=task, lease=lease, review_input=source, repo=repo)
+        reply = schematic_local.is_reply(conn, task)
+    return ClaimResponse(task=task, lease=lease, review_input=source, repo=repo,
+                         schematic_reply=reply)
 
 
 @router.get("/tasks/{task_id}", response_model=Task, dependencies=ANY_ROLE)
@@ -51,10 +53,18 @@ def fail(task_id: str, body: FailRequest, request: Request):
     """The model could not be run (for example it is not installed), so no answer was judged."""
     with tx(request) as conn:
         leases.require_running(conn, task_id, body.node_id, body.lease_id)
-        if hierarchy.step(conn, leases.get_task(conn, task_id), runtime_keys.snippet(body.reason)):
+        task, reason = leases.get_task(conn, task_id), runtime_keys.snippet(body.reason)
+        if schematic_local.failed(conn, task, reason) or hierarchy.step(conn, task, reason):
             return leases.get_task(conn, task_id)
         return outcomes.record_verdict(conn, task_id, verdict=Verdict.FAIL,
                                        **body.model_dump())
+
+
+@router.post("/tasks/{task_id}/reply", response_model=Task, dependencies=WORKER)
+def reply(task_id: str, body: ReplyRequest, request: Request):
+    """The answer to a schematic. Ends the task; it can only add text or a draft version."""
+    with tx(request) as conn:
+        return schematic_local.reply(conn, task_id, **body.model_dump())
 
 
 @router.post("/tasks/{task_id}/upload-lease", response_model=UploadLease, dependencies=WORKER)

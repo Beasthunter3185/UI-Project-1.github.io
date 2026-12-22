@@ -1,4 +1,4 @@
-# Schematics, model lists and settings (schema v14)
+# Schematics, model lists and settings (schema v14, local planning v16)
 
 ## Model lists (`hierarchy.py`, `role_models.py`)
 
@@ -69,10 +69,28 @@ PC, and cloud reviewers need `allow_cloud_review`.
 
 - A part has `id, goal, files, invariants, risks, checks, depends_on, roles, role_models`. Files,
   invariants and risks become the sub-loop's `brief`, which is added to the developer's and the
-  reviewers' prompts. The file list is advice; nothing blocks other edits yet.
+  reviewers' prompts. In a repo run the file list is also a hard limit ("File scope" in
+  `loop-schema-and-checkpoints.md`), so list new files and new tests too. Without a repo it is advice.
 - No task, lease or worktree exists until the plan is approved in Alerts. The stop_hook gate applies as usual.
-- Planning runs on cloud providers only, from the saved `planner` list (`critic` for critiques, else
-  `planner`). It sees the chat and the draft, not the repo. Planning on Ollama needs a worker change.
-- If the repo does not allow cloud reviewers, `generate` needs `allow_cloud` on the session.
-- Replies fill a planner slot, one at a time. A restart fails the reply that was being written.
+- Replies come from the saved `planner` list (`critic` for critiques, else `planner`), tried from the
+  top. The model sees the chat and the draft, not the repo.
+- If the repo does not allow cloud reviewers and the session lacks `allow_cloud`, cloud entries are
+  skipped. An `ollama` entry may still answer; such a chat never falls through to the cloud.
+- Replies fill a planner slot. A restart fails a reply a cloud provider was writing; the PC carries on.
+- Each message shows who answered (`provider_id`, `model`, `node_id`) and `fallbacks`: the entries passed
+  over, each with a short reason.
 - Known keys and key-shaped text are redacted before anything is stored. Messages and drafts are append-only.
+
+### Planning on Ollama (`schematic_local.py`)
+
+- An `ollama` entry becomes a local task with role `planner` and no run. The PC must be online, switched
+  on and approved for `planner` (also for critiques). The usual lease and compute rules apply.
+- The worker sends `POST /tasks/{id}/reply` `{node_id, lease_id, text, model, truncated}` (live lease),
+  which ends the task and the message together. It can only add text or a draft version: freeze, hand-off
+  and the approval in Alerts are unchanged.
+- An error, an empty or cut-off draft, or a PC that goes offline moves on to the next entry. If none is
+  left the message fails. An older worker that never replies counts as an error.
+- Ollama's `-cloud` models are refused by the coordinator and again by the worker, because they run on
+  Ollama's servers.
+- The PC gets only the newest 8000 characters of the chat, because Ollama silently drops the start of a
+  prompt that is longer than its context.

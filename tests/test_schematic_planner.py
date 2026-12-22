@@ -104,9 +104,10 @@ def test_critique_uses_the_critic_list_when_there_is_one(env):
 def test_generating_needs_a_planner_model(env):
     _, client, _ = env
     sid = session(client)
-    assert "local planning is not available" in generate(client, sid, code=422)["detail"]
-    reply = client.patch("/config", json={"role_models": {"planner": [{"provider_id": "ollama"}]}}, headers=DASH)
-    assert reply.status_code == 422 and "not available" in reply.text
+    assert "no planner model is set" in generate(client, sid, code=422)["detail"]
+    reply = client.patch("/config", json={"role_models": {"planner": [
+        {"provider_id": "ollama", "model": "gpt-oss:120b-cloud"}]}}, headers=DASH)
+    assert reply.status_code == 422 and "not on the PC" in reply.text
 
 
 def test_a_private_repo_needs_allow_cloud(env):

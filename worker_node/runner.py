@@ -1,6 +1,7 @@
 """Model backends. Add one by implementing Runner; the executor needs nothing else."""
 
 import json
+import time
 from collections.abc import Callable
 from typing import Protocol
 
@@ -49,6 +50,7 @@ class OllamaRunner:
     async def generate(self, prompt: str, model: str, check: Callable[[], None]) -> str:
         parts: list[str] = []
         body = {"model": model, "prompt": prompt, "stream": True}
+        started = time.monotonic()  # Only used if Ollama does not time the generation.
         try:
             # Leaving this block (including by cancellation) closes the connection,
             # which makes Ollama stop generating.
@@ -66,7 +68,9 @@ class OllamaRunner:
                         raise RunnerError(f"Ollama: {chunk['error']}")
                     parts.append(chunk.get("response", ""))
                     if chunk.get("done"):
-                        return Completion("".join(parts), from_ollama(chunk))
+                        return Completion("".join(parts),
+                                          from_ollama(chunk, time.monotonic() - started),
+                                          truncated=chunk.get("done_reason") == "length")
         except httpx.TransportError as exc:  # Refused, reset or timed out.
             raise TransientRunnerError(f"Ollama unreachable: {exc!r}") from exc
         except (httpx.HTTPError, ValueError) as exc:

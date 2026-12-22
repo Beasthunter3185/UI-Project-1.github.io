@@ -89,13 +89,17 @@ def _sub_loop(payload: dict) -> str:
     return payload.get("sub_loop_id") or DEFAULT_SUB_LOOP
 
 
-def bind_new_task(conn, run_id: str | None, payload: dict, provider_id: str | None) -> dict:
+def bind_new_task(conn, run_id: str | None, payload: dict, provider_id: str | None,
+                  allowed_files: list[str] | None = None) -> dict:
     """Extra columns for a new task. Only tasks that change files are bound to the repo;
     a review reads the verified diff like any other output, so any worker can take it."""
     run = db.run_row(conn, run_id) if run_id else None
-    if run is None or run["repo_id"] is None:
+    bound, review = run is not None and run["repo_id"] is not None, payload.get("review") is True
+    if allowed_files and (review or not bound):
+        raise ProviderConflict("allowed_files needs a task that changes files in a repo run")
+    if not bound:
         return {}
-    repo, review = row(conn, run["repo_id"]), payload.get("review") is True
+    repo = row(conn, run["repo_id"])
     if provider_id:
         check_cloud(repo, review)
     if review:
@@ -105,7 +109,8 @@ def bind_new_task(conn, run_id: str | None, payload: dict, provider_id: str | No
         raise LeaseError("a repo sub-loop can depend on one other sub-loop; nothing merges yet")
     if _work_task(conn, run_id, sub_loop) is not None:
         raise LeaseError(f"sub-loop {sub_loop} already has a task that changes files")
-    return {"repo_id": repo["repo_id"], "work_branch": wip_branch(run_id, sub_loop),
+    return {"allowed_files": allowed_files or None,
+            "repo_id": repo["repo_id"], "work_branch": wip_branch(run_id, sub_loop),
             "worktree_path": f"{repo['root_path']}/{run_id}/{sub_loop}"}
 
 
@@ -147,7 +152,8 @@ def assignment(conn, task) -> RepoAssignment | None:
         root_path=repo["root_path"], base_ref=run["base_ref"] or repo["default_branch"],
         base_sha=_start_commit(conn, task), work_branch=task.work_branch,
         worktree_path=task.worktree_path,
-        policy=StopHookPolicy(**json.loads(run["stop_hook_policy"])))
+        policy=StopHookPolicy(**json.loads(run["stop_hook_policy"])),
+        allowed_files=task.allowed_files)
 
 
 def record_base(conn, task, branch: str, base_sha: str) -> None:
