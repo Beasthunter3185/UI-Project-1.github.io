@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Orbital telemetry reference</title>
+<style>
+  :root { --bg:#0b0d10; --panel:#12161c; --line:#2a303a; --ink:#e6e1d6; --muted:#a3b1c0; --hub:#f5d08a; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { flex: none; min-height: 48px; padding: 6px 16px; padding-top: max(6px, env(safe-area-inset-top)); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 15px; font-weight: 600; margin: 0; }
+  main { flex: 1; min-height: 0; }
+  [role=tabpanel] { height: 100%; overflow-y: auto; }
+  [role=tabpanel][hidden] { display: none; }
+  .list { padding: 0 16px 16px; max-width: 760px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 8px 16px; color: var(--muted); font-size: 13px; }
+  .controls label { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+  select { min-height: 36px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); padding: 0 8px; font: inherit; }
+  canvas { display: block; width: 100%; height: 62%; min-height: 420px; }
+  h2 { font-size: 13px; font-weight: 600; margin: 20px 0 6px; }
+  .item { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .item > div { min-width: 0; overflow-wrap: anywhere; }
+  .item > div:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .item b { font-weight: 600; } .item small { display: block; font-size: 12px; color: var(--muted); }
+  nav { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+  nav button { min-height: 56px; padding: 4px 2px; background: none; border: 0; border-top: 2px solid transparent; color: var(--muted); font: inherit; font-size: 12px; line-height: 1.25; cursor: pointer; }
+  nav button[aria-selected=true] { color: var(--ink); font-weight: 600; border-top-color: var(--hub); }
+  :focus-visible { outline: 2px solid var(--hub); outline-offset: -2px; }
+  @media (min-width: 900px) { /* Tab bar moves to the side; the stage gets the height. */
+    body { display: grid; grid-template: auto 1fr / 160px 1fr; }
+    header { grid-column: 1 / -1; } nav { grid-area: 2 / 1; display: block; border-top: 0; border-right: 1px solid var(--line); } main { grid-area: 2 / 2; }
+    nav button { display: block; width: 100%; min-height: 44px; padding: 0 16px; text-align: left; font-size: 14px; border-top: 0; border-left: 2px solid transparent; }
+    nav button[aria-selected=true] { border-left-color: var(--hub); }
+    canvas { height: 78%; }
+  }
+</style>
+</head>
+<body>
+<header><h1 id="topic"></h1><span id="summary" style="color:var(--muted);font-size:13px"></span></header>
+<main>
+  <section role="tabpanel" id="p-stage" aria-labelledby="t-stage">
+    <canvas id="stage" role="img" aria-label="Orbital view. The list below has the same information as text."></canvas>
+    <div class="controls">
+      <label>Sample state <select id="fixture"></select></label>
+      <label><input type="checkbox" id="motion"> Motion</label>
+      <span style="align-self:center">Sample data, not measurements</span>
+    </div>
+    <div class="list" id="readout"></div>
+  </section>
+  <section role="tabpanel" id="p-nodes" aria-labelledby="t-nodes" hidden><div class="list"></div></section>
+  <section role="tabpanel" id="p-dag" aria-labelledby="t-dag" hidden><div class="list"></div></section>
+  <section role="tabpanel" id="p-deploy" aria-labelledby="t-deploy" hidden><div class="list"></div></section>
+  <section role="tabpanel" id="p-alerts" aria-labelledby="t-alerts" hidden><div class="list"></div></section>
+</main>
+<nav role="tablist" aria-label="Views">
+  <button role="tab" id="t-stage" aria-controls="p-stage">Stage</button>
+  <button role="tab" id="t-nodes" aria-controls="p-nodes">Nodes &amp; Tok/s</button>
+  <button role="tab" id="t-dag" aria-controls="p-dag">DAG &amp; Loops</button>
+  <button role="tab" id="t-deploy" aria-controls="p-deploy">Deploy</button>
+  <button role="tab" id="t-alerts" aria-controls="p-alerts">Alerts</button>
+</nav>
+<script src="orbital-geometry.js"></script>
+<script src="orbital-render.js"></script>
+<script src="fixtures.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id), canvas = $("stage"), ctx = canvas.getContext("2d");
+  const query = new URLSearchParams(location.search), still = matchMedia("(prefers-reduced-motion: reduce)");
+  let name = OrbitalFixtures[query.get("state")] ? query.get("state") : "running";
+  let clock = { flow: 0, theta: {} }, scene = null, last = null, raf = 0;
+
+  // Text goes in through textContent only, as in approvals.js.
+  const el = (tag, s) => { const e = document.createElement(tag); if (s != null) e.textContent = s; return e; };
+  function row(a, b, c, d) {
+    const r = el("div"), l = el("div"), q = el("div"); r.className = "item";
+    l.append(el("b", a), el("small", b)); q.append(el("span", c), el("small", d)); r.append(l, q); return r;
+  }
+  const fill = (id, ...kids) => $(id).querySelector(".list").replaceChildren(...kids);
+
+  function draw() {
+    const box = canvas.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 3);
+    if (!box.width) return;
+    const w = Math.round(box.width * dpr), h = Math.round(box.height * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    scene = Orbital.mapState(OrbitalFixtures[name], { width: box.width, height: box.height, clock, reducedMotion: !$("motion").checked });
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, box.width, box.height);
+    OrbitalRender.drawCanvas(ctx, OrbitalRender.primitives(scene));
+  }
+  function frame(t) {
+    raf = 0;
+    if (last != null && scene) clock = Orbital.advance(clock, scene, (t - last) / 1000);
+    last = t; draw(); schedule();
+  }
+  // Frames run only while motion is on, the Stage tab is open and the page is visible.
+  function schedule() {
+    const run = $("motion").checked && !$("p-stage").hidden && !document.hidden;
+    if (run && !raf) raf = requestAnimationFrame(frame);
+    if (!run) { cancelAnimationFrame(raf); raf = 0; last = null; }
+  }
+
+  function lists() {
+    const s = OrbitalFixtures[name], hub = scene.hub;
+    $("topic").textContent = s.run.topic; $("summary").textContent = hub.state === "RUNNING" ? `RUNNING, ${s.run.stage}` : hub.state;
+    $("readout").replaceChildren(...scene.satellites.map((x) => row(x.label, x.tier, x.text, x.all.map((l) => l.id).join(", ") || "no sub-loops")));
+    fill("p-nodes", el("h2", "Nodes and providers"), ...scene.satellites.map((x) => row(x.label, `${x.tier}, ${x.text}`,
+        x.tps == null ? "tok/s n/a" : `${x.tps} tok/s`, `orb ${x.state === "active" && x.tps ? (2 * Math.PI / Orbital.omega(x.tps)).toFixed(0) + " s per turn" : "still"}`)),
+      el("h2", "Request limits"), ...s.limits.providers.map((p) => row(p.provider_id, "last 60 s", `${p.requests_in_window} of ${p.rpm}`, `${p.consecutive_429} consecutive 429s`)),
+      el("h2", "Shared pools"), ...Object.entries(s.limits.pools).map(([r, p]) => row(r, "live leases", `${p.in_use} of ${p.cap}`, "")));
+    const loops = [...scene.satellites.flatMap((x) => x.all.map((l) => [l, x.label])), ...scene.queue.map((l) => [l, "waiting to be claimed"])];
+    fill("p-dag", el("h2", "Sub-loops"), ...loops.map(([l, where]) => row(l.id, l.deps.length ? "after " + l.deps.join(", ") : "no dependencies", l.state, where)));
+    fill("p-deploy", el("h2", "Run presets"), row("local-heavy", "Ollama, full review chain", "2 retries", ""), row("local-light", "Ollama, no reviews", "1 retry", ""),
+      row("free-cloud", "one free provider, full review chain", "2 retries", ""), el("h2", "Compute"),
+      ...s.nodes.map((n) => row(n.node_id, n.online ? "online" : "offline", n.compute_enabled ? "compute on" : "compute off", "")));
+    fill("p-alerts", el("h2", "Needs you"), ...(s.actionItems.length ? s.actionItems.map((i) => row(i.trigger, i.detail, i.status, "")) : [el("p", "Nothing needs you.")]));
+    $("t-alerts").replaceChildren("Alerts"); if (s.actionItems.length) $("t-alerts").append(el("br"), `${s.actionItems.length} open`);
+  }
+
+  const tabs = [...document.querySelectorAll("[role=tab]")];
+  function open(tab, focus) {
+    for (const t of tabs) { const on = t === tab; t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1; $(t.getAttribute("aria-controls")).hidden = !on; }
+    if (focus) tab.focus();
+    draw(); schedule();
+  }
+  tabs.forEach((t, i) => { t.onclick = () => open(t); t.onkeydown = (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (step) { e.preventDefault(); open(tabs[(i + step + tabs.length) % tabs.length], true); } }; });
+  for (const key of Object.keys(OrbitalFixtures)) $("fixture").append(new Option(key, key, false, key === name));
+  $("fixture").onchange = (e) => { name = e.target.value; draw(); lists(); };
+  $("motion").checked = !still.matches && query.get("motion") !== "0";
+  $("motion").onchange = () => { draw(); schedule(); };
+  still.addEventListener("change", () => { $("motion").checked = !still.matches; draw(); schedule(); });
+  document.addEventListener("visibilitychange", schedule);
+  new ResizeObserver(draw).observe(canvas);
+  draw(); lists(); open($("t-" + query.get("tab")) || tabs[0]);
+</script>
+</body>
+</html>

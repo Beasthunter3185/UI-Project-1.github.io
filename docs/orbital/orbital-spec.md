@@ -1,0 +1,243 @@
+# Orbital telemetry spec (version 1)
+
+Status: **reference only**. Nothing here is wired into `dashboard/`. Tokens/sec comes from the coordinator (see [Tokens/sec](#tokenssec)).
+
+| File | Role |
+|---|---|
+| `orbital-geometry.js` | The mapper: API state in, geometry out. Pure, under 250 lines. All constants are in `P`. |
+| `orbital-render.js` | Geometry to one list of primitives, then SVG markup or Canvas 2D. |
+| `orbital-reference.svg` | Generated diagram. Rebuild with `node docs/orbital/build-svg.js`. |
+| `orbital-reference.html` | Live Canvas version in the five-tab shell. Open it from disk; `?state=blocked&tab=dag&motion=0` presets it. |
+| `fixtures.js` | Invented sample states in the API's response shapes. |
+
+`tests/test_orbital.py` checks the formulas numerically and fails if the SVG is stale.
+
+Units are CSS px and radians. `y` points down, so angles grow clockwise. `clamp(x, lo, hi)` is the usual clamp.
+
+## 1. Scale and layout
+
+Stage `W x H`, `n` satellites (at most 8), index `i`.
+
+```
+k    = clamp(min(W, H) / 760, 0.62, 1.25)
+phi_i = -pi/2 + 2*pi*i / n                      satellite 0 is at the top
+S_i  = C + (Rx cos phi_i, Ry sin phi_i)
+```
+
+`Rx` and `Ry` are the largest radii that keep every orbit and caption on the stage. With `ex`, `ey`
+the largest satellite half-extents (section 3), `lo = min(0, sin phi_i)` and `hi = max(0.58, sin phi_i)`:
+
+```
+floor = hub.outer + 50k
+Rx = max(floor, W/2 - ex - 12)
+Ry = max(floor, (H - 2(ey + 48 + 12)) / max(1, hi - lo))
+then Rx <= 1.3 Ry, then Ry <= 1.3 Rx
+C  = (W/2, H/2 - (hi + lo)/2 * Ry)              centres the occupied part, not the full ellipse
+```
+
+Text does not scale: 11 px minimum at every size. Supported from a 320 x 420 stage up.
+
+Satellites sort by tier, then id. State is not part of the sort, so a node going offline never makes satellites swap places.
+
+## 2. Hub and state rings
+
+Core radius `34k`. Ring `q` (0 to 3) has radius `34k + 9k(q + 1)`. Each ring is `N` segments with duty `d`; segment `j` spans:
+
+```
+a0 = -pi/2 + 2*pi*(j + (1 - d)/2) / N
+a1 = a0 + 2*pi*d / N
+```
+
+| Ring | State | N | d | Lit when active | Condition (first match wins) |
+|---|---|---|---|---|---|
+| 3 (outer) | BLOCKED | 12 | 0.50 | all | `run.stage == "BLOCKED"` |
+| 1 | GATED | 2 | 0.78 | both | an open `schema_needs_approval` item for this run |
+| 2 | RUNNING | 6 | 0.88 | through the current stage, `FAN_OUT` to `REACH` | `run.status == "running"` |
+| 0 (inner) | IDLE | 1 | 1.00 | all | anything else |
+
+All four rings are always drawn; inactive ones are faint. Position and segment count identify the state without colour.
+GATED is only a display state: opening an action item never changes the run's stage.
+
+## 3. Satellites and sub-loop orbits
+
+Area follows tier weight `w`, so the radius is `r = 16k * sqrt(w)`:
+
+| Tier | w | r at k = 1 | Source |
+|---|---|---|---|
+| `local-heavy` | 3.50 | 29.9 | node with `vram_mb >= 8192` |
+| `free-cloud` | 1.56 | 20.0 | enabled provider |
+| `local-light` | 1.00 | 16.0 | any other node |
+
+The API has no tier field. The 8192 MB threshold is this spec's choice (`P.heavyVramMb`).
+
+Sub-loop `j` (at most 4 per satellite) is a circular orbit seen at inclination 68 degrees, then rotated by `tau`:
+
+```
+a = r + (40 + 14j) k
+b = a cos(68 deg) = 0.375 a
+tau = 18 deg * cos(phi_i) - 6 deg
+
+E(theta) = S + Rot(tau) (a cos theta, b sin theta)
+half-width  = sqrt(a^2 cos^2 tau + b^2 sin^2 tau)
+half-height = sqrt(a^2 sin^2 tau + b^2 cos^2 tau)
+```
+
+`theta` is the angle on the untilted circle, so constant `omega` is true constant speed in 3D.
+The half with `sin theta < 0` is behind the satellite and is painted first.
+
+### Angular velocity
+
+`s` is rolling tokens/sec:
+
+```
+omega(s) = (2*pi/12) * min(1, log2(1 + s/10) / log2(1 + 200/10))     rad/s
+```
+
+| tok/s | 0 or unknown | 5 | 11 | 42 | 96 | 200 and up |
+|---|---|---|---|---|---|---|
+| Seconds per turn | still | 90 | 49 | 22 | 15 | 12 |
+
+`omega` applies only when the satellite's chain **and** the sub-loop are active; otherwise it is 0.
+Phase is integrated, so a rate change never makes an orb jump:
+
+```
+theta' = theta + omega * clamp(dt, 0, 0.1 s)    mod 2*pi
+tail   = arc from theta - 2.4 * omega to theta  at most 72 degrees
+```
+
+The tail shows the same rate without motion.
+
+### Tokens/sec
+
+`tokens_per_sec` in `GET /nodes` and `GET /providers` is the rate over a window `Tw = 30 s`, computed by
+`coordinator/usage.py`:
+
+```
+s(now) = (1/Tw) * sum( tokens * |[t0, t1] intersect [now - Tw, now]| / (t1 - t0) )
+```
+
+It is `null` when no measurable call falls in the window. Pass `null` through: the view shows "tok/s n/a" with a
+still orb. Never estimate it. `rollingTps` in the mapper has the same formula but returns 0 once all its samples
+have expired; prefer the server's value.
+
+Usage arrives when a generation finishes, so a long job reads n/a while it runs and then shows its rate for up to 30 s.
+
+## 4. Chain links
+
+A link from `A` to `B` is a circular arc, because its arc length is exact and invertible in closed form.
+With chord `c = |B - A|`, sagitta ratio `sigma`, `h = |sigma| c` and unit normal `n` (towards the bow):
+
+```
+R      = (c^2/4 + h^2) / (2h)
+O      = (A + B)/2 + n (h - R)
+length = 4 R atan(2h / c)
+trim   = 2 R asin(d / (2R))                     arc removed so the end sits d px from A or B
+P(s)   = O + R (cos t, sin t),  t = t_A -/+ (trim_A + s)/R
+```
+
+| Link | sigma | Trim |
+|---|---|---|
+| hub to satellite | 0.08 | `hub.outer + 3`, `r + 5` |
+| `depends_on` | 0.16, bowed away from the hub | 3 px at an orbit, `r + 3` at a queued sub-loop |
+| allowed range | 0.02 to 0.35 | |
+
+Bead spacing for trimmed length `L` and target pitch `p`:
+
+```
+N       = max(1, round(L / (p * max(k, 0.8))))
+spacing = L / N
+s_i     = spacing * (i + f)      i = 0 .. N-1
+f       = 0.5, or frac(flow/spacing + 0.5) on an active link, with flow moving at 14 px/s
+```
+
+| State | p | Bead | Line | Condition (first match wins) |
+|---|---|---|---|---|
+| offline | 20 | hollow, none in the middle 30% | broken | node not `online` |
+| blocked | 16 | bar across the line | solid | a hosted sub-loop has a failed task |
+| cooldown | 16 | first `progress` share filled, rest hollow | dashed | provider `cooldown_until` in the future, or `requests_in_window >= rpm` |
+| active | 13 | filled, flowing outward | solid | a hosted task is `leased` |
+| idle | 20 | hollow | solid | otherwise; reads "compute off" if `compute_enabled` is false |
+| dependency satisfied | 14 | small, filled | solid | the dependency is done |
+| dependency waiting | 14 | small, hollow | solid | not done yet |
+
+`idle` is an addition to the four requested states: an online node with no lease needs one.
+
+```
+progress = clamp(1 - left / min(900, 30 * 2^(consecutive_429 - 1)), 0, 1)
+```
+
+This mirrors `limits.py`. `GET /limits` does not return the original wait, so after a `Retry-After` header
+the bead fill is approximate. The seconds in the caption are exact.
+
+## 5. Sub-loops, hosts and the queue ring
+
+- A task belongs to `payload.sub_loop_id`, else its parent's, else `main`.
+- Sub-loop state: any failed task is `blocked`, any leased is `active`, all done is `done`, else `queued`.
+- Host: the task's `provider_id`, else `claimed_by`.
+- Sub-loops with no host sit on the dashed queue ring, spread through the gaps between satellites so they never land
+  on a hub link. Its radii are `max(0.58 Rx, hub.outer + 14)` and `max(0.58 Ry, hub.outer + 40)`.
+- Before approval, planned sub-loops come from `GET /runs/{id}/loop-schema`, all on the queue ring.
+- Anything over the caps is counted in `scene.hidden`. The host must show that count.
+
+## 6. Mapper contract
+
+```js
+const scene = Orbital.mapState(input, { width, height, clock, reducedMotion });
+clock = Orbital.advance(clock, scene, dtSeconds);    // start with { flow: 0, theta: {} }
+```
+
+| Input | From |
+|---|---|
+| `now` | Unix seconds, from the caller; the mapper never reads a clock |
+| `run` | `GET /runs/{id}`, including `tasks` |
+| `nodes`, `providers`, `limits`, `actionItems` | `GET /nodes`, `/providers`, `/limits`, `/action-items` |
+| `schema` | the `schema` field of `GET /runs/{id}/loop-schema` |
+| `tps` | `{ node_or_provider_id: tokens_per_sec }` from `GET /nodes` and `/providers`; may be null |
+
+The same input and view always give the same scene. `/events/stream` has no replay, so refetch after reconnecting.
+
+**Reduced motion.** With `reducedMotion: true`, `advance` returns the clock unchanged and beads do not flow. Shapes, tails
+and captions still show every state. The page follows `prefers-reduced-motion` live, and stops
+requesting frames when motion is off, the tab is hidden or another view is open.
+
+## 7. Five-tab shell
+
+| Region | Below 900 px | 900 px and up |
+|---|---|---|
+| Header | 48 px plus the top safe area: run topic, hub state | same |
+| Content | fills the rest, scrolls on its own | same |
+| Tabs | bottom bar, 5 equal columns, 56 px plus the bottom safe area | 160 px left rail, 44 px rows |
+
+| Tab | Shows | Reads | Actions when wired |
+|---|---|---|---|
+| Stage | orbital view, then the same facts as a text list | everything in section 6 | none |
+| Nodes & Tok/s | rate per node, requests in window, pool slots | `/nodes`, `/limits` | `POST /nodes/{id}/compute` |
+| DAG & Loops | sub-loop, dependencies, state, host | `/runs/{id}`, `/loop-schema` | none |
+| Deploy | run presets, compute state | `/providers`, `/nodes` | `POST /runs` |
+| Alerts | open action items; the tab label has the count | `/action-items` | approve or reject a plan, dismiss others, `POST /runs/{id}/unblock` |
+
+"Deploy" is read here as starting a run and choosing where it executes. The reference page is read-only: it sends no requests.
+
+- Tabs are text only. Selection shows as weight plus a 2 px rule, not colour alone.
+- Tabs use `role="tablist"`, arrow keys and visible focus. Touch targets are at least 44 px.
+- System font only. No images, gradients, filters or external files.
+- Server strings go in with `textContent` or as escaped SVG text.
+
+## 8. Colour
+
+Background and hub gold come from `docs/orbital-blueprint.svg`. Colour always repeats something already shown by shape and text.
+
+| Use | Value |
+|---|---|
+| Background / panel / rule | `#0b0d10` / `#12161c` / `#2a303a` |
+| Text / secondary text | `#e6e1d6` / `#a3b1c0` |
+| Hub, GATED | `#f5d08a` |
+| Active, RUNNING | `#7dd3fc` |
+| Cooldown | `#f0a030` |
+| Blocked | `#ef5350` |
+| Idle / offline | `#8fa1b3` / `#5b6877` |
+
+## 9. Wiring it into the dashboard
+
+1. Copy the two `.js` modules to `dashboard/` and add them to `ASSET_NAMES` in `server.py` (update `test_dashboard_assets.py`).
+2. Build `input` from the existing polling calls, with `tps` from `tokens_per_sec`.

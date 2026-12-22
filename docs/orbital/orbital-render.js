@@ -1,0 +1,121 @@
+// Scene -> flat list of primitives -> SVG markup or Canvas 2D. Both backends draw the same
+// list, so they cannot disagree. No images, filters, gradients or external fonts.
+(function (root) {
+  const T = Object.freeze({
+    bg: "#0b0d10", panel: "#12161c", line: "#2a303a", ink: "#e6e1d6", muted: "#a3b1c0", dim: "#74808f",
+    hub: "#f5d08a", active: "#7dd3fc", cooldown: "#f0a030", blocked: "#ef5350", idle: "#8fa1b3", offline: "#5b6877",
+    satisfied: "#8fa1b3", waiting: "#74808f", queued: "#74808f", done: "#8fa1b3",
+    IDLE: "#8fa1b3", GATED: "#f5d08a", RUNNING: "#7dd3fc", BLOCKED: "#ef5350",
+    font: "system-ui, -apple-system, 'Segoe UI', sans-serif",
+  });
+  const TAU = Math.PI * 2;
+
+  // Primitives: {t:"arc"} (circle or tilted ellipse, whole or part), {t:"line"}, {t:"text"}.
+  const arc = (x, y, a, b, o = {}) => ({ t: "arc", x, y, a, b, rot: 0, a0: 0, a1: TAU, w: 1, ...o });
+  const text = (x, y, s, o = {}) => ({ t: "text", x, y, s, size: 11, fill: T.muted, anchor: "middle", weight: 400, ...o });
+
+  function chainPrims(c, r = 2.4) {
+    const color = T[c.state];
+    const out = c.arcs.map((s) => arc(s.cx, s.cy, s.r, s.r, { a0: s.a0, a1: s.a1, stroke: color, w: 1,
+      op: c.state === "active" ? 0.6 : 0.4, dash: c.state === "cooldown" ? [2, 5] : null }));
+    for (const b of c.beads) {
+      if (b.shape === "bar") {
+        const px = Math.cos(b.angle + Math.PI / 2) * 4.5, py = Math.sin(b.angle + Math.PI / 2) * 4.5;
+        out.push({ t: "line", x0: b.x - px, y0: b.y - py, x1: b.x + px, y1: b.y + py, stroke: color, w: 2.5 });
+      } else out.push(arc(b.x, b.y, r, r, b.shape === "dot" ? { fill: color } : { fill: T.bg, stroke: color, w: 1.2 }));
+    }
+    return out;
+  }
+
+  function hubPrims(hub, label = true) {
+    const out = [arc(hub.x, hub.y, hub.outer, hub.outer, { fill: T.bg })];
+    for (const r of hub.rings) for (const s of r.segments)
+      out.push(arc(hub.x, hub.y, r.r, r.r, { a0: s.a0, a1: s.a1, stroke: s.lit ? T[r.name] : T.line, w: s.lit ? 3.5 : 1.2 }));
+    out.push(arc(hub.x, hub.y, hub.core, hub.core, { fill: T.panel, stroke: T.hub, w: 2 }));
+    if (label) out.push(text(hub.x, hub.y + 4, "hub", { fill: T.hub, size: 12, weight: 600 }),
+      text(hub.x, hub.y + hub.outer + 15, hub.state, { fill: T.ink, size: 12, weight: 600, halo: true }));
+    return out;
+  }
+
+  function loopPrims(l, front) { // Half an orbit: the back half is drawn before the satellite.
+    const c = T[l.state] || T.muted, o = l.orb, base = front ? 0 : Math.PI, out = [
+      arc(l.x, l.y, l.a, l.b, { rot: l.tilt, a0: base, a1: base + Math.PI, stroke: T.offline, w: 1.1, op: front ? 1 : 0.55 })];
+    if (o.front === front) {
+      if (o.tail > 0) out.push(arc(l.x, l.y, l.a, l.b, { rot: l.tilt, a0: l.theta - o.tail, a1: l.theta, stroke: c, w: 2.4 }));
+      out.push(arc(o.x, o.y, 4.5, 4.5, l.state === "queued" ? { fill: T.bg, stroke: c, w: 1.5 } : { fill: c }));
+    }
+    return out;
+  }
+
+  function tipPrims(e) { // Two strokes: an open arrowhead at the dependent end.
+    return [2.6, -2.6].map((d) => ({ t: "line", x0: e.tip.x, y0: e.tip.y, stroke: T[e.state], w: 1.4,
+      x1: e.tip.x + 6 * Math.cos(e.tip.angle + d), y1: e.tip.y + 6 * Math.sin(e.tip.angle + d) }));
+  }
+
+  function satPrims(s, W) {
+    const off = s.state === "offline" || !s.enabled, out = s.loops.flatMap((l) => loopPrims(l, false));
+    out.push(arc(s.x, s.y, s.r, s.r, { fill: T.panel, stroke: T[s.state], w: 2, dash: off ? [3, 4] : null }));
+    out.push(...s.loops.flatMap((l) => loopPrims(l, true)));
+    const names = s.loops.map((l) => l.id).join(", ");
+    const lines = [s.label, s.text, names].map((v) => v.length > 24 ? v.slice(0, 23) + "\u2026" : v).filter(Boolean);
+    const half = Math.max(...lines.map((v) => v.length)) * 3.2 + 6;  // Keep captions on the stage.
+    const x = Math.min(W - half, Math.max(half, s.caption.x));
+    const y = s.caption.y + (s.caption.above ? (3 - lines.length) * 14 : 0);
+    lines.forEach((v, i) => out.push(text(x, y + i * 14, v, { size: i ? 11 : 12, weight: i ? 400 : 600, fill: i ? T.muted : T.ink, halo: true })));
+    return out;
+  }
+
+  function primitives(scene) {
+    const { hub, satellites, links, queue, edges, width, guide } = scene;
+    return [
+      ...(guide ? [arc(hub.x, hub.y, scene.Rx, scene.Ry, { ...guide, stroke: T.line, w: 1 })] : []),
+      ...(queue.length ? [arc(hub.x, hub.y, scene.Qx, scene.Qy, { stroke: T.line, w: 1, dash: [3, 6] })] : []),
+      ...edges.flatMap((c) => [...chainPrims(c, 1.7), ...(c.length > 16 ? tipPrims(c) : [])]),
+      ...links.flatMap((c) => chainPrims(c)),
+      ...hubPrims(hub), ...satellites.flatMap((s) => satPrims(s, width)),
+      ...queue.flatMap((q) => [arc(q.x, q.y, q.r, q.r, { fill: T.bg, stroke: T.muted, w: 1.5 }),
+        text(q.x, q.y + q.r + 14, q.id, { halo: true })]),
+    ];
+  }
+
+  const f = (n) => String(Math.round(n * 100) / 100);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+  function toSVG(prims) {
+    return prims.map((p) => {
+      const paint = `fill="${p.fill || "none"}"` + (p.stroke ? ` stroke="${p.stroke}" stroke-width="${p.w}"` : "")
+        + (p.dash ? ` stroke-dasharray="${p.dash.join(" ")}"` : "") + (p.op != null && p.op !== 1 ? ` opacity="${p.op}"` : "");
+      if (p.t === "line") return `<line x1="${f(p.x0)}" y1="${f(p.y0)}" x2="${f(p.x1)}" y2="${f(p.y1)}" ${paint}/>`;
+      if (p.t === "text") return `<text x="${f(p.x)}" y="${f(p.y)}" font-size="${p.size}" font-weight="${p.weight}" text-anchor="${p.anchor}" fill="${p.fill}"`
+        + (p.halo ? ` stroke="${T.bg}" stroke-width="4" paint-order="stroke" stroke-linejoin="round"` : "") + `>${esc(p.s)}</text>`;
+      const deg = f(p.rot * 180 / Math.PI), rot = p.rot ? ` transform="rotate(${deg} ${f(p.x)} ${f(p.y)})"` : "";
+      if (Math.abs(p.a1 - p.a0) >= TAU - 1e-9) return `<ellipse cx="${f(p.x)}" cy="${f(p.y)}" rx="${f(p.a)}" ry="${f(p.b)}" ${paint}${rot}/>`;
+      const at = (th) => `${f(p.x + p.a * Math.cos(th))} ${f(p.y + p.b * Math.sin(th))}`;
+      const large = Math.abs(p.a1 - p.a0) > Math.PI ? 1 : 0, sweep = p.a1 > p.a0 ? 1 : 0;
+      return `<path d="M${at(p.a0)}A${f(p.a)} ${f(p.b)} 0 ${large} ${sweep} ${at(p.a1)}" ${paint}${rot}/>`;
+    }).join("\n");
+  }
+
+  function drawCanvas(ctx, prims) {
+    for (const p of prims) {
+      ctx.globalAlpha = p.op == null ? 1 : p.op;
+      ctx.setLineDash(p.dash || []); ctx.lineWidth = p.w || 1;
+      if (p.t === "text") {
+        ctx.font = `${p.weight} ${p.size}px ${T.font}`;
+        ctx.textAlign = { middle: "center", start: "left", end: "right" }[p.anchor];
+        if (p.halo) { ctx.strokeStyle = T.bg; ctx.lineWidth = 4; ctx.lineJoin = "round"; ctx.strokeText(p.s, p.x, p.y); }
+        ctx.fillStyle = p.fill; ctx.fillText(p.s, p.x, p.y);
+        continue;
+      }
+      ctx.beginPath();
+      if (p.t === "line") { ctx.moveTo(p.x0, p.y0); ctx.lineTo(p.x1, p.y1); }
+      else ctx.ellipse(p.x, p.y, p.a, p.b, p.rot, p.a0, p.a1, p.a1 < p.a0);
+      if (p.fill) { ctx.fillStyle = p.fill; ctx.fill(); }
+      if (p.stroke) { ctx.strokeStyle = p.stroke; ctx.stroke(); }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const api = { T, arc, text, chainPrims, hubPrims, primitives, toSVG, drawCanvas };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.OrbitalRender = api;
+})(typeof window !== "undefined" ? window : globalThis);
