@@ -3,7 +3,7 @@
     python scripts/check_provider_catalogs.py [--db coordinator/state.db] [--model KIND=ID ...]
 
 Keys come from GEMINI_API_KEY, GROQ_API_KEY and OPENROUTER_API_KEY and are never printed.
-Checks the non-empty preset models in dashboard/index.html, every enabled provider's
+Checks the non-empty preset models in dashboard/providers.js, every enabled provider's
 default_model when --db is given (opened read-only), and any --model pairs.
 Exit: 0 all present, 1 a default model is missing, 2 a catalog could not be read.
 """
@@ -26,9 +26,9 @@ ENV_KEYS = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY",
 _PRESET = re.compile(r'^\s*(\w+):\s*\{\s*kind:\s*"(\w+)".*?model:\s*"([^"]*)"', re.M)
 
 
-def preset_models(html: Path = ROOT / "dashboard" / "index.html") -> list[tuple[str, str, str]]:
+def preset_models(source: Path = ROOT / "dashboard" / "providers.js") -> list[tuple[str, str, str]]:
     """(source, kind, model) for each PRESETS entry that names a model."""
-    block = re.search(r"const PRESETS = \{(.*?)\n    \};", html.read_text(encoding="utf-8"), re.S)
+    block = re.search(r"const PRESETS = \{(.*?)\n\};", source.read_text(encoding="utf-8"), re.S)
     return [(f"preset:{name}", kind, model)
             for name, kind, model in _PRESET.findall(block.group(1) if block else "") if model]
 

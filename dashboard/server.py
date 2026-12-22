@@ -1,4 +1,4 @@
-"""Local dashboard: serves index.html (plus approvals.js and presets.js) and proxies /api/* to the coordinator.
+"""Local dashboard: serves index.html and a fixed set of scripts, and proxies /api/* to the coordinator.
 
 The bearer token lives in dashboard_config.json (git-ignored) and is added here, so
 the browser never sees it.
@@ -7,13 +7,17 @@ the browser never sees it.
 import json
 import urllib.error
 import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 PROXIED_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 # The only extra files served: fixed names, never built from the request path.
-ASSET_NAMES = ("approvals.js", "presets.js")
+ASSET_NAMES = ("dashboard.css", "core.js", "stage.js", "models.js", "providers.js", "presets.js",
+               "deploy.js", "nodes.js", "timeline.js", "runs.js", "approvals.js", "shell.js")
+# Served from docs/orbital, their only copy, so the dashboard and the reference cannot drift.
+ORBITAL_DIR = BASE_DIR.parent / "docs" / "orbital"
+ORBITAL_NAMES = ("orbital-geometry.js", "orbital-render.js", "orbital-dust.js")
 
 
 def load_config(path: Path | None = None) -> dict:
@@ -38,7 +42,9 @@ def ollama_models(config: dict) -> list[str]:
 
 
 def load_assets() -> dict[str, bytes]:
-    return {"/" + name: (BASE_DIR / name).read_bytes() for name in ASSET_NAMES}
+    paths = [BASE_DIR / name for name in ASSET_NAMES]
+    paths += [ORBITAL_DIR / name for name in ORBITAL_NAMES]
+    return {"/" + path.name: path.read_bytes() for path in paths}
 
 
 def build_handler(config: dict, index_html: bytes, assets: dict[str, bytes] | None = None):
@@ -72,7 +78,8 @@ def build_handler(config: dict, index_html: bytes, assets: dict[str, bytes] | No
             if method == "GET" and (self.path == "/" or self.path.startswith("/?")):
                 self._send(200, index_html, "text/html; charset=utf-8")
             elif method == "GET" and assets and self.path in assets:  # Exact match only.
-                self._send(200, assets[self.path], "application/javascript; charset=utf-8")
+                kind = "text/css" if self.path.endswith(".css") else "application/javascript"
+                self._send(200, assets[self.path], f"{kind}; charset=utf-8")
             elif method == "GET" and self.path == "/config/poll":
                 self._send(200, json.dumps(
                     {"poll_interval_ms": config.get("poll_interval_ms", 4000)}).encode("utf-8"))
@@ -97,4 +104,5 @@ if __name__ == "__main__":
     port = int(CONFIG.get("listen_port", 8080))
     print(f"Dashboard listening on http://{host}:{port} -> {CONFIG['coordinator_url']}")
     html = (BASE_DIR / "index.html").read_bytes()
-    HTTPServer((host, port), build_handler(CONFIG, html, load_assets())).serve_forever()
+    # Threaded: browsers hold spare connections open, which would stall a single thread.
+    ThreadingHTTPServer((host, port), build_handler(CONFIG, html, load_assets())).serve_forever()

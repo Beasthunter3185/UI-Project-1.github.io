@@ -1,6 +1,6 @@
 # Orbital telemetry spec (version 1)
 
-Status: **reference only**. Nothing here is wired into `dashboard/`. Tokens/sec comes from the coordinator (see [Tokens/sec](#tokenssec)).
+Status: used live by the dashboard's Stage tab (section 10). The files here also work on their own with sample data. Tokens/sec comes from the coordinator (see [Tokens/sec](#tokenssec)).
 
 | File | Role |
 |---|---|
@@ -269,7 +269,11 @@ op_i  = (0.08 + 0.10 glow_i) * min(1, inset / 24)             at most 0.18, fadi
 `u`, `v`, `size`, `glow` and `pace` come from a seeded mulberry32 generator (default seed 7), so the same inputs give the same
 dots. `time` is `clock.flow / 14`, which stops with the clock, so reduced motion freezes the dust as well.
 
-## 10. Wiring it into the dashboard
+## 10. In the dashboard
 
-1. Copy the two `.js` modules to `dashboard/` and add them to `ASSET_NAMES` in `server.py` (update `test_dashboard_assets.py`).
-2. Build `input` from the existing polling calls, with `tps` from `tokens_per_sec`.
+`dashboard/server.py` serves the mapper, renderer and dust modules straight from this directory. `dashboard/stage.js` builds
+the mapper's input from the live API and follows the shell in section 7, with these additions:
+
+- A sticky run bar holds the run's name and state, New run, Unblock (only while BLOCKED) and Stop PC work.
+- Cooldown seconds count from `now` in `GET /limits`, so the browser's clock does not matter.
+- Drawing is capped at about 30 frames a second. It stops for reduced motion, a hidden page or tab, and lost connections.

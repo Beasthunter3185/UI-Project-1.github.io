@@ -1,11 +1,11 @@
-// "Needs you" panel and notification bell. Pure helpers first (testable under node), then
+// "Needs you" panel and notifications (Alerts tab). Pure helpers first (testable under node), then
 // DOM glue. Every server-provided string is set with textContent, never innerHTML: a
 // sub-loop goal can come from a model.
 (function (root) {
   const TRIGGER_HELP = {
     schema_needs_approval: "A plan is waiting for your approval before any work starts.",
-    reenter_key: "A provider key was lost (keys held in memory are wiped on restart). Re-enter it in Cloud Providers.",
-    retries_exhausted: "A task used up its retries and the run is blocked. Inspect the run, then unblock it.",
+    reenter_key: "A provider key was lost (keys held in memory are wiped on restart). Re-enter it under Deploy, Provider keys.",
+    retries_exhausted: "A task used up its retries and the run is blocked. Open the run, then press Unblock in the bar at the top.",
     node_offline_mid_loop: "A worker stopped while holding a task. It is queued again.",
     repo_setup_suggested: "A repository could be bound to this run. Nothing is created unless you do it.",
   };
@@ -40,8 +40,6 @@
     const what = n.kind === "action_opened" ? "Needs you" : "Closed";
     return what + ": " + n.trigger + (n.run_id ? " (run " + shortId(n.run_id) + ")" : "");
   }
-
-  const unreadLabel = (count) => (count > 0 ? "\u{1F514} " + count : "\u{1F514}");
 
   function el(doc, tag, text, cls) {
     const node = doc.createElement(tag);
@@ -98,11 +96,15 @@
     }
   }
 
-  const api_ = { itemModel, schemaRows, noteText, unreadLabel, renderNeeds, renderNotes };
+  const api_ = { itemModel, schemaRows, noteText, renderNeeds, renderNotes };
 
-  // --- glue (browser only): uses api/post/showErr-style globals from index.html ------------
-  async function loadNeeds() {
-    const items = await api("/action-items");
+  // --- glue (browser only): uses the globals from core.js, runs.js and shell.js ------------
+  async function loadNeeds(items) {
+    const tab = document.getElementById("t-alerts"), label = items.length ? items.length + " open" : "";
+    renderIf("alertsTab", label, () => {
+      tab.replaceChildren("Alerts");
+      if (label) tab.append(document.createElement("br"), label);
+    });
     const models = [];
     for (const item of items) {
       let held = null;
@@ -111,7 +113,7 @@
       }
       models.push(itemModel(item, held));
     }
-    renderNeeds(document, document.getElementById("needs"), models, {
+    renderIf("needs", models, () => renderNeeds(document, document.getElementById("needs"), models, {
       approve: (m) => decide(m, "approve"),
       reject: (m) => {
         const note = window.prompt("Why reject this plan? (optional)", "");
@@ -121,10 +123,10 @@
       dismiss: async (m) => {
         await api("/action-items/" + encodeURIComponent(m.id) + "/resolve", { method: "POST" })
           .catch((e) => alert(e.message));
-        await refreshNeeds();
+        await refreshAll();
       },
-      openRun: (m) => { document.getElementById("runId").value = m.runId; loadRun(); },
-    });
+      openRun: (m) => selectRun(m.runId),
+    }));
   }
 
   async function decide(m, verb, body) {
@@ -137,16 +139,12 @@
 
   async function loadNotes() {
     const notes = await api("/notifications?limit=50");
-    document.getElementById("bell").textContent = unreadLabel(notes.unread);
-    renderNotes(document, document.getElementById("notes"), notes, {
+    renderIf("notes", notes, () => renderNotes(document, document.getElementById("notes"), notes, {
       read: async (n) => { await api("/notifications/" + n.notification_id + "/read", { method: "POST" }); await loadNotes(); },
       readAll: async () => { await post("/notifications/read-all", {}); await loadNotes(); },
-    });
+    }));
   }
 
-  const refreshNeeds = () => Promise.all([loadNeeds(), loadNotes()]);
-  const toggleNotes = () => { const n = document.getElementById("notes"); n.hidden = !n.hidden; };
-
   if (typeof module !== "undefined" && module.exports) module.exports = api_;
-  else Object.assign(root, { Approvals: api_, loadNeeds, loadNotes, refreshNeeds, toggleNotes });
+  else Object.assign(root, { Approvals: api_, loadNeeds, loadNotes });
 })(typeof window !== "undefined" ? window : globalThis);

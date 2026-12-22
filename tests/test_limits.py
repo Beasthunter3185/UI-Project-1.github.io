@@ -1,4 +1,6 @@
 """Shared pool caps, per-provider rpm and 429 backoff. Temp DB only."""
+import time
+
 from conftest import DASH, WORKER
 from test_cloud_routing import add, env, get, provider, run, step  # noqa: F401
 from test_swarm_loop import FakeRunner, work
@@ -47,7 +49,9 @@ def test_contrarian_pool_is_shared_across_runs_and_nodes(env):
     assert other["task_id"] == developer              # Contrarian is full; developer still runs.
     assert claim(client, "pc2")["task"] is None       # The second contrarian waits.
     assert get(client, f"/tasks/{second}")["status"] == "queued"
-    pools = get(client, "/limits")["pools"]
+    reply = get(client, "/limits")
+    assert abs(reply["now"] - time.time()) < 5  # The dashboard counts cooldowns from this.
+    pools = reply["pools"]
     assert pools["contrarian"] == {"cap": 1, "in_use": 1}
     # The slot frees when the holder's lease lapses: a contrarian is claimable again.
     with app.state.db.transaction() as conn:

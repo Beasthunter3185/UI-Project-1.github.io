@@ -1,0 +1,75 @@
+/* Colours repeat OrbitalRender.T (docs/orbital/orbital-render.js); a test keeps them equal. */
+:root { color-scheme: dark; --bg:#0c0a09; --panel:#15110e; --line:#3a2f26; --ink:#ece3d2; --muted:#b5a996; --hub:#d8a657;
+  --active:#7ad3df; --blocked:#ff6b5e; --idle:#8a94a3; --gated:#ffd166; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1, h2, h3 { font-weight: 600; margin: 0; }
+h2 { font-size: 15px; margin: 24px 0 8px; } h3 { font-size: 13px; margin: 20px 0 6px; }
+p { margin: 8px 0; }
+.muted, small { color: var(--muted); font-size: 12px; } small { display: block; }
+.err { color: var(--blocked); font-size: 13px; overflow-wrap: anywhere; }
+
+/* Sticky run bar. Phones: text on one line, then two equal buttons (three never appear). */
+#bar { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 16px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line); background: var(--bg); }
+#barText { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+#barTopic { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#barState { flex: none; max-width: 65%; font-size: 12px; }
+.state { color: var(--ink); } .state::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--idle); }
+.state.RUNNING::before { background: var(--active); } .state.GATED::before { background: var(--gated); } .state.BLOCKED::before { background: var(--blocked); border-radius: 0; }
+#barActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#bar.blocked #newRun { display: none; }
+
+button, select, input, textarea { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+button { min-height: 44px; padding: 0 12px; cursor: pointer; }
+button:hover { border-color: var(--hub); } button:disabled { color: var(--muted); cursor: default; border-color: var(--line); }
+button.primary { background: var(--hub); color: var(--bg); border-color: var(--hub); font-weight: 600; }
+#unblock { border-color: var(--blocked); font-weight: 600; }
+select, input, textarea { min-height: 44px; padding: 8px; width: 100%; min-width: 0; font-size: 16px; } /* 16px stops iOS zooming in. */
+input[type=checkbox] { width: 18px; min-height: 18px; height: 18px; margin: 0; accent-color: var(--hub); }
+input[type=number] { width: 72px; }
+label.check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+:focus-visible { outline: 2px solid var(--hub); outline-offset: -2px; }
+
+main { flex: 1; min-height: 0; }
+[role=tabpanel] { height: 100%; overflow-y: auto; }
+.list { padding: 0 16px 24px; max-width: 860px; }
+#stage { display: block; width: 100%; height: 66%; min-height: 420px; }
+.item { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.item > div { min-width: 0; overflow-wrap: anywhere; } .item > div:last-child { flex: 0 1 46%; text-align: right; font-variant-numeric: tabular-nums; }
+.item b { font-weight: 600; } .item button { margin-top: 8px; }
+button.pick { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; }
+button.pick:hover b { color: var(--hub); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin: 12px 0; }
+.fields label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+#routeTable { width: 100%; border-collapse: collapse; } #routeTable th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 400; }
+#routeTable td { padding: 4px 8px 4px 0; vertical-align: top; } #routeTable input { margin-top: 4px; }
+.presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; max-width: 560px; }
+@media (max-width: 599px) { /* Role on its own line, so the two selects fit their text. */
+  #routeTable thead { display: none; } #routeTable tr { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } #routeTable td { padding: 4px 0; }
+  #routeTable td:first-child { grid-column: 1 / -1; font-size: 12px; color: var(--muted); padding: 8px 0 0; } #routeTable select { padding: 8px 4px; }
+}
+details { margin-top: 24px; border-top: 1px solid var(--line); } summary { min-height: 44px; padding: 12px 0; cursor: pointer; font-weight: 600; }
+.card { border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; margin: 10px 0; background: var(--panel); }
+.card.prior { border-style: dashed; } .card header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; } .card header button { margin-left: auto; }
+.cycle { margin-top: 18px; font-weight: 600; } .body { margin-top: 8px; font-size: 13px; overflow-wrap: anywhere; } .body p { white-space: pre-wrap; } .body h4 { margin: 8px 0 2px; }
+.body pre { overflow-x: auto; padding: 10px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; } .body code.inline { background: var(--bg); padding: 0 4px; }
+.cmp { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 10px; } .cmp > div { min-width: 0; }
+.pill { font-size: 12px; font-weight: 600; } .pill.FAIL, .pill.BLOCK, .failed, .needs_review { color: var(--blocked); } .pill.WARN { color: var(--gated); }
+a.link { color: var(--hub); cursor: pointer; text-decoration: underline; }
+
+nav { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+nav button { min-height: 56px; padding: 4px 2px; background: none; border: 0; border-radius: 0; border-top: 2px solid transparent; color: var(--muted); font-size: 12px; line-height: 1.25; }
+nav button[aria-selected=true] { color: var(--ink); font-weight: 600; border-top-color: var(--hub); }
+
+@media (min-width: 900px) { /* Tab bar moves to the side; the run bar fits on one line. */
+  body { display: grid; grid-template: auto 1fr / 160px minmax(0, 1fr); }
+  #bar { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  #barText { justify-content: flex-start; } #barActions { display: flex; } #bar.blocked #newRun { display: block; }
+  nav { grid-area: 2 / 1; display: block; border-top: 0; border-right: 1px solid var(--line); } main { grid-area: 2 / 2; }
+  nav button { display: block; width: 100%; min-height: 44px; padding: 0 16px; text-align: left; font-size: 14px; border-top: 0; border-left: 2px solid transparent; }
+  nav button[aria-selected=true] { border-left-color: var(--hub); }
+  #stage { height: 78%; }
+}

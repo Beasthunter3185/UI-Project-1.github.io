@@ -2,801 +2,144 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Agent Command Center (Test Dashboard)</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 20px; background: #111; color: #eee; }
-    h2 { margin-top: 24px; border-bottom: 1px solid #333; padding-bottom: 4px; }
-    table { border-collapse: collapse; width: 100%; margin-top: 8px; }
-    th, td { border: 1px solid #333; padding: 6px 10px; text-align: left; font-size: 13px; }
-    button { padding: 4px 10px; cursor: pointer; background: #222; color: #eee; border: 1px solid #555; }
-    button:hover { background: #333; }
-    input, select { padding: 5px; background: #1a1a1a; color: #eee; border: 1px solid #444; }
-    .on, .done, .completed { color: #6ee7b7; font-weight: bold; }
-    .off, .failed, .needs_review { color: #f87171; font-weight: bold; }
-    .leased, .running { color: #fbbf24; }
-    pre { background: #1a1a1a; padding: 10px; border: 1px solid #333; overflow-x: auto; font-size: 12px; }
-    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
-    .muted { color: #aaa; font-size: 12px; }
-    tr.pick { cursor: pointer; }
-    tr.pick:hover { background: #1c1c1c; }
-    summary { cursor: pointer; margin-top: 10px; }
-    #err, .err { color: #f87171; font-size: 13px; white-space: pre-wrap; }
-    .badge { padding: 2px 8px; border-radius: 10px; font-size: 12px; border: 1px solid #555; }
-    .badge.yes { border-color: #6ee7b7; color: #6ee7b7; }
-    .badge.no { border-color: #f87171; color: #f87171; }
-    .pill { padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: bold; background: #333; }
-    .pill.PASS { background: #064e3b; color: #6ee7b7; }
-    .pill.WARN { background: #422006; color: #fbbf24; }
-    .pill.FAIL, .pill.BLOCK { background: #450a0a; color: #f87171; }
-    .pill.superseded { background: #262626; color: #aaa; }
-    .card { border: 1px solid #333; border-radius: 6px; padding: 8px 12px; margin: 10px 0; background: #161616; }
-    .card.prior { opacity: .75; border-style: dashed; }
-    .card header { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; }
-    .cycle { margin-top: 18px; color: #93c5fd; font-weight: bold; }
-    .body { margin-top: 8px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
-    .body pre { margin: 6px 0; }
-    .body code.inline { background: #262626; padding: 0 4px; }
-    .body h4 { margin: 8px 0 2px; }
-    .body p { margin: 4px 0; white-space: pre-wrap; }
-    a.link { color: #93c5fd; cursor: pointer; text-decoration: underline; }
-    .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .cmp > div { min-width: 0; }
-  </style>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Agent Command Center</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/dashboard.css" />
 </head>
 <body>
-  <div class="row">
-    <h1 style="margin:0;">Agent Command Center</h1>
-    <button onclick="refreshAll()">Refresh Now</button>
-    <button id="bell" onclick="toggleNotes()" title="Notifications">&#128276;</button>
-    <span id="status" class="muted"></span>
-  </div>
-  <div id="notes" class="card" hidden></div>
+  <header id="bar">
+    <div id="barText"><h1 id="barTopic">Loading</h1><span id="barState" role="status"></span></div>
+    <div id="barActions">
+      <button id="unblock" hidden>Unblock</button>
+      <button id="newRun">New run</button>
+      <button id="stop" disabled>Stop PC work</button>
+    </div>
+  </header>
 
-  <h2>Needs You</h2>
-  <div id="needs"><span class="muted">Loading...</span></div>
+  <main>
+    <section role="tabpanel" id="p-stage" aria-labelledby="t-stage">
+      <canvas id="stage" role="img" aria-label="Orbital view. The list below has the same information as text."></canvas>
+      <div class="list">
+        <label class="check muted"><input type="checkbox" id="dust" /> Dust (decoration)</label>
+        <div id="readout"></div>
+      </div>
+    </section>
 
-  <h2>Nodes</h2>
-  <table id="nodesTable">
-    <thead><tr><th>node_id</th><th>online</th><th>compute_enabled</th>
-      <th>backend / model</th><th>approved_roles</th><th>Action</th></tr></thead>
-    <tbody></tbody>
-  </table>
+    <section role="tabpanel" id="p-nodes" aria-labelledby="t-nodes" hidden><div class="list">
+      <h2>Workers</h2>
+      <div id="nodeList"></div>
+      <h2>Cloud providers</h2>
+      <div id="cloudList"></div>
+      <h2>Shared pools</h2>
+      <div id="poolList"></div>
+      <p class="muted">Rates cover the last 30 seconds and appear when a call finishes, so a long call reads n/a while it runs.</p>
+    </div></section>
 
-  <h2>Cloud Providers</h2>
-  <div class="muted">Keys are write-only and held in coordinator memory only (lost on restart).
-    They are never shown again; only the badge below reflects them.</div>
-  <div class="row">
-    <select id="provSel" onchange="selectProvider()"></select>
-    <span id="provBadge" class="badge no">configured: no &middot; source: none</span>
-    <span id="provMsg" class="muted"></span>
-  </div>
-  <div class="row">
-    Preset:
-    <select id="provPreset" onchange="applyPreset()">
-      <option value="">custom</option>
-      <option value="gemini">Gemini Flash</option>
-      <option value="groq">Groq</option>
-      <option value="openrouter">OpenRouter</option>
-      <option value="openai_compat">OpenAI-compatible</option>
-    </select>
-    <input id="provLabel" placeholder="label" size="14" />
-    <select id="provKind" onchange="onKindChange()">
-      <option>gemini</option><option>groq</option><option>openrouter</option><option>openai_compat</option>
-    </select>
-    <input id="provUrl" placeholder="base_url (https://host/v1)" size="36" />
-    <input id="provModel" placeholder="default_model (a current id; Gemini: see its model list)" size="24" />
-    <input id="provKey" type="password" autocomplete="new-password" placeholder="API key (write-only)" size="26" />
-  </div>
-  <div class="row">
-    <button onclick="saveProvider()">Save &amp; Activate</button>
-    <button onclick="testProvider()">Test Connection</button>
-    <button onclick="clearKey()">Clear Key</button>
-    <button onclick="deleteProvider()">Delete Provider</button>
-  </div>
+    <section role="tabpanel" id="p-dag" aria-labelledby="t-dag" hidden><div class="list">
+      <div id="runDetail" hidden>
+        <h2 id="runTitle"></h2>
+        <div class="muted"><span id="runInfo"></span> <a id="runJson" class="link" target="_blank" rel="noopener">Open as JSON</a></div>
+        <h3>Sub-loops</h3>
+        <div id="loopList"></div>
+        <h3>Tasks</h3>
+        <div id="chainList"></div>
+        <h3>Outputs</h3>
+        <label class="check"><input type="checkbox" id="cmpToggle" onchange="renderTimeline()" /> Compare the final and earlier attempts</label>
+        <div id="cmpArea"></div>
+        <div id="timeline" class="muted"></div>
+      </div>
+      <h2>Recent runs</h2>
+      <button id="follow" onclick="followNewest()" hidden>Follow newest run</button>
+      <div id="runList"></div>
+    </div></section>
 
-  <h2>Create Run (POST /runs)</h2>
-  <div class="row">
-    <input id="topic" size="60" value="Write a 3-line Python function to reverse a string." />
-    <button onclick="createRun()">Submit Run</button>
-    <span id="err"></span>
-  </div>
+    <section role="tabpanel" id="p-deploy" aria-labelledby="t-deploy" hidden><div class="list">
+      <h2>New run</h2>
+      <div class="fields"><label>Task <textarea id="topic" rows="3" maxlength="200" placeholder="What should the agents build?"></textarea></label></div>
+      <div class="presets">
+        <button onclick="applyRunPreset('local-heavy')">local-heavy</button>
+        <button onclick="applyRunPreset('local-light')">local-light</button>
+        <button onclick="applyRunPreset('free-cloud')">free-cloud</button>
+        <button onclick="hybridPreset()">hybrid</button>
+      </div>
+      <table id="routeTable">
+        <thead><tr><th>Role</th><th>Runs on</th><th>Model</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <label class="check"><input type="checkbox" id="autoFanOut" checked /> Start the developer task right away</label>
+      <label class="check"><input type="checkbox" id="chainReviews" checked /> Review with tester, then contrarian</label>
+      <label class="check">Retries <input type="number" id="maxRetries" min="0" max="10" value="2" /></label>
+      <div class="row"><button id="start" class="primary" onclick="createRun()">Start run</button> <span id="err" class="err" role="alert"></span></div>
+      <p class="muted">Reviews on a worker need the tester and contrarian roles approved for it.</p>
+      <div class="row">
+        <button onclick="loadOllamaTags()">Refresh Ollama models</button>
+        <button onclick="refreshProviderModels()">Refresh provider models</button>
+        <span id="modelStatus" class="muted"></span>
+      </div>
 
-  <h3>Test Config / Role Routing</h3>
-  <div class="row">
-    Presets:
-    <button onclick="preset('local')">Local Only (Ollama)</button>
-    <button onclick="preset('hybrid')">Hybrid (Local Dev + Cloud Review)</button>
-    <button onclick="preset('single')">Single Task (no reviews)</button>
-    <button onclick="applyRunPreset('local-heavy')">local-heavy</button>
-    <button onclick="applyRunPreset('local-light')">local-light</button>
-    <button onclick="applyRunPreset('free-cloud')">free-cloud</button>
-  </div>
-  <table id="routeTable" style="width:auto;">
-    <thead><tr><th>role</th><th>backend</th><th>model (optional)</th></tr></thead>
-    <tbody></tbody>
-  </table>
-  <div class="row">
-    <label><input type="checkbox" id="autoFanOut" checked /> auto_fan_out</label>
-    <label><input type="checkbox" id="chainReviews" checked /> chain_reviews (developer &rarr; tester &rarr; contrarian)</label>
-    <label>max_retries <input type="number" id="maxRetries" min="0" max="10" value="2" style="width:60px;" /></label>
-  </div>
-  <div class="row"><button onclick="loadOllamaTags()">Refresh Ollama models</button>
-    <button onclick="refreshProviderModels()">Refresh provider models</button>
-    <span id="modelStatus" class="muted"></span></div>
-  <div class="row">
-    <span class="muted">Models you submit are remembered in this browser (localStorage).</span></div>
-  <div class="muted">Cloud choices come from GET /providers. Workers never see cloud tasks;
-    the coordinator runs them. Reviews need the tester and contrarian roles approved on the node.</div>
+      <details id="keys">
+        <summary>Provider keys</summary>
+        <p class="muted">Keys saved here stay in the coordinator's memory only. They are lost on restart and never shown again.</p>
+        <div class="fields">
+          <label>Provider <select id="provSel" onchange="selectProvider()"></select></label>
+          <label>Fill in from <select id="provPreset" onchange="applyPreset()">
+            <option value="">custom</option>
+            <option value="gemini">Gemini Flash</option>
+            <option value="groq">Groq</option>
+            <option value="openrouter">OpenRouter (free models)</option>
+            <option value="openai_compat">OpenAI-compatible</option>
+          </select></label>
+          <label>Label <input id="provLabel" /></label>
+          <label>Kind <select id="provKind" onchange="onKindChange()">
+            <option>gemini</option><option>groq</option><option>openrouter</option><option>openai_compat</option>
+          </select></label>
+          <label>Base URL <input id="provUrl" placeholder="base_url (https://host/v1)" /></label>
+          <label>Default model <input id="provModel" placeholder="a current model id" /></label>
+          <label>API key <input id="provKey" type="password" autocomplete="new-password" placeholder="write-only" /></label>
+        </div>
+        <label class="check" id="provFreeRow" hidden><input type="checkbox" id="provFree" checked /> Free models only</label>
+        <div class="row">
+          <button onclick="saveProvider()">Save</button>
+          <button id="provEnable" onclick="toggleProvider()" hidden>Enable</button>
+          <button onclick="testProvider()">Test connection</button>
+          <button onclick="clearKey()">Clear key</button>
+          <button onclick="deleteProvider()">Delete provider</button>
+        </div>
+        <div><span id="provBadge" class="muted">configured: no, source: none</span></div>
+        <div id="provMsg" class="muted" role="status"></div>
+      </details>
+    </div></section>
 
-  <h2>Recent Runs (GET /runs)</h2>
-  <table id="runsTable">
-    <thead><tr><th>run_id</th><th>topic</th><th>stage</th><th>status</th><th>backend</th></tr></thead>
-    <tbody></tbody>
-  </table>
+    <section role="tabpanel" id="p-alerts" aria-labelledby="t-alerts" hidden><div class="list">
+      <h2>Needs you</h2>
+      <div id="needs"></div>
+      <h2>Notifications</h2>
+      <div id="notes"></div>
+    </div></section>
+  </main>
 
-  <h2>Inspect Run (GET /runs/{run_id})</h2>
-  <div class="row">
-    <input id="runId" placeholder="run_id" />
-    <button onclick="loadRun()">Load Run</button>
-    <span id="runInfo" class="muted"></span>
-  </div>
-  <h3>Loop Timeline</h3>
-  <div class="row">
-    <label><input type="checkbox" id="cmpToggle" onchange="renderTimeline()" /> Final vs. Prior Attempt (side by side)</label>
-    <span class="muted">Text is shown escaped; fenced code is formatted, HTML is never rendered.</span>
-  </div>
-  <div id="cmpArea"></div>
-  <div id="timeline" class="muted">No run loaded.</div>
+  <nav role="tablist" aria-label="Views">
+    <button role="tab" id="t-stage" aria-controls="p-stage">Stage</button>
+    <button role="tab" id="t-nodes" aria-controls="p-nodes">Nodes &amp; Tok/s</button>
+    <button role="tab" id="t-dag" aria-controls="p-dag">DAG &amp; Loops</button>
+    <button role="tab" id="t-deploy" aria-controls="p-deploy">Deploy</button>
+    <button role="tab" id="t-alerts" aria-controls="p-alerts">Alerts</button>
+  </nav>
 
-  <h3>Task chain</h3>
-  <table id="chainTable">
-    <thead><tr><th>task_id</th><th>role</th><th>parent_task_id</th><th>attempt</th>
-      <th>backend</th><th>status</th><th>verdict</th><th>claimed_by</th></tr></thead>
-    <tbody></tbody>
-  </table>
-  <details>
-    <summary>Raw JSON</summary>
-    <pre id="runOut">No run loaded yet.</pre>
-  </details>
-
-  <script src="/approvals.js"></script>
+  <script src="/orbital-geometry.js"></script>
+  <script src="/orbital-render.js"></script>
+  <script src="/orbital-dust.js"></script>
+  <script src="/core.js"></script>
+  <script src="/stage.js"></script>
+  <script src="/models.js"></script>
+  <script src="/providers.js"></script>
   <script src="/presets.js"></script>
-  <script>
-    const ROLES = ["developer", "tester", "contrarian"];
-    let providers = [];
-
-    // Everything from the coordinator goes through text, never innerHTML.
-    function cell(tr, value, cls) {
-      const td = document.createElement("td");
-      td.textContent = value == null ? "" : String(value);
-      if (cls) td.className = cls;
-      tr.appendChild(td);
-      return td;
-    }
-    const short = (id) => (id ? String(id).slice(0, 8) : "");
-
-    async function api(path, opts = {}) {
-      const res = await fetch("/api" + path, opts);
-      const text = await res.text();
-      if (!res.ok) throw new Error(`${res.status}: ${text}`);
-      return text ? JSON.parse(text) : null;
-    }
-    const post = (path, body, method = "POST") => api(path, {
-      method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-
-    async function loadNodes() {
-      const nodes = await api("/nodes");
-      const list = Array.isArray(nodes) ? nodes : (nodes.nodes || []);
-      const tbody = document.querySelector("#nodesTable tbody");
-      tbody.innerHTML = "";
-      const seenModels = [...new Set(list.map((n) => n.active_model).filter((m) => m && MODEL_RE.test(m)))];
-      const changed = seenModels.join("|") !== nodeModels.join("|");
-      nodeModels = seenModels;
-      if (changed && document.getElementById("modelsel_developer")) refreshModelSelects();
-      for (const n of list) {
-        const id = n.node_id || n.id;
-        const enabled = !!n.compute_enabled;
-        const tr = document.createElement("tr");
-        cell(tr, id);
-        cell(tr, n.online, n.online ? "on" : "off");
-        cell(tr, enabled, enabled ? "on" : "off");
-        cell(tr, `${n.backend || ""} / ${n.active_model || ""}`);
-        cell(tr, (n.approved_roles || []).join(", "));
-        const td = document.createElement("td");
-        const btn = document.createElement("button");
-        btn.textContent = `Turn ${enabled ? "OFF" : "ON"}`;
-        btn.onclick = () => toggleCompute(id, !enabled);
-        td.appendChild(btn);
-        tr.appendChild(td);
-        tbody.appendChild(tr);
-      }
-    }
-
-    async function toggleCompute(nodeId, enabled) {
-      await post(`/nodes/${encodeURIComponent(nodeId)}/compute`, { enabled });
-      await loadNodes();
-    }
-
-    // ---- Role routing -------------------------------------------------------
-    function backendSelect(role) {
-      const sel = document.createElement("select");
-      sel.id = "backend_" + role;
-      sel.add(new Option("ollama (local)", "ollama"));
-      for (const p of providers) {
-        if (p.enabled) sel.add(new Option(`${p.label} - ${p.kind}`, p.provider_id));
-      }
-      return sel;
-    }
-
-    // ---- Model choices ----------------------------------------------------------
-    const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;   // Same rule as the coordinator.
-    // provider_id -> { models, warnings, error, loading } from GET /providers/{id}/models.
-    // Nothing is hardcoded: model ids retire, so the list always comes from the provider.
-    const liveModels = {};
-    const STORE_KEY = "acc.models";
-    let ollamaTags = [];          // From dashboard/server.py /ollama/tags (optional).
-    let nodeModels = [];          // active_model reported by nodes.
-    const effectiveModel = {};    // provider_id -> default_model after a runtime change.
-
-    function recentModels() {
-      try {
-        const list = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
-        return Array.isArray(list) ? list.filter((m) => typeof m === "string" && MODEL_RE.test(m)) : [];
-      } catch (e) { return []; }
-    }
-    function rememberModels(used) {
-      const merged = [...used.filter((m) => MODEL_RE.test(m)), ...recentModels()];
-      try { localStorage.setItem(STORE_KEY, JSON.stringify([...new Set(merged)].slice(0, 20))); } catch (e) {}
-    }
-    const providerById = (id) => providers.find((p) => p.provider_id === id);
-    const defaultModelOf = (id) => effectiveModel[id] || (providerById(id) || {}).default_model || "";
-
-    // Groups of [label, models] for one backend choice ("ollama" or a provider_id).
-    function modelGroups(backend) {
-      const groups = [];
-      if (backend === "ollama") {
-        groups.push(["Ollama (this PC)", [...new Set([...ollamaTags, ...nodeModels])]]);
-      } else {
-        groups.push(["Provider default", defaultModelOf(backend) ? [defaultModelOf(backend)] : []]);
-        groups.push(["Live from provider", (liveModels[backend] || {}).models || []]);
-      }
-      groups.push(["Recent (incl. Hugging Face IDs)", recentModels()]);
-      return groups;
-    }
-
-    // Rebuild one role's model <select>, keeping the choice when it is still offered.
-    function fillModelSelect(role) {
-      const sel = document.getElementById("modelsel_" + role);
-      const input = document.getElementById("model_" + role);
-      const before = sel.dataset.custom === "1" ? "__custom__" : sel.value;
-      const backend = document.getElementById("backend_" + role).value;
-      sel.innerHTML = "";
-      sel.add(new Option(backend === "ollama" ? "worker default" : "provider default", ""));
-      const seen = new Set();
-      for (const [label, models] of modelGroups(backend)) {
-        const fresh = models.filter((m) => !seen.has(m));
-        if (!fresh.length) continue;
-        const group = document.createElement("optgroup");
-        group.label = label;
-        for (const m of fresh) { seen.add(m); group.appendChild(new Option(m, m)); }   // textContent-safe
-        sel.appendChild(group);
-      }
-      sel.add(new Option("Custom...", "__custom__"));
-      if (before === "__custom__") { sel.value = "__custom__"; }
-      else if (seen.has(before)) { sel.value = before; }
-      else { sel.value = ""; input.value = ""; sel.dataset.custom = "0"; }
-      input.style.display = sel.value === "__custom__" ? "" : "none";
-    }
-
-    function onModelChoice(role) {
-      const sel = document.getElementById("modelsel_" + role);
-      const input = document.getElementById("model_" + role);
-      sel.dataset.custom = sel.value === "__custom__" ? "1" : "0";
-      input.style.display = sel.value === "__custom__" ? "" : "none";
-      if (sel.value === "__custom__") input.focus(); else input.value = "";
-    }
-
-    function refreshModelSelects() { for (const role of ROLES) fillModelSelect(role); showModelStatus(); }
-
-    // Fetch the live catalog for a provider; on failure keep Recent / Custom... usable.
-    async function loadProviderModels(id, refresh = false) {
-      if (!id || id === "ollama" || !providerById(id)) return;
-      const entry = liveModels[id] = { ...(liveModels[id] || {}), loading: true, error: "" };
-      showModelStatus();
-      try {
-        const r = await api(`/providers/${encodeURIComponent(id)}/models${refresh ? "?refresh=true" : ""}`);
-        const ok = (r.models || []).filter((m) => MODEL_RE.test(m));
-        Object.assign(entry, { models: ok, warnings: r.warnings || [], cached: !!r.cached,
-                               fetchedAt: r.fetched_at, error: "" });
-        if (r.default_model) effectiveModel[id] = r.default_model;
-      } catch (e) {
-        entry.error = String(e.message || e).slice(0, 160);   // Keeps the last good list, if any.
-      }
-      entry.loading = false;
-      refreshModelSelects();
-    }
-    function refreshProviderModels() {
-      const ids = new Set(ROLES.map((r) => document.getElementById("backend_" + r).value));
-      for (const id of ids) loadProviderModels(id, true);
-    }
-    function showModelStatus() {
-      const el = document.getElementById("modelStatus");
-      if (!el) return;
-      const parts = [];
-      for (const id of new Set(ROLES.map((r) => (document.getElementById("backend_" + r) || {}).value))) {
-        const e = liveModels[id], p = providerById(id);
-        if (!e || !p) continue;
-        let t = `${p.label}: `;
-        if (e.loading) t += "loading models...";
-        else if (e.error) t += `live list unavailable (${e.error}); use Recent or Custom...`;
-        else t += `${(e.models || []).length} live models${e.cached ? " (cached)" : ""}`;
-        if (!e.loading && (e.warnings || []).length) t += ` - ${e.warnings.join("; ")}`;
-        parts.push(t);
-      }
-      el.textContent = parts.join(" | ");
-    }
-
-    // The model a role will send, or "" to omit it (default / empty).
-    function chosenModel(role) {
-      const sel = document.getElementById("modelsel_" + role);
-      const raw = sel.value === "__custom__" ? document.getElementById("model_" + role).value.trim() : sel.value;
-      const backend = document.getElementById("backend_" + role).value;
-      if (!raw || (backend !== "ollama" && raw === defaultModelOf(backend))) return "";
-      return raw;
-    }
-
-    async function loadOllamaTags() {
-      try {
-        const r = await fetch("/ollama/tags").then((x) => x.json());
-        ollamaTags = Array.isArray(r.models) ? r.models.filter((m) => MODEL_RE.test(m)) : [];
-      } catch (e) { ollamaTags = []; }
-      refreshModelSelects();
-    }
-
-    function buildRouteTable() {
-      const tbody = document.querySelector("#routeTable tbody");
-      const keep = {};
-      for (const r of ROLES) {
-        const s = document.getElementById("backend_" + r);
-        if (s) keep[r] = { backend: s.value, custom: document.getElementById("model_" + r).value,
-                           model: document.getElementById("modelsel_" + r).value,
-                           isCustom: document.getElementById("modelsel_" + r).dataset.custom === "1" };
-      }
-      tbody.innerHTML = "";
-      for (const role of ROLES) {
-        const tr = document.createElement("tr");
-        cell(tr, role);
-        const a = document.createElement("td"), b = document.createElement("td");
-        const sel = backendSelect(role);
-        if (keep[role]) sel.value = keep[role].backend;
-        if (sel.selectedIndex < 0) sel.value = "ollama";
-        sel.onchange = () => { fillModelSelect(role); loadProviderModels(sel.value); };
-        const msel = document.createElement("select");
-        msel.id = "modelsel_" + role; msel.onchange = () => onModelChoice(role);
-        const input = document.createElement("input");
-        input.id = "model_" + role; input.placeholder = "model id (e.g. hf.co/org/model)";
-        a.appendChild(sel); b.appendChild(msel); b.appendChild(input);
-        tr.appendChild(a); tr.appendChild(b);
-        tbody.appendChild(tr);
-        if (keep[role]) {   // Restore, then let fillModelSelect drop it if no longer offered.
-          input.value = keep[role].custom;
-          msel.dataset.custom = keep[role].isCustom ? "1" : "0";
-          fillModelSelect(role);
-          if ([...msel.options].some((o) => o.value === keep[role].model)) msel.value = keep[role].model;
-          onModelVisibility(role);
-        } else { fillModelSelect(role); }
-      }
-      // Fetch each chosen provider's catalog once; the coordinator caches it for 5 minutes.
-      for (const role of ROLES) {
-        const id = document.getElementById("backend_" + role).value;
-        if (id !== "ollama" && !liveModels[id]) loadProviderModels(id);
-      }
-      showModelStatus();
-    }
-    function onModelVisibility(role) {
-      const sel = document.getElementById("modelsel_" + role);
-      document.getElementById("model_" + role).style.display = sel.value === "__custom__" ? "" : "none";
-    }
-
-    function preset(name) {
-      const firstCloud = (providers.find((p) => p.enabled) || {}).provider_id;
-      const set = (role, value) => { document.getElementById("backend_" + role).value = value; };
-      for (const role of ROLES) set(role, "ollama");
-      document.getElementById("autoFanOut").checked = true;
-      refreshModelSelects();
-      document.getElementById("chainReviews").checked = name !== "single";
-      if (name === "hybrid") {
-        if (!firstCloud) { showErr("Add and enable a provider first (POST /providers)."); return; }
-        set("tester", firstCloud); set("contrarian", firstCloud);
-        refreshModelSelects();
-        loadProviderModels(firstCloud);
-      }
-      showErr("");
-    }
-
-    function roleRouting() {
-      const out = {};
-      for (const role of ROLES) {
-        const value = document.getElementById("backend_" + role).value;
-        const model = chosenModel(role);
-        const route = value === "ollama" ? { preferred_backend: "ollama" } : { provider_id: value };
-        if (model) route.model = model;
-        out[role] = route;
-      }
-      return out;
-    }
-
-    const showErr = (msg) => { document.getElementById("err").textContent = msg; };
-
-    async function createRun() {
-      showErr("");
-      const body = {
-        topic: document.getElementById("topic").value.trim(),
-        auto_fan_out: document.getElementById("autoFanOut").checked,
-        chain_reviews: document.getElementById("chainReviews").checked,
-        max_retries: parseInt(document.getElementById("maxRetries").value, 10) || 0,
-        preferred_backend: "ollama",
-        role_routing: roleRouting(),
-      };
-      try {
-        const run = await post("/runs", body);
-        rememberModels(Object.values(body.role_routing).map((r) => r.model).filter(Boolean));
-        refreshModelSelects();
-        document.getElementById("runId").value = run.run_id;
-        await refreshAll();
-      } catch (err) { showErr(err.message); }
-    }
-
-    // ---- Runs ---------------------------------------------------------------
-    async function loadRuns() {
-      const runs = await api("/runs?limit=15");
-      const tbody = document.querySelector("#runsTable tbody");
-      tbody.innerHTML = "";
-      for (const r of runs) {
-        const tr = document.createElement("tr");
-        tr.className = "pick";
-        tr.onclick = () => { document.getElementById("runId").value = r.run_id; loadRun(); };
-        cell(tr, r.run_id); cell(tr, r.topic); cell(tr, r.stage);
-        cell(tr, r.status, r.status); cell(tr, r.backend);
-        tbody.appendChild(tr);
-      }
-    }
-
-    async function loadRun() {
-      const id = document.getElementById("runId").value.trim();
-      if (!id) return;
-      const data = await api(`/runs/${encodeURIComponent(id)}`);
-      document.getElementById("runOut").textContent = JSON.stringify(data, null, 2);
-      document.getElementById("runInfo").textContent =
-        `${data.stage} / ${data.status} - ${data.tasks.length} task(s), max_retries ${data.max_retries}`;
-      const tbody = document.querySelector("#chainTable tbody");
-      tbody.innerHTML = "";
-      const order = { developer: 0, tester: 1, contrarian: 2 };
-      const tasks = [...data.tasks].sort((a, b) => a.created_at - b.created_at ||
-        (order[a.role] ?? 9) - (order[b.role] ?? 9));
-      for (const t of tasks) {
-        const tr = document.createElement("tr");
-        cell(tr, short(t.task_id)).title = t.task_id;
-        cell(tr, t.role);
-        cell(tr, short(t.parent_task_id)).title = t.parent_task_id || "";
-        cell(tr, t.attempt);
-        cell(tr, `${t.backend}${t.model ? " / " + t.model : ""}`);
-        cell(tr, t.status, t.status);
-        cell(tr, t.verdict);
-        cell(tr, t.claimed_by);
-        tbody.appendChild(tr);
-      }
-      await buildTimeline(data);
-    }
-
-
-    // ---- Cloud providers (credentials are write-only, in coordinator memory) ----
-    // Model ids retire without notice, so only ids that
-    // scripts/check_provider_catalogs.py still finds live belong here; "" means "pick one
-    // from the live catalog" (Gemini ids churned fastest). The URLs mirror
-    // coordinator/providers.py DEFAULT_URLS and stay visible and editable.
-    const PRESETS = {
-      gemini: { kind: "gemini", label: "Gemini Flash", url: "https://generativelanguage.googleapis.com/v1beta", model: "" },
-      groq: { kind: "groq", label: "Groq", url: "https://api.groq.com/openai/v1", model: "llama-3.1-8b-instant" },
-      openrouter: { kind: "openrouter", label: "OpenRouter", url: "https://openrouter.ai/api/v1", model: "meta-llama/llama-3.1-8b-instruct" },
-      openai_compat: { kind: "openai_compat", label: "OpenAI-compatible", url: "", model: "" },
-    };
-    const knownUrls = () => Object.values(PRESETS).map((x) => x.url).filter(Boolean);
-    const $ = (id) => document.getElementById(id);
-    const provMsg = (msg, bad) => { $("provMsg").textContent = msg; $("provMsg").className = bad ? "err" : "muted"; };
-
-    function renderProviderSelect() {
-      const sel = $("provSel"), keep = sel.value;
-      sel.innerHTML = "";
-      sel.add(new Option("+ new provider", ""));
-      for (const p of providers) sel.add(new Option(`${p.label} (${p.kind})${p.enabled ? "" : " [disabled]"}`, p.provider_id));
-      sel.value = [...sel.options].some((o) => o.value === keep) ? keep : "";
-    }
-
-    function applyPreset() {
-      const p = PRESETS[$("provPreset").value];
-      if (!p) return;
-      $("provLabel").value = p.label; $("provKind").value = p.kind;
-      $("provUrl").value = p.url; $("provModel").value = p.model;   // Always shown, still editable.
-    }
-
-    // Switching kind by hand fills that kind's URL, unless the user typed their own host.
-    function onKindChange() {
-      const url = $("provUrl").value.trim();
-      if (!url || knownUrls().includes(url)) $("provUrl").value = (PRESETS[$("provKind").value] || {}).url || "";
-    }
-
-    function setBadge(cfg) {
-      const b = $("provBadge");
-      b.textContent = cfg ? `configured: ${cfg.configured ? "yes" : "no"} \u00b7 source: ${cfg.source}` : "configured: no \u00b7 source: none";
-      b.className = "badge " + (cfg && cfg.configured ? "yes" : "no");
-    }
-
-    async function selectProvider() {
-      const id = $("provSel").value;
-      $("provKey").value = "";
-      if (!id) { setBadge(null); return; }
-      try {
-        const cfg = await api(`/providers/${encodeURIComponent(id)}/config`);
-        const p = providers.find((x) => x.provider_id === id) || {};
-        $("provLabel").value = p.label || ""; $("provKind").value = cfg.kind;
-        $("provUrl").value = cfg.base_url; $("provModel").value = cfg.default_model;
-        effectiveModel[id] = cfg.default_model; refreshModelSelects();
-        setBadge(cfg); provMsg("");
-      } catch (err) { provMsg(err.message, true); }
-    }
-
-    async function saveProvider() {
-      // The key goes out once, in this request, and the field is wiped afterwards.
-      const key = $("provKey").value, url = $("provUrl").value.trim(), model = $("provModel").value.trim();
-      try {
-        let id = $("provSel").value;
-        if (!id) {
-          if (!model) { provMsg("default_model is required for a new provider. Use a current id; after saving, Refresh provider models lists the live ones.", true); return; }
-          const body = { label: $("provLabel").value.trim() || "provider", kind: $("provKind").value,
-                         default_model: model };
-          if (url) body.base_url = url;
-          id = (await post("/providers", body)).provider_id;
-        }
-        const cfg = {};
-        if (key) cfg.api_key = key;
-        if (key && url) cfg.base_url = url;   // A new host must come with the key.
-        if (model) cfg.default_model = model;
-        const saved = await post(`/providers/${encodeURIComponent(id)}/config`, cfg, "PUT");
-        await post(`/providers/${encodeURIComponent(id)}`, { enabled: true }, "PATCH");
-        $("provKey").value = "";
-        providers = await api("/providers");
-        effectiveModel[id] = saved.default_model;   // The runtime default, not the stored one.
-        renderProviderSelect(); $("provSel").value = id;
-        buildRouteTable();                          // New provider and model show up at once.
-        loadProviderModels(id, true);               // A new key may unlock a different list.
-        setBadge(saved); provMsg("Saved and activated.");
-      } catch (err) { provMsg(err.message, true); }
-    }
-
-    async function testProvider() {
-      const id = $("provSel").value;
-      if (!id) { provMsg("Pick a saved provider first.", true); return; }
-      try {
-        const r = await post(`/providers/${encodeURIComponent(id)}/test`, {});
-        provMsg(`${r.ok ? "OK" : "Failed"}: ${r.detail}${r.status_code ? " (HTTP " + r.status_code + ")" : ""}`, !r.ok);
-      } catch (err) { provMsg(err.message, true); }
-    }
-
-    async function clearKey() {
-      const id = $("provSel").value;
-      if (!id) return;
-      try {
-        await api(`/providers/${encodeURIComponent(id)}/credentials`, { method: "DELETE" });
-        $("provKey").value = "";
-        setBadge(await api(`/providers/${encodeURIComponent(id)}/config`));
-        provMsg("Runtime key cleared.");
-      } catch (err) { provMsg(err.message, true); }
-    }
-
-    async function deleteProvider() {
-      const id = $("provSel").value;
-      if (!id) { provMsg("Pick a saved provider first.", true); return; }
-      const p = providers.find((x) => x.provider_id === id) || {};
-      if (!confirm(`Delete provider "${p.label || id}"? Its saved key and runtime key are removed.`)) return;
-      try {
-        const r = await api(`/providers/${encodeURIComponent(id)}`, { method: "DELETE" });
-        const notes = ["Provider deleted."];
-        if (r.runtime_key_cleared) notes.push("Runtime key cleared.");
-        if (r.stored_key_deleted) notes.push("Stored key deleted.");
-        if (r.env_backed_unchanged) notes.push("The server's environment key is unchanged and still applies to other providers of this kind, and after a restart.");
-        providers = await api("/providers");
-        renderProviderSelect(); selectProvider(); buildRouteTable();
-        provMsg(notes.join(" "));
-      } catch (err) { provMsg(err.message, true); }
-    }
-
-    // ---- Loop timeline ----------------------------------------------------------
-    const outputCache = new Map();   // artifact_id:sha256 -> parsed output JSON
-    let timelineEntries = [];
-    const ROLE_ORDER = { developer: 0, tester: 1, contrarian: 2 };
-    const VERDICT_LINE = /^[*_ ]*VERDICT\s*:\s*(PASS|WARN|FAIL|BLOCK)[*_. ]*$/i;
-
-    async function fetchOutput(runId, art) {
-      const key = art.artifact_id + ":" + art.sha256;
-      if (!outputCache.has(key)) {
-        try { outputCache.set(key, await api(`/runs/${encodeURIComponent(runId)}/artifacts/${art.artifact_id}/download`)); }
-        catch (e) { return null; }   // Not uploaded yet, or not readable.
-      }
-      return outputCache.get(key);
-    }
-
-    function reviewVerdict(text) {
-      const lines = String(text || "").trim().split("\n");
-      const m = VERDICT_LINE.exec((lines[lines.length - 1] || "").trim());
-      return m ? m[1].toUpperCase() : null;
-    }
-
-    // One entry per stored output: the current file per task plus every archived
-    // earlier version. Cycle n = the n-th developer version and the reviews that
-    // came after it (ordered by upload time, then developer -> tester -> contrarian).
-    async function buildTimeline(run) {
-      const byTask = new Map(run.tasks.map((t) => [t.task_id, t]));
-      const entries = [];
-      for (const art of run.artifacts) {
-        const task = byTask.get(art.task_id);
-        if (!task || (art.kind !== "output" && art.kind !== "history")) continue;
-        const result = await fetchOutput(run.run_id, art);
-        entries.push({ art, task, result, final: art.kind === "output" });
-      }
-      for (const t of run.tasks) {   // Queued or running work with no output yet.
-        if (!entries.some((e) => e.task.task_id === t.task_id)) entries.push({ art: null, task: t, result: null, final: true });
-      }
-      const devTimes = entries.filter((e) => e.task.role === "developer" && e.art)
-        .map((e) => e.art.created_at).sort((a, b) => a - b);
-      for (const e of entries) {
-        const at = e.art ? e.art.created_at : Infinity;
-        e.cycle = Math.max(1, devTimes.filter((t) => t <= at).length || 1);
-        if (!e.art && e.task.role === "developer") e.cycle = devTimes.length + 1;
-        else if (!e.art) e.cycle = Math.max(1, devTimes.length);
-      }
-      entries.sort((a, b) => a.cycle - b.cycle ||
-        (ROLE_ORDER[a.task.role] ?? 9) - (ROLE_ORDER[b.task.role] ?? 9) ||
-        (a.art ? a.art.created_at : Infinity) - (b.art ? b.art.created_at : Infinity));
-      timelineEntries = entries;
-      renderTimeline();
-    }
-
-    // Safe formatter: builds DOM nodes from text only; HTML in the text stays text.
-    function inline(parent, text) {
-      const parts = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/);
-      for (const part of parts) {
-        if (/^`[^`\n]+`$/.test(part)) { const c = document.createElement("code"); c.className = "inline"; c.textContent = part.slice(1, -1); parent.appendChild(c); }
-        else if (/^\*\*[^*\n]+\*\*$/.test(part)) { const b = document.createElement("strong"); b.textContent = part.slice(2, -2); parent.appendChild(b); }
-        else if (part) parent.appendChild(document.createTextNode(part));
-      }
-    }
-
-    function renderMarkdown(text) {
-      const root = document.createElement("div");
-      const chunks = String(text || "").split(/^```[^\n]*\n([\s\S]*?)^```[ \t]*$/m);
-      chunks.forEach((chunk, i) => {
-        if (i % 2 === 1) {   // Fenced code, shown verbatim.
-          const pre = document.createElement("pre"), code = document.createElement("code");
-          code.textContent = chunk.replace(/\n$/, ""); pre.appendChild(code); root.appendChild(pre);
-          return;
-        }
-        for (const para of chunk.split(/\n{2,}/)) {
-          if (!para.trim()) continue;
-          const h = /^(#{1,4})\s+(.*)$/.exec(para.trim());
-          const el = document.createElement(h ? "h4" : "p");
-          inline(el, h ? h[2] : para.replace(/^\n+|\n+$/g, ""));
-          root.appendChild(el);
-        }
-      });
-      return root;
-    }
-
-    function copyText(text, btn) {
-      const done = () => { const old = btn.textContent; btn.textContent = "Copied"; setTimeout(() => (btn.textContent = old), 1200); };
-      if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(done); return; }
-      const ta = document.createElement("textarea");
-      ta.value = text; document.body.appendChild(ta); ta.select();
-      try { document.execCommand("copy"); done(); } catch (e) {}
-      ta.remove();
-    }
-
-    function entryCard(e, anchors) {
-      const card = document.createElement("div");
-      card.className = "card" + (e.final ? "" : " prior");
-      if (anchors) card.id = "task_" + e.task.task_id + (e.final ? "" : "_" + e.art.artifact_id);
-      const head = document.createElement("header");
-      const add = (text, cls) => { const sp = document.createElement("span"); sp.textContent = text; if (cls) sp.className = cls; head.appendChild(sp); return sp; };
-      add(e.task.role || "task").style.fontWeight = "bold";
-      add(e.final ? `attempt ${e.task.attempt}` : "earlier attempt", "muted");
-      const text = e.result ? e.result.response : "";
-      const verdict = e.task.role === "developer"
-        ? (e.final ? e.task.verdict : "superseded")
-        : (reviewVerdict(text) || (e.final ? e.task.verdict : "superseded"));
-      if (verdict) add(verdict, "pill " + verdict);
-      else add(e.task.status, "pill");
-      if (e.result) add(e.result.model, "muted");
-      if (e.final && e.art && e.task.claimed_at) add(`${Math.max(0, e.art.created_at - e.task.claimed_at).toFixed(1)}s`, "muted");
-      for (const [label, id] of [["parent", e.task.parent_task_id], ["after", e.task.payload && e.task.payload.after_task_id]]) {
-        if (!id) continue;
-        const a = document.createElement("a");
-        a.className = "link"; a.textContent = `${label} ${short(id)}`;
-        a.onclick = () => { const t = document.getElementById("task_" + id); if (t) t.scrollIntoView({ behavior: "smooth", block: "center" }); };
-        head.appendChild(a);
-      }
-      if (e.result) {
-        const btn = document.createElement("button");
-        btn.textContent = "Copy Output"; btn.onclick = () => copyText(text, btn);
-        head.appendChild(btn);
-      }
-      card.appendChild(head);
-      if (e.final && e.task.role === "developer" && e.task.payload && e.task.payload.critique) {
-        const c = document.createElement("div");
-        c.className = "muted"; c.textContent = "Reviewer feedback behind this rework: " + e.task.payload.critique.slice(0, 600);
-        card.appendChild(c);
-      }
-      const body = document.createElement("div");
-      body.className = "body";
-      if (e.result) body.appendChild(renderMarkdown(text));
-      else body.textContent = e.art ? "Output could not be read." : "No output yet.";
-      card.appendChild(body);
-      return card;
-    }
-
-    function renderTimeline() {
-      const box = $("timeline"), area = $("cmpArea");
-      box.innerHTML = ""; area.innerHTML = "";
-      if (!timelineEntries.length) { box.textContent = "No tasks yet."; return; }
-      let cycle = 0;
-      for (const e of timelineEntries) {
-        if (e.cycle !== cycle) {
-          cycle = e.cycle;
-          const h = document.createElement("div");
-          h.className = "cycle"; h.textContent = cycle === 1 ? "Cycle 1" : `Cycle ${cycle} (rework)`;
-          box.appendChild(h);
-        }
-        box.appendChild(entryCard(e, true));
-      }
-      if ($("cmpToggle").checked) {
-        for (const role of Object.keys(ROLE_ORDER)) {
-          const mine = timelineEntries.filter((e) => e.task.role === role && e.art);
-          const finals = mine.filter((e) => e.final), prior = mine.filter((e) => !e.final)
-            .sort((a, b) => b.art.created_at - a.art.created_at);
-          if (!finals.length || !prior.length) continue;
-          const h = document.createElement("div");
-          h.className = "cycle"; h.textContent = `${role}: prior attempt vs final`;
-          const grid = document.createElement("div");
-          grid.className = "cmp";
-          for (const e of [prior[0], finals[0]]) { const d = document.createElement("div"); d.appendChild(entryCard(e, false)); grid.appendChild(d); }
-          area.appendChild(h); area.appendChild(grid);
-        }
-        if (!area.children.length) area.innerHTML = '<div class="muted">No earlier attempt to compare yet.</div>';
-      }
-    }
-
-    async function refreshAll() {
-      try {
-        providers = await api("/providers").catch(() => providers);
-        buildRouteTable();
-        renderProviderSelect();
-        await Promise.all([loadNodes(), loadRuns(), refreshNeeds().catch(() => {})]);
-        await loadRun();
-        document.getElementById("status").textContent = "Updated " + new Date().toLocaleTimeString();
-      } catch (err) {
-        document.getElementById("status").textContent = "Error: " + err.message;
-      }
-    }
-
-    (async () => {
-      const cfg = await fetch("/config/poll").then((r) => r.json()).catch(() => ({ poll_interval_ms: 4000 }));
-      await refreshAll();
-      loadOllamaTags();
-      // Poll only the live parts, so form choices are not rebuilt under the user.
-      setInterval(async () => {
-        try { await Promise.all([loadNodes(), loadRuns(), refreshNeeds()]); await loadRun(); } catch (e) {}
-      }, cfg.poll_interval_ms || 4000);
-    })();
-  </script>
+  <script src="/deploy.js"></script>
+  <script src="/nodes.js"></script>
+  <script src="/timeline.js"></script>
+  <script src="/runs.js"></script>
+  <script src="/approvals.js"></script>
+  <script src="/shell.js"></script>
 </body>
 </html>

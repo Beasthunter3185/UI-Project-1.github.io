@@ -243,9 +243,9 @@ model list is trimmed to allowed ids.
   is an idempotent 204 (404 if unknown). `POST /notifications/read-all` needs a JSON body: `{}`.
 - `GET /runs/{id}/loop-schema` returns `{run_id, status, schema}` (`schema` is the stored Loop
   Schema, goals and roles, or null).
-- Dashboard: "Needs You" lists open action items. A pending plan shows its sub-loops with Approve
-  and Reject (note); anything else has Dismiss. The bell shows the unread count and lists
-  notifications. The page polls; nothing streams through the proxy.
+- Dashboard, Alerts tab: "Needs you" lists open action items. A pending plan shows its sub-loops with Approve
+  and Reject (note); anything else has Dismiss. Notifications are listed below, and the
+  tab shows how many items are open. The page polls; nothing streams through the proxy.
 - Run presets (browser only): `local-heavy`, `local-light`, `free-cloud`; see CLAUDE.md.
 
 ## Token usage and tokens/sec (implemented, schema v12)

@@ -1,6 +1,7 @@
-"""The dashboard serves exactly two extra files; the config file stays out of git."""
+"""The dashboard serves a fixed list of files; the config file stays out of git."""
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import threading
@@ -37,11 +38,18 @@ def get(url):
         return error.code, error.headers.get("Content-Type"), error.read()
 
 
-def test_only_the_two_scripts_are_served(front):
-    for name in ("approvals.js", "presets.js"):
-        status, kind, body = get(f"{front}/{name}")
-        assert status == 200 and "javascript" in kind and body == (ROOT / "dashboard" / name).read_bytes()
-    for path in ("/server.py", "/dashboard_config.json", "/../server.py", "/approvals.js/",
+def test_only_the_listed_files_are_served(front):
+    files = [ROOT / "dashboard" / n for n in server.ASSET_NAMES]
+    files += [ROOT / "docs" / "orbital" / n for n in server.ORBITAL_NAMES]
+    for path in files:
+        status, kind, body = get(f"{front}/{path.name}")
+        assert status == 200 and body == path.read_bytes(), path.name
+        assert ("text/css" if path.suffix == ".css" else "javascript") in kind
+    html = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
+    used = re.findall(r'(?:src|href)="/([^"#]+)"', html)
+    assert sorted(used) == sorted(p.name for p in files)  # Nothing missing, nothing unused.
+    for path in ("/server.py", "/dashboard_config.json", "/fixtures.js", "/orbital-spec.md",
+                 "/docs/orbital/orbital-geometry.js", "/dashboard_config.example.json", "/../server.py", "/approvals.js/",
                  "/approvals.js?x=1", "/%2e%2e/server.py", "/index.html", "/static/approvals.js"):
         assert get(front + path)[0] == 404, path
     assert b"SECRET-TOKEN" not in get(front + "/approvals.js")[2]
@@ -88,7 +96,6 @@ const empty = doc.createElement("div");
 A.renderNeeds(doc, empty, [], {});
 assert(empty.children[0]._text === "Nothing needs you.");
 A.renderNotes(doc, empty, { items: [{ kind: "action_opened", trigger: "reenter_key", run_id: null, created_at: 1, read_at: null, notification_id: 1 }] }, { read() {}, readAll() {} });
-assert(A.unreadLabel(3).endsWith("3") && !A.unreadLabel(0).includes("0"));
 assert(A.noteText({ kind: "action_resolved", trigger: "retries_exhausted", run_id: "abcdefghijkl" }) === "Closed: retries_exhausted (run abcdefgh)");
 // presets
 const prov = (id, kind, extra) => Object.assign({ provider_id: id, kind, enabled: true, allowed_roles: [], free_only: false }, extra);
