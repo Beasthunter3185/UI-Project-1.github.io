@@ -13,7 +13,8 @@ import json
 from . import db, leases, providers, routing, runtime_keys
 from .models import Task, TaskStatus, Verdict
 
-NEXT = {"developer": "tester", "tester": "contrarian"}
+ORDER = ("developer", "tester", "contrarian")
+CARRIED = ("sub_loop_id", "goal", "chain_roles")  # Copied from a task to the review it spawns.
 _TASK = {
     "tester": ("Act as a tester. Check the work below against the original request: look "
                "for bugs, missed requirements and cases that would fail.\n\n"
@@ -50,9 +51,18 @@ def developer_route(body, run_route: dict) -> dict:
             "model": own.model if own else None}
 
 
+def next_role(task: Task) -> str | None:
+    """The next reviewer after this task, skipping roles its sub-loop did not list."""
+    if task.role not in ORDER:
+        return None
+    wanted = task.payload.get("chain_roles")
+    wanted = wanted if isinstance(wanted, list) and wanted else ORDER
+    return next((r for r in ORDER[ORDER.index(task.role) + 1:] if r in wanted), None)
+
+
 def on_done(conn, task: Task) -> None:
     """Call in the transaction that finished `task`; queues the next reviewer."""
-    follow = NEXT.get(task.role or "")
+    follow = next_role(task)
     config = orchestration(conn, task.run_id)
     # PASS, or WARN (a review with no verdict line), moves on; a task with no
     # verdict reached REACH and counts as PASS. FAIL/BLOCK never get here.
@@ -66,8 +76,10 @@ def on_done(conn, task: Task) -> None:
         return  # A rework re-queued it already.
     run = db.run_row(conn, task.run_id)
     # The payload points at the output (task id and file name); it never copies it.
-    payload = {"prompt": _TASK[follow] + run["topic"], "review": True,
-               "reviews": {"task_id": parent_id, "artifact": f"{parent_id}.json"}}
+    request = task.payload.get("goal") or run["topic"]  # A sub-loop is judged on its own goal.
+    payload = {"prompt": _TASK[follow] + request, "review": True,
+               "reviews": {"task_id": parent_id, "artifact": f"{parent_id}.json"},
+               **{k: task.payload[k] for k in CARRIED if k in task.payload}}
     if follow == "contrarian":
         payload["after_task_id"] = task.task_id  # Waits for the tester, even after rework.
     route = config.get("role_routing", {}).get(follow, {})

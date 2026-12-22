@@ -89,6 +89,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `loop_schema.py` holds the payload models and branch rules (`wip/<run_id>/<sub_loop>`, `ckpt/<run_id>/<sub_loop>-a<attempt>`, `quarantine/<run_id>`). The coordinator never runs git: the worker commits and reports `branch`/`base_sha` via `POST /tasks/{id}/progress`.
 - `checkpoints` is append-only (UPDATE/DELETE triggers abort). `leases.advance` writes one row per stage change. Never edit rows; add a new one.
 - `action_items` (`actions.py`, `GET /action-items`) is the "needs you" list: `reenter_key`, `node_offline_mid_loop`, `schema_needs_approval`, `retries_exhausted`, `repo_setup_suggested`. Opening or resolving one never changes a run's stage: `BLOCKED` is still left only by `unblock`.
+- `fanout.py`: `POST /runs/{id}/loop-schema` (+ `/approve`, `/reject`, `GET`) holds a schema as `spec.loop_schema` behind an open `schema_needs_approval` item, then fans out one developer task per sub-loop with `payload.{sub_loop_id, goal, depends_on, chain_roles}`. `db.REVIEW_WAITS` holds a task until its `depends_on` sub-loops are done; `chain.next_role` honors `chain_roles`. Dismissing the item via `/action-items` is a 409. `unblock` is unchanged (JSON body required).
 - `providers.free_only` (openrouter) restricts models to `:free` / `openrouter/free` at creation and again in `provider_runner`.
 
 # CLAUDE.md — agent-coordinator
@@ -115,9 +116,9 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - **Provider deletion semantics:** `DELETE /providers/{id}` returns 200 `{deleted, runtime_key_cleared, stored_key_deleted, env_backed_unchanged}`. It clears the RAM key and the encrypted row key, and never claims an env/systemd key was deleted (it persists on restart).
 
 ## Merged Phase 4 + 5 Scope (Shared Pools & Handoff)
-- *Status: only the Loop Schema models, checkpoints and action items exist. Everything below marked Target is not yet implemented; see `docs/loop-schema-and-checkpoints.md`.*
-- **Handshake (Target, not yet implemented):** `scope` → optional `plan_review` gate (`schema_needs_approval`) before fan-out.
-- **Sub-loops (validated and stored; Target for execution):** Support `sub_loop_id` and `depends_on` DAG chaining.
+- *Status: Loop Schema, gate, fan-out, checkpoints and action items exist (`fanout.py`). Everything below marked Target is not yet implemented; see `docs/loop-schema-and-checkpoints.md`.*
+- **Handshake (implemented, no Scoper runner yet; the operator submits the schema):** `scope` → optional `plan_review` gate (`schema_needs_approval`) before fan-out.
+- **Sub-loops (implemented):** Support `sub_loop_id` and `depends_on` DAG chaining.
 - **Shared critics/planners (Target, not yet implemented):** Cap concurrent `planner` and `contrarian` slots across runs with per-provider RPM/quota backoff (no 429 retry storms).
 - **Handoff packet (artifact, not raw transcript):** `run_id`, `sub_loop_id`, `attempt`, `last_completed_stage`, `verdict`, `artifact_refs`, `open_blockers`, `next_action`, `branch`, `base_sha`.
 - **Presets (Target, not yet implemented):** `local-heavy`, `local-light`, `free-cloud`.

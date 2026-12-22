@@ -45,6 +45,13 @@ def resolve_one(conn, action_id: str) -> bool:
     return bool(done.rowcount)
 
 
+def open_trigger(conn, action_id: str) -> tuple[str, str | None] | None:
+    """(trigger, run_id) of an item that is still open, else None."""
+    row = conn.execute("SELECT trigger, run_id FROM action_items WHERE action_id = ? "
+                       "AND status = 'open'", (action_id,)).fetchone()
+    return (row[0], row[1]) if row else None
+
+
 def exists(conn, action_id: str) -> bool:
     return conn.execute("SELECT 1 FROM action_items WHERE action_id = ?",
                         (action_id,)).fetchone() is not None

@@ -1,7 +1,8 @@
 # Loop schema, checkpoints and action items (schema version 1)
 
 Status: the models in `coordinator/loop_schema.py` implement this document. The
-Scoper/Planner has **no runner yet**: only its output format is fixed here.
+Scoper/Planner has **no runner yet**: only its output format is fixed here, and a Loop Schema
+is submitted by the operator through the API.
 
 ## Ground rules
 
@@ -87,19 +88,38 @@ Sent by the worker after a stage, a WIP commit or a snapshot:
 `attempt` equal to `tasks.attempt`, `sub_loop_id` equal to the task's sub-loop (409
 otherwise), and the branch must follow the rules below (422 otherwise).
 
-## Sub-loops, `depends_on` and the plan_review gate
+## Sub-loops, `depends_on` and the plan_review gate (implemented)
 
-`sub_loop_id` / `depends_on` form a DAG, validated by `LoopSchema` (unique ids, known
-dependencies, no cycle). Intended handshake: `scope` -> Loop Schema -> optional
-`plan_review` gate -> fan-out.
+Handshake: scope -> Loop Schema -> optional `plan_review` gate -> fan-out. Code:
+`coordinator/fanout.py`, routes in `routes/fanout.py` (dashboard token).
 
-- `plan_review` is not a run stage or a table. It is the open `schema_needs_approval`
-  action item on the run. `requires_approval: false` skips it.
-- Fan-out waits while that item is open. The operator resolves it with
-  `POST /action-items/{id}/resolve`; resolving approves, and it never touches `BLOCKED`.
-- Status: the schema validates and stores. **Not implemented**: nothing produces a Loop
-  Schema, nothing opens `schema_needs_approval`, and `auto_fan_out` / `chain.py` ignore
-  `depends_on`. Until a Scoper runner exists, sub-loops are metadata only.
+- `POST /runs/{id}/loop-schema` (body: a Loop Schema) stores it on the run as the reserved
+  spec key `loop_schema` (`{schema, status: pending|approved|rejected, decided_at}`; callers may
+  not send that key). 409 if the `run_id` differs, a schema is already pending/approved, or the
+  run already has tasks (create the run with `auto_fan_out: false` for this flow).
+- `requires_approval: true` (the default): status `pending`, one open `schema_needs_approval`
+  item (ref = run id), and **no tasks**. This is the `plan_review` gate. It is not a run stage.
+- `POST /runs/{id}/loop-schema/approve` resolves the item and fans out in one transaction (a bad
+  provider route aborts it and nothing is kept). `POST .../reject` (`{note}`) resolves the item,
+  creates nothing, and does not BLOCK the run; a revised schema may then be submitted.
+  `GET .../loop-schema` returns `{status}` (`none` if nothing was submitted).
+- `POST /action-items/{id}/resolve` on a `schema_needs_approval` item returns 409: an
+  approval is decided with approve/reject, never by dismissing the item.
+- `requires_approval: false` approves and fans out immediately.
+- Fan-out creates one developer task per sub-loop, dependencies first, with
+  `payload.{sub_loop_id, goal, depends_on, chain_roles}`. Each task inherits the run's provider;
+  fan-out never picks or falls back to another provider.
+- A task with `depends_on` is not claimable (worker claim and cloud runner share
+  `db.REVIEW_WAITS`) until every task of those sub-loops is done, including their reviews.
+- Reviews copy `sub_loop_id`, `goal` and `chain_roles`. `chain_roles` selects the reviewers
+  after the developer: `["developer", "contrarian"]` skips the tester. The developer task
+  always runs. A reviewer judges the sub-loop's `goal`.
+- If a sub-loop exhausts its retries the run is BLOCKED, so nothing claims; `POST
+  /runs/{id}/unblock` (JSON body required, `{}` is enough) resumes it. There is no per-sub-loop
+  failure isolation.
+- `max_attempts` per sub-loop is stored in the schema only; `runs.max_retries` still governs.
+- Workers must run a build whose `worker_node.schemas.TaskPayload` accepts these four fields;
+  an older worker rejects the task.
 
 ## Branches
 
@@ -134,7 +154,7 @@ At most one open item per (run, trigger, ref). Resolve one with
 |---|---|---|---|
 | `reenter_key` | a cloud task is held because its provider key is unavailable (RAM-only runtime key lost on restart, or no master key) | provider_id | a call to that provider succeeds |
 | `node_offline_mid_loop` | a worker's lease expired, or it re-registered, while holding a task | task_id | the task is leased again |
-| `schema_needs_approval` | a Loop Schema with `requires_approval` is waiting (no producer yet) | schema id | the operator resolves it |
+| `schema_needs_approval` | a submitted Loop Schema with `requires_approval` waits | run_id | `loop-schema/approve` or `/reject` (dismissing a pending one via `/action-items` is a 409) |
 | `retries_exhausted` | a FAIL used up `runs.max_retries` or the review rework budget | task_id | `POST /runs/{id}/unblock`, or dismissed |
 | `repo_setup_suggested` | storage implemented (schema v9); **no producer yet**. Meant for a run with no `repo` that the operator might want bound | run_id | the operator approves or dismisses it |
 

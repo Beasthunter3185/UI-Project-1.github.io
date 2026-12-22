@@ -229,8 +229,8 @@ class RunCreate(Request):
 
     @model_validator(mode="after")
     def work_is_not_base(self):
-        if "orchestration" in self.spec:
-            raise ValueError("spec.orchestration is reserved")
+        if "orchestration" in self.spec or "loop_schema" in self.spec:
+            raise ValueError("spec.orchestration and spec.loop_schema are reserved")
         if self.branch is not None and self.branch == self.base_branch:
             raise ValueError("work branch must differ from base_branch")
         return self

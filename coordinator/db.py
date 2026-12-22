@@ -17,8 +17,12 @@ BUSY_TIMEOUT_MS = 5000
 REVIEW_WAITS = ("(IFNULL(json_type(t.payload, '$.review'), '') = 'true' AND EXISTS "
                 "(SELECT 1 FROM tasks p WHERE p.task_id = t.parent_task_id "
                 "AND p.status != 'done')) OR EXISTS (SELECT 1 FROM tasks a WHERE "
-                "a.task_id = json_extract(t.payload, '$.after_task_id') AND a.status != 'done')")
-# Also waits for payload.after_task_id (the contrarian waits for the tester).
+                "a.task_id = json_extract(t.payload, '$.after_task_id') AND a.status != 'done') "
+                # Also waits for payload.after_task_id (the contrarian waits for the tester),
+                # and for every task of the sub-loops in payload.depends_on (fan-out DAG).
+                "OR EXISTS (SELECT 1 FROM json_each(json_extract(t.payload, '$.depends_on')) d "
+                "JOIN tasks x ON x.run_id = t.run_id AND "
+                "json_extract(x.payload, '$.sub_loop_id') = d.value AND x.status != 'done')")
 
 def connect(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)

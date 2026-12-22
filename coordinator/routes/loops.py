@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter, Query, Request, Response
 
-from .. import actions, checkpoints, db, leases
-from ..loop_schema import ActionItem, ProgressRequest
+from .. import actions, checkpoints, db, fanout, leases
+from ..loop_schema import ActionItem, ProgressRequest, Trigger
 from .common import DASHBOARD, WORKER, tx
 
 router = APIRouter()
@@ -23,6 +23,12 @@ def resolve_action_item(action_id: str, request: Request):
     with tx(request) as conn:
         if not actions.exists(conn, action_id):
             raise leases.NotFound("unknown action item")
+        held = actions.open_trigger(conn, action_id)
+        # Only an item backed by a pending schema is protected; an orphan can be dismissed.
+        if held and held[0] == Trigger.SCHEMA_APPROVAL and held[1] and \
+                fanout.status(conn, held[1]) == "pending":
+            raise leases.LeaseError("a loop schema is approved or rejected, not dismissed: use "
+                                    "/runs/{id}/loop-schema/approve or /reject")
         actions.resolve_one(conn, action_id)
     return Response(status_code=204)
 

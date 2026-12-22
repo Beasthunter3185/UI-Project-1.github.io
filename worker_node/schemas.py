@@ -21,6 +21,13 @@ class TaskPayload(BaseModel):
     # comes from review_input, and the coordinator holds the task until after_task_id is done.
     reviews: dict[str, str] | None = None
     after_task_id: str | None = None
+    # Loop Schema fan-out (coordinator/fanout.py). The coordinator orders tasks by
+    # depends_on and picks reviewers from chain_roles; the worker only needs to accept them
+    # (sub_loop_id is what its progress reports name).
+    sub_loop_id: str | None = None
+    goal: str | None = None
+    chain_roles: list[str] | None = None
+    depends_on: list[str] | None = None
 
 
 class TaskResult(BaseModel):
