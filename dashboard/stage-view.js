@@ -4,7 +4,7 @@
   const TOGGLES = ["motion", "dust", "shrouds"];
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const changes = matchMedia("(prefers-reduced-motion: reduce)");
-  let st = OrbitalMotion.initial(), focusId = null, posed = null, size = "", last = null, raf = 0;
+  let st = OrbitalMotion.initial(), orbit = OrbitalOrbit.initial(), cloud = OrbitalCloud.initial(), focusId = null, posed = null, size = "", last = null, raf = 0;
 
   const now = () => Stage.coordinatorNow(App.limits, (performance.now() - App.limitsAt) / 1000, Date.now() / 1000);
   const map = (width, height) => Orbital.mapState(Stage.stageInput(App, providers, now()),
@@ -22,11 +22,16 @@
     if (!box.width || !App.loaded) return;
     const dpr = Math.min(devicePixelRatio || 1, 3), w = Math.round(box.width * dpr), h = Math.round(box.height * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    const scene = map(box.width, box.height), still = isStill();
+    const still = isStill(), placed = OrbitalOrbit.arrange(orbit, map(box.width, box.height), { dt, still, hold: OrbitalMotion.depth(st) });
+    const scene = placed.scene;
+    orbit = placed.state;
     if (size !== `${w}x${h}`) { st = { ...st, cam: null }; size = `${w}x${h}`; }  // A resize is a cut, not a flight.
     st = OrbitalMotion.step(st, scene, { focus: focusId, panel: panel(), dt, still });
+    // `at` is when the rates were fetched: old readings must not look new after a hidden tab.
+    cloud = OrbitalCloud.step(cloud, scene, { now: performance.now() / 1000, at: App.limitsAt / 1000, dt, still });
     const dots = $("dust").checked ? OrbitalDust.dust(scene, { time: st.t }) : [];
-    posed = OrbitalMotion.pose(scene, st, { dots, shrouds: $("shrouds").checked });
+    posed = OrbitalMotion.pose(scene, st, { dots, shrouds: $("shrouds").checked,
+      cloud: (s) => OrbitalCloud.dots(cloud, s, scene.k) });
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, box.width, box.height);

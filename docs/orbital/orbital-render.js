@@ -36,8 +36,11 @@
   // Extras that only OrbitalMotion.pose adds to a scene; a plain mapped scene has none of them.
   const shroudPrims = (o) => (o.shroud || []).map((s) => arc(o.x, o.y, s.r, s.r, { a0: s.a0, a1: s.a1, stroke: T.line, w: 2 }));
 
+  // cloud dots pass behind and in front of the satellite.
+  const swarmPrims = (s, front) => (s.swarm || []).filter((p) => p.front === front).map((p) => arc(p.x, p.y, p.r, p.r, { fill: T.active, op: p.op }));
+
   function telemetryPrims(s) {
-    const out = (s.swarm || []).map((p) => arc(p.x, p.y, p.r, p.r, { fill: T.active, op: p.op })), d = s.dot;
+    const out = swarmPrims(s, true), d = s.dot;
     if (!d) return out;
     out.push(arc(s.x, s.y, d.ring, d.ring, { stroke: T.orbit, w: 1, op: 0.6 * d.op }));
     if (d.tail > 0) out.push(arc(s.x, s.y, d.ring, d.ring, { a0: d.angle - d.tail, a1: d.angle, stroke: T[s.state], w: 2.4, op: d.op }));
@@ -71,11 +74,18 @@
       x1: e.tip.x + 6 * Math.cos(e.tip.angle + d), y1: e.tip.y + 6 * Math.sin(e.tip.angle + d) }));
   }
 
-  function satPrims(s, W) {
-    const off = s.state === "offline" || !s.enabled, dim = (l) => (s.loopOp == null ? l : l.map((p) => ({ ...p, op: (p.op == null ? 1 : p.op) * s.loopOp })));
-    const out = [...shroudPrims(s), ...dim(s.loops.flatMap((l) => loopPrims(l, false)))];
+  function bodyPrims(s) {
+    const off = s.state === "offline" || !s.enabled, fade = (l, by) => (by == null || by === 1 ? l : l.map((p) => ({ ...p, op: (p.op == null ? 1 : p.op) * by })));
+    const dim = (l) => fade(l, s.loopOp), far = s.depthOp != null && s.depthOp < 1; // depthOp: set by OrbitalOrbit.arrange.
+    const back = [...shroudPrims(s), ...dim(s.loops.flatMap((l) => loopPrims(l, false))), ...swarmPrims(s, false)], out = [];
     out.push(arc(s.x, s.y, s.r, s.r, { fill: T.panel, stroke: T[s.state], w: 2, dash: off ? [3, 4] : null }));
     out.push(...dim(s.loops.flatMap((l) => loopPrims(l, true))), ...telemetryPrims(s));
+    // A see-through orb would show what is behind it, so an opaque disc goes underneath.
+    return [...fade(back, s.depthOp), ...(far ? [arc(s.x, s.y, s.r, s.r, { fill: T.bg })] : []), ...fade(out, s.depthOp)];
+  }
+
+  function captionPrims(s, W) {
+    const out = [];
     if (s.captionOp < 0.02) return out;
     const names = s.loops.map((l) => l.id).join(", ");
     const lines = [s.label, s.text, names].map((v) => v.length > 24 ? v.slice(0, 23) + "\u2026" : v).filter(Boolean);
@@ -88,14 +98,17 @@
 
   // dots: optional output of OrbitalDust.dust, drawn behind everything.
   function primitives(scene, dots = []) {
-    const { hub, satellites, links, queue, edges, width, guide } = scene;
+    const { hub, links, queue, edges, width, guide } = scene;
+    // Far to near, then every caption on top. A plain mapped scene has no depth and keeps its order.
+    const deep = scene.satellites.some((s) => s.z != null), satellites = deep ? [...scene.satellites].sort((a, b) => a.z - b.z) : scene.satellites;
     return [
       ...dots.map((d) => arc(d.x, d.y, d.r, d.r, { fill: T[d.tone], op: Math.round(d.op * 1000) / 1000 })),
       ...(guide ? [arc(hub.x, hub.y, scene.Rx, scene.Ry, { ...guide, stroke: T.line, w: 1 })] : []),
       ...(queue.length ? [arc(hub.x, hub.y, scene.Qx, scene.Qy, { stroke: T.line, w: 1, dash: [3, 6] })] : []),
       ...edges.flatMap((c) => [...chainPrims(c, 1.7), ...(c.length > 16 ? tipPrims(c) : [])]),
       ...links.flatMap((c) => chainPrims(c)),
-      ...hubPrims(hub), ...satellites.flatMap((s) => satPrims(s, width)),
+      ...hubPrims(hub), ...(deep ? [...satellites.flatMap(bodyPrims), ...satellites.flatMap((s) => captionPrims(s, width))]
+        : satellites.flatMap((s) => [...bodyPrims(s), ...captionPrims(s, width)])),
       ...queue.flatMap((q) => [arc(q.x, q.y, q.r, q.r, { fill: T.bg, stroke: T.muted, w: 1.5 }),
         text(q.x, q.y + q.r + 14, q.id, { halo: true, op: q.captionOp })]),
     ];

@@ -1,65 +1,28 @@
-// Bead chains as Verlet points with a maximum spacing, pinned to the hub and the satellite. Pure:
-// step() returns a new chain. They stay near the mapper's arc. Constants: orbital-spec.md, section 10.
+// Bead chains: a ripple carried by Verlet points, laid on the mapper's arc. Pure. Only the ripple is
+// simulated, as px away from the arc with both ends at zero, so a moving satellite cannot jerk it.
+// Constants: orbital-spec.md, section 10.
 (function (root) {
-  const V = Object.freeze({ points: 12, h: 1 / 60, dtMax: 0.1, passes: 5, drag: 0.05, pull: 45, gravity: 70,
-    slack: 1.01, maxDev: 7, pluck: 1.2, gap: 0.3, smooth: 4 });
+  const V = Object.freeze({ points: 12, h: 1 / 60, dtMax: 0.05, drag: 0.03, wave: 200, pull: 6, pluck: 0.75, maxDev: 7, gap: 0.3, smooth: 4 });
+  const LAST = V.points - 1, HALF = V.points / 2;
 
-  // Resting points along the arc. An offline chain is two halves with the middle missing.
-  function restPoints(link, broken) {
-    const L = link.length, half = V.points / 2, edge = L * (1 - V.gap) / 2;
-    return Array.from({ length: V.points }, (_, i) => {
-      const s = !broken ? L * i / (V.points - 1) : i < half ? edge * i / (half - 1) : L - edge * (V.points - 1 - i) / (half - 1);
-      const { x, y } = link.at(s);
-      return { x, y };
-    });
-  }
+  const create = (state) => ({ state, w: new Array(V.points).fill(0), was: new Array(V.points).fill(0), acc: 0 });
 
-  function create(link, state) {
-    const broken = state === "offline", rest = restPoints(link, broken);
-    return { state, broken, rest, pts: rest.map((p) => ({ x: p.x, y: p.y, px: p.x, py: p.y })), acc: 0 };
-  }
-
-  const moved = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) > 0.5;
-
-  // off: how far the satellite end has drifted from its resting place.
-  function step(old, link, state, off, dt) {
-    const last = V.points - 1, broken = state === "offline", rest = restPoints(link, broken);
-    if (!old || old.broken !== broken || moved(old.rest[0], rest[0]) || moved(old.rest[last], rest[last])) return create(link, state);
-    const pts = old.pts.map((p) => ({ ...p })), half = V.points / 2;
-    if (old.state !== state) { // A state change plucks the chain once, and the wave dies away.
-      const dx = rest[last].x - rest[0].x, dy = rest[last].y - rest[0].y, c = Math.hypot(dx, dy) || 1;
-      for (let i = 1; i < 4; i++) { pts[i].px += dy / c * V.pluck; pts[i].py -= dx / c * V.pluck; }
-    }
-    let acc = old.acc + Math.min(Math.max(dt, 0), V.dtMax); // A long pause is never simulated in one go.
-    const joined = (i) => !broken || i !== half - 1;
-    const pin = () => {
-      Object.assign(pts[0], rest[0]);
-      pts[last].x = rest[last].x + off.x; pts[last].y = rest[last].y + off.y;
-    };
+  // Fixed 1/60 s steps, whatever the frame rate. The rest of a step stays in acc, and lay() blends it in.
+  function step(old, state, dt) {
+    if (!old) return create(state);
+    let { w, was } = old, acc = old.acc + Math.min(Math.max(dt, 0), V.dtMax);
+    if (old.state !== state) was = was.map((p, i) => p - (i > 0 && i < 4 ? V.pluck : 0)); // One ripple per change of state.
     for (; acc >= V.h - 1e-9; acc -= V.h) {
-      pts.forEach((p, i) => {
-        const u = i / last, tx = rest[i].x + off.x * u, ty = rest[i].y + off.y * u;
-        const vx = (p.x - p.px) * (1 - V.drag), vy = (p.y - p.py) * (1 - V.drag), h2 = V.h * V.h;
-        p.px = p.x; p.py = p.y;
-        p.x += vx + (tx - p.x) * V.pull * h2; p.y += vy + ((ty - p.y) * V.pull + V.gravity) * h2;
+      const next = w.map((p, i) => {
+        if (i === 0 || i === LAST) return 0;
+        const cut = state === "offline"; // The two pieces do not pull on each other.
+        const a = cut && i === HALF ? p : w[i - 1], b = cut && i === HALF - 1 ? p : w[i + 1];
+        const force = V.wave * (a + b - 2 * p) - V.pull * p;
+        return Math.min(V.maxDev, Math.max(-V.maxDev, p + (p - was[i]) * (1 - V.drag) + force * V.h * V.h));
       });
-      for (let n = 0; n < V.passes; n++) {
-        pin();
-        for (let i = 0; i < last; i++) if (joined(i)) {
-          const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1e-6;
-          const want = Math.hypot(rest[i + 1].x - rest[i].x, rest[i + 1].y - rest[i].y) * V.slack;
-          if (d <= want) continue; // A chain pulls but never pushes; pushing makes it buckle.
-          const m = (d - want) / d / 2;
-          a.x += dx * m; a.y += dy * m; b.x -= dx * m; b.y -= dy * m;
-        }
-      }
-      pts.forEach((p, i) => { // Hard limit, so a chain can never reach a caption.
-        const dx = p.x - rest[i].x, dy = p.y - rest[i].y, d = Math.hypot(dx, dy);
-        if (d > V.maxDev) { p.x = rest[i].x + dx * V.maxDev / d; p.y = rest[i].y + dy * V.maxDev / d; }
-      });
-      pin();
+      was = w; w = next;
     }
-    return { state, broken, rest, pts, acc };
+    return { state, w, was, acc: Math.max(0, acc) };
   }
 
   function curve(pts) { // Catmull-Rom through the points, so few of them still look round.
@@ -88,15 +51,20 @@
     };
   }
 
-  // Puts the mapper's beads on the moving chain. Shapes and counts stay the mapper's; only active
-  // beads travel, by `flow` px. Beads are evenly spaced along the chain as it lies now.
-  function lay(chain, link, flow) {
-    const { length: L, spacing: d, beads, state } = link, half = V.points / 2, edge = L * (1 - V.gap) / 2;
-    const paths = chain.broken ? [curve(chain.pts.slice(0, half)), curve(chain.pts.slice(half))] : [curve(chain.pts)];
+  // Puts the mapper's beads on the chain. arc: the arc as it is now. off: the satellite's bob, spread
+  // smoothly along the chain. Shapes and counts stay the mapper's; only active beads travel, by `flow` px.
+  function lay(chain, link, arc, off, flow) {
+    const { length: L, spacing: d, beads, state } = link, broken = state === "offline", edge = L * (1 - V.gap) / 2, mix = chain.acc / V.h;
+    const pts = chain.w.map((w, i) => {
+      const s = !broken ? L * i / LAST : i < HALF ? edge * i / (HALF - 1) : L - edge * (LAST - i) / (HALF - 1);
+      const p = arc.at(s), u = s / L, e = u * u * (3 - 2 * u), r = chain.was[i] + (w - chain.was[i]) * mix;
+      return { x: p.x - Math.sin(p.angle) * r + off.x * e, y: p.y + Math.cos(p.angle) * r + off.y * e };
+    });
+    const paths = broken ? [curve(pts.slice(0, HALF)), curve(pts.slice(HALF))] : [curve(pts)];
     const at = paths.map(sampler), f = (((flow / d + 0.5) % 1) + 1) % 1;
     return { ...link, paths, beads: beads.map((b, i) => {
       const s = state === "active" ? d * (i + f) : b.s;
-      const p = !chain.broken ? at[0](s / L) : s < L / 2 ? at[0](s / edge) : at[1]((s - L + edge) / edge);
+      const p = !broken ? at[0](s / L) : s < L / 2 ? at[0](s / edge) : at[1]((s - L + edge) / edge);
       return { ...b, ...p, s };
     }) };
   }

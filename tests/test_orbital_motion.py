@@ -66,10 +66,6 @@ assert(st.turn - held < 1e-4);
 const shrouded = M.pose(s, st, { shrouds: true }); assert(shrouded.hub.shroud.length === 3 && shrouded.satellites.every((x) => x.shroud.length === 3));
 assert.equal(M.pose(s, st).hub.shroud.length, 0);
 
-// Particles: more and faster with the rate, capped, gone when null or zoomed in.
-const count = (n, tps, o) => { const make = (th) => scene(n, tps, {}, th), x = play(make, 90, o); return M.pose(make(x.theta), x).satellites.reduce((a, q) => a + q.swarm.length, 0); };
-assert(count(1, 5) < count(1, 50) && count(1, 50) < count(1, 200)); assert(count(1, 1e6) <= 24 && count(8, 1e6) <= 96);
-assert.equal(count(3, null), 0); assert.equal(count(3, 0), 0); assert.equal(count(3, 200, { focus: "n1" }), 0);
 const dotAt = (tps) => { const a = play((th) => scene(2, tps, {}, th), 60, { focus: "n0" }); return [a, play((th) => scene(2, tps, {}, th), 30, { focus: "n0" }, a)].map((x) => x.dot.n0); };
 let [a, b] = dotAt(50); assert(Math.abs(((b - a + 9 * Math.PI) % (2 * Math.PI)) - Math.PI - G.omega(50)) < 1e-6);  // One second at omega(tps).
 [a, b] = dotAt(null); assert.equal(a, b);
@@ -82,34 +78,34 @@ assert.equal(M.hit(still, o.x + 21, o.y), "n2"); assert.equal(M.hit(still, still
 """
 
 CHAIN = SETUP + r"""
-const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
-// Pinned at both ends, near the resting arc, evenly beaded, for a minute of motion on 1 to 8 chains.
+const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y), size = (c) => Math.max(...c.w.map(Math.abs));
+// Pinned at both ends, close to the resting arc and without kinks, for a minute on 1 to 8 chains.
 for (const n of [1, 3, 8]) play((th) => scene(n, 40, {}, th), 1800, {}, undefined, (st, s) => {
   const p = M.pose(s, st);
   p.links.forEach((l, i) => {
-    const c = st.chains[l.id], sat = p.satellites[i], path = l.paths[0];
-    assert(dist(path[0], p.hub) - p.hub.outer < 3.5); assert(Math.abs(dist(path[path.length - 1], sat) - sat.r - 5) < 0.6);
-    c.pts.forEach((q, j) => assert(dist(q, c.rest[j]) <= K.V.maxDev + 1e-6));
-    for (let j = 2; j < c.pts.length; j++) {  // No kinks: neighbouring links stay nearly in line.
-      const a = Math.atan2(c.pts[j].y - c.pts[j - 1].y, c.pts[j].x - c.pts[j - 1].x), b = Math.atan2(c.pts[j - 1].y - c.pts[j - 2].y, c.pts[j - 1].x - c.pts[j - 2].x);
-      assert(Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.45, "kink " + (a - b));
+    const sat = p.satellites[i], path = l.paths[0];
+    assert(dist(path[0], p.hub) - p.hub.outer < 3.5); assert(Math.abs(dist(path.at(-1), sat) - sat.r - 5) < 3);
+    for (let j = 2; j < path.length; j++) {
+      const [a, b] = [j, j - 1].map((q) => Math.atan2(path[q].y - path[q - 1].y, path[q].x - path[q - 1].x));
+      assert(Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.2, "kink " + (a - b));
     }
-    for (let j = 1; j < c.pts.length; j++) { // Links may go slack but not stretch.
-      const ratio = dist(c.pts[j], c.pts[j - 1]) / dist(c.rest[j], c.rest[j - 1]); assert(ratio < 1.05 && ratio > 0.7, "length " + ratio); }
   });
 });
-// A long pause or a resize does not blow it up.
-let st = play((th) => scene(3, 40, {}, th), 60);
-st = M.step(st, scene(3, 40), { dt: 3600 }); st = M.step(st, scene(3, 40, {}, {}, { width: 1100, height: 620 }), { dt: DT });
-assert(st.chains.n0.pts.every((q, j) => dist(q, st.chains.n0.rest[j]) < 1e-6));
-// A state change sends a wave that dies away.
-const link = G.arcLink({ x: 0, y: 0 }, { x: 0, y: -200 }, 0.08), zero = { x: 0, y: 0 };
-let c = K.create(link, "idle"); for (let i = 0; i < 300; i++) c = K.step(c, link, "idle", zero, DT);
-const calm = c.pts.map((p) => ({ ...p })), away = () => Math.max(...c.pts.map((p, i) => dist(p, calm[i])));
-c = K.step(c, link, "active", zero, DT); let peak = 0; for (let i = 0; i < 20; i++) { c = K.step(c, link, "active", zero, DT); peak = Math.max(peak, away()); }
-assert(peak > 0.8, "wave " + peak); for (let i = 0; i < 300; i++) c = K.step(c, link, "active", zero, DT); 
-assert(Math.max(...c.pts.map((p) => Math.hypot(p.x - p.px, p.y - p.py))) < 1e-4 && away() < 0.05);  // Back in the same shape.
+// A state change sends one ripple that dies away. A long pause is not simulated.
+const ripple = (fps, sec, from = "idle") => { let c = K.step(K.step(null, from, 0), "active", 1 / fps), peak = 0;
+  for (let i = 1; i < Math.round(fps * sec); i++) { c = K.step(c, "active", 1 / fps); peak = Math.max(peak, size(c)); } return [c, peak]; };
+assert(ripple(60, 1)[1] > 1.5 && ripple(60, 1)[1] < K.V.maxDev, "ripple " + ripple(60, 1)[1]); assert(size(ripple(60, 8)[0]) < 0.02);
+let c = K.step(ripple(60, 0.2)[0], "active", 3600); assert(c.acc < K.V.h);
+for (let i = 0; i < 400; i++) { c = K.step(c, i % 2 ? "idle" : "active", DT); assert(size(c) <= K.V.maxDev); } // Even when it flaps.
+// The same picture at any frame rate, and small steps between frames.
+const arcs = G.arcLink({ x: 0, y: 0 }, { x: 0, y: -200 }, 0.08), link = { ...G.chain(arcs, "active") }, zero = { x: 0, y: 0 };
+const laid = (k) => K.lay(k, link, arcs, zero, 0).paths[0];
+for (const sec of [0.5, 1]) for (const fps of [30, 144]) laid(ripple(fps, sec)[0]).forEach((p, i) => assert(dist(p, laid(ripple(60, sec)[0])[i]) < 1e-6, `${fps} fps`));
+c = K.step(K.step(null, "idle", 0), "active", 0); let was = laid(c), jump = 0;
+for (let i = 0; i < 288; i++) { c = K.step(c, "active", 1 / 144); const now = laid(c); jump = Math.max(jump, ...now.map((p, j) => dist(p, was[j]))); was = now; }
+assert(jump < 0.45, "jump " + jump); // Without blending, frames alternate between nothing and a whole step.
 
+let st;
 // Offline: two pieces with a real gap, and the orb does not drift.
 const off = (th) => scene(2, null, { online: false }, th); st = play(off, 200);
 const s = off({}), p = M.pose(s, st), l = p.links[0]; assert.equal(l.paths.length, 2);

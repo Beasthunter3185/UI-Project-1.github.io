@@ -18,7 +18,7 @@ ASSET_NAMES = ("dashboard.css", "core.js", "stage.js", "inspector.js", "stage-vi
 # Served from docs/orbital, their only copy, so the dashboard and the reference cannot drift.
 ORBITAL_DIR = BASE_DIR.parent / "docs" / "orbital"
 ORBITAL_NAMES = ("orbital-geometry.js", "orbital-render.js", "orbital-dust.js",
-                 "orbital-chain.js", "orbital-motion.js")
+                 "orbital-chain.js", "orbital-motion.js", "orbital-orbit.js", "orbital-cloud.js")
 
 
 def load_config(path: Path | None = None) -> dict:

@@ -1,6 +1,6 @@
 # Orbital telemetry spec (version 1)
 
-Status: used live by the dashboard's Stage tab (section 11). The files here also work on their own with sample data. Tokens/sec comes from the coordinator (see [Tokens/sec](#tokenssec)).
+Status: used live by the dashboard's Stage tab (section 13). The files here also work on their own with sample data. Tokens/sec comes from the coordinator (see [Tokens/sec](#tokenssec)).
 
 | File | Role |
 |---|---|
@@ -8,6 +8,7 @@ Status: used live by the dashboard's Stage tab (section 11). The files here also
 | `orbital-render.js` | Geometry to one list of primitives, then SVG markup or Canvas 2D. |
 | `orbital-dust.js` | Optional seeded dust behind the stage. Decoration only. |
 | `orbital-motion.js`, `orbital-chain.js` | Optional motion on top of the geometry (section 10). Pure. |
+| `orbital-orbit.js`, `orbital-cloud.js` | Optional uneven orbit and dot cloud (sections 11 and 12). Pure. |
 | `orbital-reference.svg` | Generated diagram. Rebuild with `node docs/orbital/build-svg.js`. |
 | `orbital-reference.html` | Live Canvas version in the five-tab shell. Open it from disk; `?state=blocked&tab=dag&motion=0&dust=0` presets it. |
 | `fixtures.js` | Invented sample states in the API's response shapes. |
@@ -274,7 +275,7 @@ dots. `time` is `clock.flow / 14`, which stops with the clock, so reduced motion
 
 `OrbitalMotion.step(state, scene, options)` advances the motion and `pose(scene, state, options)` returns the scene in screen px,
 ready for `OrbitalRender.primitives`. Both are pure and sit on top of the mapper, which does not change. With `still: true`
-(reduced motion, Motion switched off, or old data) positions are exactly the mapper's and focusing is a cut.
+(reduced motion, Motion switched off, or old data) positions are exactly those of the scene it was given and focusing is a cut.
 
 ```
 bob_i(t)  = (sum a sin(w t + phase_i), same for y)            always under 3 px; none when offline; captions stay put
@@ -282,22 +283,71 @@ dust      = C + (1 + 0.02 sin 0.5 t)(p - C)                   the state rings do
 camera    x, y, zoom: critically damped spring, 6 /s, solved exactly, so it cannot overshoot from rest or blow up
 zoom      = clamp(what fits the orbit and caption in the space the inspector leaves, 1.15, 2.6)
 shroud    3 arcs, duty 0.68, 0.12 rad/s * (1 - focus)         hairline colour only: never a state
-particles = min(24, 96 / working satellites) * omega / omega_max, at omega rad/s, fading with (1 - focus)
 dot       one per focused satellite, at omega rad/s           omega from section 3
 ```
 
-**Chains** (`orbital-chain.js`). Twelve Verlet points per hub link, 1/60 s steps, five passes per step, at most 0.1 s simulated
-per frame. Links pull but never push. A weak spring towards the section 4 arc keeps the bow, and no point may leave it by more
-than 7 px. A change of state plucks the chain once. Offline chains are two pieces with the middle 30% missing.
-Bead shapes and counts are the mapper's.
+**Chains** (`orbital-chain.js`). Only the ripple is simulated: twelve Verlet values per hub link, each a distance in px from the
+section 4 arc, with both ends held at zero.
 
-**Rates.** Beads, orbs, particles and the dot move only when tokens/sec was measured. Null or zero holds them still, and the
+```
+w_i'' = 200 (w_{i-1} + w_{i+1} - 2 w_i) - 6 w_i               3% damping per step, |w| <= 7 px
+steps = fixed 1/60 s; at most 0.05 s per frame; the drawn shape is blended between the last two steps
+point = arc(s_i) + normal * w_i + bob * (3u^2 - 2u^3)         u = s_i / length
+```
+
+The bob and the orbit are added when drawing, so a moving satellite never pulls on the simulation, and the picture does not depend
+on the frame rate. A change of state sends one ripple. Offline chains are two pieces with the middle 30% missing.
+Bead shapes are the mapper's.
+
+**Rates.** Beads, orbs and the focus dot move only when tokens/sec was measured. Null or zero holds them still, and the
 text says "tok/s n/a" for null. A rate arrives when a call finishes and lasts 30 s, so a long call is still while it runs.
+The dot cloud (section 12) is the one exception.
 While a satellite is focused its sub-loop orbs dim and stop, because the rate belongs to the node and not to one sub-loop.
 
-## 11. In the dashboard
+## 11. Uneven orbit with depth
 
-`dashboard/server.py` serves the mapper, renderer, dust and motion modules straight from this directory. `dashboard/stage.js`
+`OrbitalOrbit.arrange(state, scene, { dt, hold, still })` returns `{ state, scene }`: the mapper's scene with its satellites, links,
+queue and dependency arcs moved. It is pure and leaves the mapper's scene as it was. The reference SVG and page show the plain mapper.
+
+```
+gap_i  = (2 pi / n) (1 + d_i)        d from a golden-ratio sequence, mean 0, smallest -0.3 (50.4 degrees for five)
+angle  = slot_i + turn               one shared turn in 8 minutes, so the gaps never close
+z      = sin(angle)                  1 is nearest, at the bottom of the stage
+scale  = 1 + 0.08 z                  opacity 0.8 to 1; captions keep full opacity
+```
+
+- **Below 600 px** there is no turn, only a sway of 10 degrees either way in 60 s. The smallest gap is 88% of an even one and opacity
+  stays above 0.9. With 7 or 8 satellites the sway is 2 degrees and the gaps almost even, because the captions need the room.
+- `guide` is null: no perimeter ring. The dashed queue ring is drawn only while a sub-loop waits.
+- Satellites are drawn far to near, then all captions. Captions change sides by fading out and in.
+- `hold` (0 to 1) stops the turn while a satellite is focused.
+- Joins and layout changes glide on a critically damped spring (2.4 /s). A resize, or `still`, goes straight to the end.
+- A link keeps its bead count while its length changes, within 0.7 to 1.45 of the usual spacing.
+- A dependency arc meets an orbit on the side facing its other end, and changes its bow only when the other side is clearly right.
+
+## 12. Tokens/sec dot cloud
+
+`OrbitalCloud.step(state, scene, { now, at, dt, still })` and `dots(state, satellite, k)`. `now` is a real clock and `at` is when the
+rates were fetched on that clock.
+
+```
+held   = highest rate measured in the last 30 s
+count  = min(round(held), 48, 120 / satellites with dots)     half as many below 600 px: at most 24 each, 60 in all
+speed  = omega(held)                                          section 3
+after 30 s without a measurement: count and speed both times 1 - (idle - 30) / 20
+```
+
+- A reading counts while the satellite is active, or when the rate went up. The server's rate falls on its own as a finished call
+  leaves its 30 s window, so a falling rate alone is not slower work and removes no dots until 30 s have passed.
+- Dots come at 12 /s and go at 6 /s, each growing or fading over 0.6 s. An offline satellite loses its dots in about 3 s.
+- After more than 2 s without a frame (hidden tab) the settled cloud is shown at once.
+- Without motion the cloud is not drawn. In focus it fades into the single dot.
+- **The cloud is a trace of recent work, not a reading.** It can show dots while the rate is null. It is a little dimmer then,
+  and no text is ever taken from it: labels come from the API alone.
+
+## 13. In the dashboard
+
+`dashboard/server.py` serves the mapper, renderer, dust, motion, orbit and cloud modules straight from this directory. `dashboard/stage.js`
 builds the mapper's input from the live API, `stage-view.js` draws it and `inspector.js` shows the focused satellite. They
 follow the shell in section 7, with these additions:
 
