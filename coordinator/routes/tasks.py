@@ -2,8 +2,10 @@
 
 from fastapi import APIRouter, Request
 
-from .. import hierarchy, leases, outcomes, removal, repos, runtime_keys, schematic_local
-from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, ReplyRequest, Task,
+from .. import hierarchy, leases, outcomes, removal, repo_listing, repos, runtime_keys, \
+    schematic_local
+from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, ListingReport,
+                      ReplyRequest, Task,
                       TaskCreate, UploadLease, UploadLeaseRequest, Verdict, VerdictRequest)
 from .common import ANY_ROLE, DASHBOARD, WORKER, tx
 
@@ -24,9 +26,9 @@ def claim(body: ClaimRequest, request: Request):
         task, lease = leases.claim(conn, body.node_id, body.repos)
         source = outcomes.review_input(conn, task) if task else None
         repo = repos.assignment(conn, task)
-        reply = schematic_local.is_reply(conn, task)
+        reply, listing = schematic_local.is_reply(conn, task), repo_listing.job(conn, task)
     return ClaimResponse(task=task, lease=lease, review_input=source, repo=repo,
-                         schematic_reply=reply)
+                         schematic_reply=reply, listing=listing)
 
 
 @router.get("/tasks/{task_id}", response_model=Task, dependencies=ANY_ROLE)
@@ -54,7 +56,8 @@ def fail(task_id: str, body: FailRequest, request: Request):
     with tx(request) as conn:
         leases.require_running(conn, task_id, body.node_id, body.lease_id)
         task, reason = leases.get_task(conn, task_id), runtime_keys.snippet(body.reason)
-        if schematic_local.failed(conn, task, reason) or hierarchy.step(conn, task, reason):
+        if schematic_local.failed(conn, task, reason) or repo_listing.failed(conn, task, reason) \
+                or hierarchy.step(conn, task, reason):
             return leases.get_task(conn, task_id)
         return outcomes.record_verdict(conn, task_id, verdict=Verdict.FAIL,
                                        **body.model_dump())
@@ -65,6 +68,13 @@ def reply(task_id: str, body: ReplyRequest, request: Request):
     """The answer to a schematic. Ends the task; it can only add text or a draft version."""
     with tx(request) as conn:
         return schematic_local.reply(conn, task_id, **body.model_dump())
+
+
+@router.post("/tasks/{task_id}/listing", response_model=Task, dependencies=WORKER)
+def listing(task_id: str, body: ListingReport, request: Request):
+    """The file names of a repo. Ends the task."""
+    with tx(request) as conn:
+        return repo_listing.finish(conn, task_id, **body.model_dump())
 
 
 @router.post("/tasks/{task_id}/upload-lease", response_model=UploadLease, dependencies=WORKER)

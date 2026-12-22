@@ -2,19 +2,18 @@
 
 POST /schematics/{id}/generate stores a pending message; this loop answers it. One reply is
 written at a time and it fills a planner slot (limits.py). The saved planner list, or critic
-list for a critique, decides the model and is tried from the top. The model sees the chat and
-the draft and nothing else: the coordinator has no access to repo files. Its answer is only
+list for a critique, decides the model and is tried from the top. The model sees the chat,
+the draft and at most file names (schematic_prompt.py), never file contents. Its answer is only
 text or a new draft version; it cannot freeze, hand off or start anything. An `ollama` entry
 is answered by the PC (schematic_local.py); cloud entries need the session's or repo's consent.
 """
 
 import asyncio
-import json
 import logging
 import time
 
-from . import (app_config, hierarchy, limits, prompt_budget, providers, repos,
-               runtime_keys, schematic_local, schematic_replies, schematics)
+from . import (app_config, hierarchy, limits, model_options, prompt_budget, providers,
+               runtime_keys, schematic_local, schematic_prompt, schematic_replies, schematics, sources)
 from .errors import LeaseError
 from .provider_client import (ProviderBusy, ProviderRateLimited, ProviderRejected,
                               ProviderUnavailable, complete)
@@ -22,21 +21,6 @@ from .role_models import LOCAL, dump
 
 log = logging.getLogger(__name__)
 POLL_SECONDS = 1.0
-RULES = ("You help plan a software task before anyone starts it. You cannot see the code or run "
-         "anything, so say what you assume instead of inventing file contents.")
-ASK = {
-    "chat": "Reply to the last message. Be brief and concrete, and ask what you need to know.",
-    "critique": ("Argue against the current draft: missing parts, wrong order, unsafe "
-                 "assumptions, untestable goals. List the most serious problems first."),
-    "draft": (
-        "Write the plan as one JSON object and nothing else:\n"
-        '{"summary": "...", "parts": [{"id": "lower-case-id", "goal": "...", '
-        '"files": ["relative/path.py"], "invariants": ["..."], "risks": ["..."], '
-        '"checks": ["pytest"], "depends_on": [], '
-        '"roles": ["developer", "tester", "contrarian"]}], "open_questions": ["..."]}\n'
-        "1 to 20 parts. checks may only hold: " + ", ".join(app_config.CHECK_NAMES) + ". "
-        "depends_on holds ids of other parts, at most one each if the plan is for a repo."),
-}
 
 
 def _models(conn, mode: str) -> tuple[str, list[dict]]:
@@ -47,10 +31,11 @@ def _models(conn, mode: str) -> tuple[str, list[dict]]:
 
 
 def _check_privacy(conn, session) -> None:
-    if session.repo_id and not session.allow_cloud \
-            and not repos.row(conn, session.repo_id)["allow_cloud_review"]:
-        raise providers.ProviderConflict("this repo does not allow cloud reviewers; the session "
-                                         "needs allow_cloud to send its chat to a cloud model")
+    kept = sources.private(sources.rows(conn, session.session_id))
+    if kept:
+        raise providers.ProviderConflict(
+            f"the repo {', '.join(kept)} does not allow cloud reviewers, and the plan has no "
+            "allow_cloud for it, so its chat stays on the PC")
 
 
 def _check_entry(conn, session, role: str, choice: dict) -> dict:
@@ -102,27 +87,12 @@ def fail_interrupted(conn) -> None:
                  "AND task_id IS NULL", (time.time(),))
 
 
-def _prompt(conn, message, limit: int, chat_limit: int | None = None) -> str:
-    """Raises ProviderConflict, so the next list entry is tried, if the plan does not fit."""
-    session = schematics.get(conn, message["session_id"])
-    # A plan a model wrote is in the draft already; repeating it would push out real messages.
-    chat = "\n\n".join(
-        f"{m.role}: " + (f"(wrote plan version {m.draft_version})" if m.draft_version else m.content)
-        for m in schematics.messages(
-        conn, session.session_id) if m.status == "done" and m.content)
-    saved = schematics.draft(conn, session.session_id, message["base_version"])
-    plan = json.dumps(saved.draft.model_dump(mode="json", exclude={"parts": {
-        "__all__": {"role_models"}}}), separators=(",", ":"), ensure_ascii=False) if saved else "none yet"
-    try:
-        prompt, dropped = prompt_budget.fit(
-            f"{RULES}\n\nTask: {session.title}\n\nCurrent draft: {plan}\n\nConversation:\n",
-            chat, f"\n\n{ASK[message['mode']]}", limit, chat_limit)
-    except prompt_budget.PromptTooLarge as exc:
-        raise providers.ProviderConflict(str(exc)) from None
-    # Still pending, so it may change; the last model asked is the one whose value stays.
-    conn.execute("UPDATE schematic_messages SET dropped_chars = ? WHERE message_id = ?",
-                 (dropped, message["message_id"]))
-    return prompt
+def _options(app, conn, message: dict) -> dict:
+    """The models this reply may suggest. Only a plan can carry suggestions."""
+    if message["mode"] != "draft":
+        return {}
+    return model_options.build(conn, app.state.model_cache, [
+        r["repo_id"] for r in sources.rows(conn, message["session_id"])])
 
 
 def _claim(conn):
@@ -145,14 +115,16 @@ def _open_route(app, conn, message: dict, role: str, choice: dict):
     row = providers.get_row(conn, route["provider_id"])
     if row["provider_id"] in app.state.limits.skip(conn):
         raise ProviderBusy
-    prompt = _prompt(conn, message, prompt_budget.CLOUD_LIMIT, prompt_budget.CLOUD_CHAT)
+    prompt = schematic_prompt.build(conn, message, _options(app, conn, message),
+                                    prompt_budget.CLOUD_LIMIT, prompt_budget.CLOUD_CHAT)
     return route, runtime_keys.effective(row), prompt, runtime_keys.resolve_key(
         row, app.state.settings.master_key)
 
 
-def _hand_to_pc(conn, message: dict, role: str, choice: dict, passed: list[dict]) -> None:
+def _hand_to_pc(app, conn, message: dict, role: str, choice: dict, passed: list[dict]) -> None:
     _check_entry(conn, schematics.get(conn, message["session_id"]), role, choice)
-    prompt = _prompt(conn, message, prompt_budget.LOCAL_LIMIT)
+    prompt = schematic_prompt.build(conn, message, _options(app, conn, message),
+                                    prompt_budget.LOCAL_LIMIT)
     schematic_local.queue(conn, message, prompt, choice, passed)
 
 
@@ -172,7 +144,8 @@ async def _answer(app, message: dict, role: str, choices: list[dict]):
         pid = choice["provider_id"]
         try:
             if pid == LOCAL:
-                await asyncio.to_thread(step, _hand_to_pc, message, role, choice, passed)
+                await asyncio.to_thread(step, lambda conn: _hand_to_pc(
+                    app, conn, message, role, choice, passed))
                 return None
             route, row, prompt, key = await asyncio.to_thread(
                 step, lambda conn: _open_route(app, conn, message, role, choice))

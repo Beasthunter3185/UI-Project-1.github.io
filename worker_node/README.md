@@ -70,7 +70,15 @@ counts as a `FAIL`.
 - **Dashboard OFF:** the coordinator requeues the task at once. The worker learns
   of it at its next heartbeat, so the model may run up to 20 s longer.
 - **Ctrl+C:** releases leases and leaves the node OFF.
-- **Crash, closed window or lost network:** the lease expires after 60 s.
+- **Crash or closed window:** the lease expires after 60 s. The worker starts with compute OFF,
+  unless you allowed restarts on the Nodes tab; then its first heartbeat turns it on again.
+- **Lost network:** the lease expires after 60 s, but the model may finish its answer for up to
+  30 minutes. The text is kept in `output/answers/` and used when the task comes back. No
+  repository file is written and no check runs in that time, and the off switch cannot reach
+  the PC until the network is back.
+
+While compute is ON the worker asks Windows not to sleep when idle. Starting the worker at logon
+is described in `docs/long-runs.md`.
 
 GPU memory is read from `nvidia-smi`, `rocm-smi` or the Windows display driver
 registry. If none works, `vram_mb` is reported as null.

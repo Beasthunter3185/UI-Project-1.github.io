@@ -182,7 +182,7 @@ def test_v11_database_gains_the_table_and_keeps_its_data(tmp_path):
         conn.execute("PRAGMA user_version = 11")
     for _ in range(2):
         with Database(path).transaction() as conn:
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 17
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 18
             assert conn.execute("SELECT COUNT(*) FROM token_usage").fetchone()[0] == 0
             assert conn.execute("SELECT node_id FROM nodes").fetchone()[0] == "pc"
 

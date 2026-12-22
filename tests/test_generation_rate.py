@@ -104,7 +104,7 @@ def test_a_v15_database_gains_the_columns_and_keeps_its_rows(client, app, tmp_pa
         conn.execute("PRAGMA user_version = 15")
     for _ in range(2):  # Repeating it is harmless.
         with Database(path).transaction() as conn:
-            assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 17
+            assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 18
             assert conn.execute("SELECT allowed_files FROM tasks").fetchone()[0] is None  # Still unrestricted.
             row = conn.execute("SELECT * FROM schematic_messages").fetchone()
             assert (row["content"], row["fallbacks"], row["task_id"]) == ("hi", "[]", None)

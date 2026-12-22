@@ -123,18 +123,23 @@ def _move(conn, task, choice: dict, reason: str) -> None:
                  to_backend=route["backend"], reason=reason[:300])
 
 
+def below(conn, task, cooling=(), wait: bool = True) -> dict | None:
+    """The next usable entry after the task's current one."""
+    run = db.run_row(conn, task.run_id) if task.run_id else None
+    choices = wanted(run, task.role, task.payload)
+    place = _place(choices, task)
+    if place is None:
+        return None  # No list, or the task was given a route of its own.
+    return pick(conn, task.role, choices[place + 1:], repo_of(conn, run), cooling, wait)
+
+
 def step(conn, task, reason: str, cooling=(), wait: bool = True) -> bool:
     """Move a task to the next usable entry and queue it. False: the list has no more.
 
     It costs no retry: a list is short and is only walked downwards within one attempt.
     """
     from . import leases  # Imported here: leases itself uses this module.
-    run = db.run_row(conn, task.run_id) if task.run_id else None
-    choices = wanted(run, task.role, task.payload)
-    place = _place(choices, task)
-    if place is None:
-        return False  # No list, or the task was given a route of its own.
-    choice = pick(conn, task.role, choices[place + 1:], repo_of(conn, run), cooling, wait)
+    choice = below(conn, task, cooling, wait)
     if choice is None:
         return False
     if task.status == TaskStatus.LEASED:

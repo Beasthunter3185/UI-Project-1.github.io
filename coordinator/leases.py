@@ -8,8 +8,8 @@ import sqlite3
 import time
 import uuid
 
-from . import (actions, checkpoints, db, file_scope, gates, hierarchy, providers, repos, routing,
-               runtime_keys)
+from . import (actions, checkpoints, db, file_scope, gates, hierarchy, providers, reassign, repos,
+               routing, runtime_keys)
 from .db import add_event
 from .errors import LeaseError, NotFound
 from .loop_schema import Trigger
@@ -42,8 +42,9 @@ def requeue(conn: sqlite3.Connection, lease: sqlite3.Row, reason: str) -> None:
     # Partial work is discarded, so the next holder restarts from the first stage.
     conn.execute(
         "UPDATE tasks SET status = ?, stage = ?, claimed_by = NULL, claimed_at = NULL, "
-        "lease_id = NULL WHERE task_id = ?",
-        (TaskStatus.QUEUED, Stage.FAN_OUT, lease["task_id"]),
+        "lease_id = NULL, dropped_by = ? WHERE task_id = ?",
+        (TaskStatus.QUEUED, Stage.FAN_OUT,
+         lease["node_id"] if reason in OFFLINE_REASONS else None, lease["task_id"]),
     )
     add_event(conn, "task.requeued", task_id=lease["task_id"],
               node_id=lease["node_id"], reason=reason)
@@ -72,6 +73,7 @@ def register(conn: sqlite3.Connection, node_id: str, hardware: dict,
              backend: str | None = None, vram_mb: int | None = None) -> Node:
     # A (re)starting worker holds no jobs and must be switched ON again explicitly.
     release_node(conn, node_id, "node_registered")
+    reassign.restarted(conn, node_id)
     meta = {"active_model": active_model, "backend": backend,
             "vram_mb": gpu_vram(hardware) if vram_mb is None else vram_mb}
     db.upsert_node(conn, node_id, hardware, time.time(), meta)
@@ -83,7 +85,8 @@ def register(conn: sqlite3.Connection, node_id: str, hardware: dict,
 
 def set_compute(conn: sqlite3.Connection, node_id: str, enabled: bool) -> Node:
     get_node(conn, node_id)
-    conn.execute("UPDATE nodes SET compute_enabled = ? WHERE node_id = ?", (enabled, node_id))
+    conn.execute("UPDATE nodes SET compute_enabled = ?, resume_until = CASE WHEN ? THEN resume_until "
+                 "END WHERE node_id = ?", (enabled, enabled, node_id))  # Off ends overnight.py.
     if not enabled:
         release_node(conn, node_id, "compute_disabled")
     add_event(conn, "node.compute", node_id=node_id, enabled=enabled)
@@ -128,7 +131,7 @@ def heartbeat(conn: sqlite3.Connection, node_id: str, lease_ids: list[str],
 
 
 def claim(conn: sqlite3.Connection, node_id: str, folders=()):
-    """Lease the oldest queued task to the node, or return (None, None)."""
+    """Lease the next queued task (claim_order.py) to the node, or return (None, None)."""
     expire_stale(conn)
     if not get_node(conn, node_id).compute_enabled:
         raise LeaseError("compute is disabled for this node")

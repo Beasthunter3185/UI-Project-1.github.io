@@ -83,6 +83,7 @@ class Node(BaseModel):
     active_model: str | None = None
     backend: str | None = None
     vram_mb: int | None = None
+    resume_until: float | None = None  # Until then a restart turns compute on again.
 
 
 class NodeStatus(Node):
@@ -115,6 +116,7 @@ class Task(Routing):
     run_id: str | None = None
     role: str | None = None
     parent_task_id: str | None = None
+    failures: int = 0  # Rejected attempts so far.
     attempt: int = 0
     verdict: str | None = None
     claimed_by: str | None = None

@@ -152,7 +152,7 @@ def test_an_approval_is_only_for_the_plan_that_was_shown(env):
     run_id = new_run(client)
     path = f"/runs/{run_id}/loop-schema"
     assert get(client, path) == {"run_id": run_id, "status": "none", "schema": None, "digest": None,
-                                 "repo": None, "models": {}, "warnings": []}
+                                 "repo": None, "models": {}, "new_files": {}, "warnings": []}
     submit(client, run_id)
     shown = get(client, path)["digest"]
     assert get(client, path)["digest"] == shown

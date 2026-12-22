@@ -74,10 +74,11 @@
     const [nodes, list, limits, items, runs, blocked] = await Promise.all(
       ["/nodes", "/providers", "/limits", "/action-items", "/runs?limit=15",
        "/runs?stage=BLOCKED&limit=200"].map((path) => api(path)));
+    const waiting = await api("/nodes/waiting").catch(() => []);  // An older coordinator has none.
     const limitsAt = performance.now(), id = Stage.chooseRun(runs, App.pinned ? App.runId : null);
     const [run, held] = id ? await Promise.all([api(`/runs/${encodeURIComponent(id)}`),
       api(`/runs/${encodeURIComponent(id)}/loop-schema`).catch(() => null)]) : [null, null];
-    Object.assign(App, { nodes, limits, limitsAt, items, runs, run, runId: id,
+    Object.assign(App, { nodes, waiting, limits, limitsAt, items, runs, run, runId: id,
       blocked: blocked.filter((r) => r.stage === "BLOCKED"),  // An older coordinator ignores the filter.
       schema: held && held.schema, loaded: true, staleSince: null });
     syncProviders(list);

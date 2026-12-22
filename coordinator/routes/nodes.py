@@ -2,9 +2,9 @@
 
 from fastapi import APIRouter, Request
 
-from .. import leases, usage_store
+from .. import leases, overnight, reassign, usage_store
 from ..routing import CLOUD_NODE
-from ..models import (ComputeRequest, HeartbeatRequest, HeartbeatResponse, Node,
+from ..models import (ComputeRequest, HeartbeatRequest, HeartbeatResponse, Node, OvernightRequest,
                       RegisterRequest, RolesUpdate)
 from .common import DASHBOARD, WORKER, tx
 
@@ -34,6 +34,7 @@ def list_nodes(request: Request):
              dependencies=WORKER)
 def heartbeat(node_id: str, body: HeartbeatRequest, request: Request):
     with tx(request) as conn:
+        overnight.resume(conn, _external(node_id))
         enabled, active = leases.heartbeat(conn, _external(node_id), **body.model_dump())
     return HeartbeatResponse(compute_enabled=enabled, active_lease_ids=active)
 
@@ -42,6 +43,20 @@ def heartbeat(node_id: str, body: HeartbeatRequest, request: Request):
 def set_compute(node_id: str, body: ComputeRequest, request: Request):
     with tx(request) as conn:
         return leases.set_compute(conn, _external(node_id), body.enabled)
+
+
+@router.post("/nodes/{node_id}/overnight", response_model=Node, dependencies=DASHBOARD)
+def set_overnight(node_id: str, body: OvernightRequest, request: Request):
+    """Let this PC turn compute on again after a restart, for some hours."""
+    with tx(request) as conn:
+        return overnight.allow(conn, _external(node_id), body.hours)
+
+
+@router.get("/nodes/waiting", response_model=list[reassign.Waiting], dependencies=DASHBOARD)
+def waiting(request: Request):
+    """Queued work that no PC can take now, and whether it will move to a cloud model."""
+    with tx(request) as conn:
+        return reassign.waiting(conn, request.app.state.limits.cooling())
 
 
 @router.patch("/nodes/{node_id}/roles", response_model=Node, dependencies=DASHBOARD)

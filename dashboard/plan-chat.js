@@ -17,13 +17,6 @@
     } catch (e) { return text; }
   }
 
-  // Who may read the chat. The coordinator enforces it (schematic_planner._check_privacy).
-  function privacy(repo, allowCloud) {
-    if (!repo) return "No repo: any model in your planning list may read this chat, cloud ones included.";
-    return repo.allow_cloud_review || allowCloud ? "Cloud models in your planning list may read this chat."
-      : "This chat stays on your PC. Cloud models in your planning list are skipped.";
-  }
-
   // The mode to ask for again when the last turn has no answer, else null.
   function unanswered(messages) {
     const last = messages[messages.length - 1];
@@ -52,7 +45,7 @@
   }
 
   const STATUS = { open: "Being planned", frozen: "Frozen, not started", handed_off: "Handed off", archived: "Archived" };
-  const pure = { problem, privacy, unanswered, turn, STATUS };
+  const pure = { problem, unanswered, turn, STATUS };
   if (typeof module !== "undefined" && module.exports) { module.exports = pure; return; }
 
   // --- page ---------------------------------------------------------------------
@@ -84,7 +77,7 @@
   function showPrivacy() {
     const repo = repoOf($("planRepo").value);
     $("planCloudRow").hidden = !repo || repo.allow_cloud_review;  // Nothing to decide otherwise.
-    say("planPrivacy", privacy(repo, $("planCloud").checked));
+    say("planPrivacy", PlanSources.privacy(repo ? [{ ...repo, allow_cloud: $("planCloud").checked }] : []));
   }
 
   function drawTurn(m) {
@@ -100,11 +93,11 @@
   }
 
   function drawOpen() {
-    const s = session, waiting = s.messages.some((m) => m.status === "pending"), open = s.status === "open";
-    renderIf("planHead", [s.title, s.status, s.repo_id, repos], () => {
-      const repo = repoOf(s.repo_id);
+    const s = session = { sources: [], ...session };  // An older coordinator sends none.
+    const waiting = s.messages.some((m) => m.status === "pending"), open = s.status === "open";
+    renderIf("planHead", [s.title, s.status, s.sources], () => {
       say("planName", s.title);
-      say("planInfo", `${STATUS[s.status]}. ${repo ? "Repo " + repo.name + ". " : ""}${privacy(repo, s.allow_cloud)}`);
+      say("planInfo", `${STATUS[s.status]}. ${PlanSources.privacy(s.sources)}`);
     });
     renderIf("planChat", [s.session_id, s.messages, names()], () => {
       const box = $("planChat");
@@ -118,7 +111,8 @@
     say("planRetry", again === "draft" ? "Write the plan again" : again === "critique" ? "Critique again" : "Get a reply");
     for (const id of ["planSend", "planWrite", "planCritique", "planRetry"]) $(id).disabled = busy || waiting;
     $("planCritique").disabled = busy || waiting || !s.latest_version;
-    PlanDraft.show(s, repoOf(s.repo_id), waiting);
+    PlanSources.show(s, repos);
+    PlanDraft.show(s, waiting);
   }
 
   // Called by every poll while the tab is open, and after each action.
@@ -147,8 +141,8 @@
     openId = id; session = null;
     for (const box of ["planErr", "planHomeErr", "planName", "planInfo"]) say(box, "");
     $("planText").value = "";
-    $("planChat").replaceChildren(); $("planDraft").replaceChildren();
-    drawn.planHead = drawn.planChat = null;
+    for (const box of ["planChat", "planDraft", "planSources"]) $(box).replaceChildren();
+    drawn.planHead = drawn.planChat = drawn.planSources = null;
     $("p-plan").scrollTop = 0;
     return loadPlan();
   }

@@ -1,7 +1,7 @@
 """Schemas of a schematic: a plan discussed and edited before any task exists."""
 
 import json
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator
 
@@ -23,6 +23,8 @@ class Part(_Strict):
     """One piece of the plan. It becomes one sub-loop."""
 
     id: str
+    # Name of the repo it changes. Needed only when the plan has several (sources.py).
+    source: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,39}$")] | None = None
     goal: Annotated[str, StringConstraints(min_length=1, max_length=500)]
     files: list[RelativeFile] = Field(default_factory=list, max_length=40)
     invariants: list[Line] = Field(default_factory=list, max_length=20)
@@ -66,6 +68,16 @@ class SessionCreate(_Strict):
     allow_cloud: bool = False
 
 
+class SourceAdd(_Strict):
+    repo_id: str
+    base_ref: BranchName | None = None  # Branch or commit; null: the repo's default branch.
+    allow_cloud: bool = False  # As in SessionCreate, for this repo. Fixed once added.
+
+
+class SourceUpdate(_Strict):
+    base_ref: BranchName | None
+
+
 class MessageCreate(_Strict):
     content: str = Field(min_length=1, max_length=8000)
 
@@ -94,6 +106,20 @@ class HandOff(_Strict):
 
 
 # --- responses ----------------------------------------------------------------
+
+class Source(BaseModel):
+    """A repo the plan is about."""
+
+    repo_id: str
+    name: str
+    base_ref: str | None = None
+    default_branch: str
+    allow_cloud: bool
+    allow_cloud_review: bool
+    run_id: str | None = None
+    run_status: str | None = None  # Of the plan its run holds: pending, approved or rejected.
+    listing: Any = None  # repo_listing.Listing: its newest file listing.
+
 
 class Session(BaseModel):
     session_id: str
@@ -132,6 +158,9 @@ class Message(BaseModel):
     output_tokens: int | None = None
     base_version: int = 0
     draft_version: int | None = None  # The version this reply wrote, if any.
+    # Part -> role -> {provider_id, model, tokens_per_sec}. Does nothing until it is accepted.
+    suggestions: Annotated[dict | None, BeforeValidator(
+        lambda v: json.loads(v) if isinstance(v, str) else v)] = None
     dropped_chars: int | None = None  # Oldest chat left out of the prompt; null: not known.
     created_at: float
     finished_at: float | None = None
@@ -148,6 +177,8 @@ class DraftVersion(BaseModel):
 class SessionDetail(Session):
     messages: list[Message] = Field(default_factory=list)
     draft: DraftVersion | None = None  # The latest one.
+    sources: list[Source] = Field(default_factory=list)
+    file_marks: dict[str, dict[str, str]] = Field(default_factory=dict)  # exists, new, unknown.
 
 
 class TaskSpec(BaseModel):
@@ -167,4 +198,5 @@ class Frozen(Session):
 
 
 class HandedOff(Session):
+    sources: list[Source] = Field(default_factory=list)
     loop_schema_status: str  # Always "pending": the plan waits in Alerts.

@@ -10,7 +10,7 @@ from coordinator.artifacts import MAX_ARTIFACT_BYTES
 from coordinator.gate_models import CheckResult, GateOutcome
 from coordinator.loop_schema import ProgressReport, ProgressRequest
 from coordinator.models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest,
-                                GateReport, HeartbeatRequest, HeartbeatResponse, Node,
+                                GateReport, HeartbeatRequest, HeartbeatResponse, ListingReport, Node,
                                 RegisterRequest, ReplyRequest, Stage, Task, UploadLease, UploadLeaseRequest,
                                 Verdict, VerdictRequest)
 from coordinator.usage import Usage, UsageReport
@@ -158,6 +158,12 @@ class CoordinatorClient:
         body = ReplyRequest(node_id=self.node_id, lease_id=lease_id, text=text[:200_000],
                             model=model, truncated=truncated or len(text) > 200_000)
         return await self._post(f"/tasks/{task_id}/reply", body, Task)
+
+    async def listing(self, task_id: str, lease_id: str, sha: str, paths: list[str],
+                      total: int) -> Task:
+        body = ListingReport(node_id=self.node_id, lease_id=lease_id, sha=sha, paths=paths,
+                             total=total)
+        return await self._post(f"/tasks/{task_id}/listing", body, Task)
 
     async def advance(self, task_id: str, lease_id: str, to_stage: Stage) -> Task:
         body = AdvanceRequest(node_id=self.node_id, lease_id=lease_id, to_stage=to_stage)

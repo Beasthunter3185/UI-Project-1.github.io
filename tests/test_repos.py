@@ -211,6 +211,7 @@ def test_v12_database_upgrades_and_keeps_its_rows(tmp_path):
         raw.execute(f"CREATE TABLE {table}_x AS SELECT {', '.join(kept)} FROM {table}")
         raw.execute(f"DROP TABLE {table}")
         raw.execute(f"ALTER TABLE {table}_x RENAME TO {table}")
+        raw.execute(f"CREATE UNIQUE INDEX {table}_key ON {table} ({table[:-1]}_id)")  # As the real key.
     raw.execute("INSERT INTO runs (run_id, topic, topic_slug, stage, status, max_retries, spec, run_dir, created_at, updated_at, backend) "
                 "VALUES ('r1', 't', 't', 'RUN', 'running', 2, '{}', 'd', 1, 1, 'ollama')")
     raw.execute("INSERT INTO tasks (task_id, topic, payload, stage, status, created_at, run_id, attempt, failures, backend, outages) "
@@ -220,7 +221,7 @@ def test_v12_database_upgrades_and_keeps_its_rows(tmp_path):
     for _ in range(2):  # Safe to repeat.
         store = db.Database(path)
     with store.transaction() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 17
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 18
         run, task = db.run_row(conn, "r1"), db.task_row(conn, "t1")
         assert run["topic"] == "t" and run["repo_id"] is None and task["base_sha"] is None
         assert conn.execute("SELECT COUNT(*) FROM repos").fetchone()[0] == 0

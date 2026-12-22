@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS nodes (
     last_heartbeat_at REAL,               -- NULL until the first heartbeat
     active_model      TEXT,
     backend           TEXT,               -- e.g. ollama, huggingface
-    vram_mb           INTEGER
+    vram_mb           INTEGER,
+    resume_until      REAL                -- until then a restart turns compute on again (overnight.py)
 );
 
 -- declared: the worker says it can. approved: the operator allows it.
@@ -80,7 +81,10 @@ CREATE TABLE IF NOT EXISTS tasks (
     worktree_path  TEXT,                        -- relative to the worker's worktrees root
     work_branch    TEXT,
     base_sha       TEXT,                        -- where work_branch starts; reported once
-    allowed_files  TEXT                         -- JSON array (file_scope.py); NULL: no limit
+    allowed_files  TEXT,                        -- JSON array (file_scope.py); NULL: no limit
+    dropped_by     TEXT,                        -- worker that vanished with it, until claimed (reassign.py)
+    drops          INTEGER NOT NULL DEFAULT 0,  -- times its worker restarted while holding it
+    no_worker_since REAL                        -- since when no PC could take it
 );
 
 -- The authority on whether a lease is live; tasks.lease_id mirrors it.

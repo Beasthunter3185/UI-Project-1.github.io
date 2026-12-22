@@ -33,7 +33,7 @@ button.primary { background: var(--hub); color: var(--bg); border-color: var(--h
 #unblock { border-color: var(--blocked); font-weight: 600; }
 select, input, textarea { min-height: 44px; padding: 8px; width: 100%; min-width: 0; font-size: 16px; } /* 16px stops iOS zooming in. */
 input[type=checkbox] { width: 18px; min-height: 18px; height: 18px; margin: 0; accent-color: var(--hub); }
-input[type=number] { width: 72px; }
+input[type=number] { width: 72px; } input.short { width: 200px; }
 label.check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 :focus-visible { outline: 2px solid var(--hub); outline-offset: -2px; }
 

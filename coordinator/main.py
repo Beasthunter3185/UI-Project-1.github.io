@@ -11,7 +11,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import (artifacts, leases, limits, model_catalog, provider_runner, providers, reports, routes,
+from . import (artifacts, leases, limits, model_catalog, provider_runner, providers, reassign, reports, routes,
                runtime_keys, schematic_planner, stream, telemetry)
 from .config import Settings, load_settings
 from .db import DEFAULT_DB_PATH, Database
@@ -19,17 +19,18 @@ from .db import DEFAULT_DB_PATH, Database
 SWEEP_SECONDS = 5
 
 
-def _sweep(db: Database, runs_root: Path) -> None:
+def _sweep(db: Database, runs_root: Path, limiter: limits.ProviderLimits) -> None:
     with db.transaction() as conn:
         leases.expire_stale(conn)
+        reassign.sweep(conn, limiter.cooling())
     reports.flush(db, runs_root)  # Also retries reports that failed to write.
 
 
-async def _sweep_loop(db: Database, runs_root: Path) -> None:
+async def _sweep_loop(db: Database, runs_root: Path, limiter: limits.ProviderLimits) -> None:
     # Requeues tasks from disconnected workers even when no requests arrive.
     while True:
         try:
-            await asyncio.to_thread(_sweep, db, runs_root)
+            await asyncio.to_thread(_sweep, db, runs_root, limiter)
         except Exception:
             logging.getLogger(__name__).exception("lease sweep failed")
         await asyncio.sleep(SWEEP_SECONDS)
@@ -45,7 +46,8 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        sweeper = asyncio.create_task(_sweep_loop(app.state.db, app.state.runs_root))
+        sweeper = asyncio.create_task(_sweep_loop(
+            app.state.db, app.state.runs_root, app.state.limits))
         runner = asyncio.create_task(provider_runner.loop(app))
         planner = asyncio.create_task(schematic_planner.loop(app))
         yield

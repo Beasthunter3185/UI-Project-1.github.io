@@ -1,4 +1,4 @@
-# Schematics, model lists and settings (schema v14, local planning v16, Plan tab v17)
+# Schematics, model lists and settings (schema v14, local planning v16, Plan tab v17, several repos v18)
 
 ## Model lists (`hierarchy.py`, `role_models.py`)
 
@@ -73,7 +73,7 @@ PC, and cloud reviewers need `allow_cloud_review`.
   `loop-schema-and-checkpoints.md`), so list new files and new tests too. Without a repo it is advice.
 - No task, lease or worktree exists until the plan is approved in Alerts. The stop_hook gate applies as usual.
 - Replies come from the saved `planner` list (`critic` for critiques, else `planner`), tried from the
-  top. The model sees the chat and the draft, not the repo.
+  top. The model sees the chat, the draft and file names that were read, never file contents.
 - If the repo does not allow cloud reviewers and the session lacks `allow_cloud`, cloud entries are
   skipped. An `ollama` entry may still answer; such a chat never falls through to the cloud.
 - Replies fill a planner slot. A restart fails a reply a cloud provider was writing; the PC carries on.
@@ -85,6 +85,23 @@ PC, and cloud reviewers need `allow_cloud_review`.
   fit in the prompt; null if unknown). A draft has `message_id`, null if you saved it. In the prompt, a reply
   that wrote a plan is one short line, because the plan itself is already there.
 - `GET .../drafts/{version}` returns an earlier version. Saving it again is how to go back.
+
+### Repos, file names and model suggestions (`sources.py`, `repo_listing.py`, `model_options.py`, `handoff.py`)
+
+- A plan can cover several repos: `POST .../sources` `{repo_id, base_ref?, allow_cloud?}`, `PATCH .../sources/{repo_id}`
+  `{base_ref}`. With more than one, every part names its repo in `source`, and `depends_on` stays inside one repo.
+  A source is never removed, because the chat may already be about it; one that no part uses makes no run.
+- One repo without cloud consent keeps the whole chat on the PC. Consent is per repo and fixed when it is added.
+- `POST .../sources/{repo_id}/listing` queues a task without a run. A worker with that repo answers
+  `POST /tasks/{id}/listing` with `git ls-tree` names at one commit: no contents, at most 5000 names. The worker
+  must offer the repo, so it needs `WORKER_REPOS_ROOT` and `WORKER_ALLOW_CHECKS=1`. Older workers never get the task.
+- `file_marks` on the session says for each listed file `exists`, `new` or `unknown` (no listing, or it was cut
+  off). The approval card names new files too. Names use at most a quarter of a prompt and only spare room.
+- When a plan is written, the model gets codes (`m1`, `m2`) for models that pass `hierarchy.check` for that role in
+  every repo of the plan. Other codes are dropped. `suggestions` on the message does nothing until you press Use it.
+- Hand-off creates one run per repo, each with its own approval. A run starts from the commit whose names were
+  read, else from `base_ref`. If one run is refused, the others stay, and handing off again makes only the missing
+  ones. The plan can be edited again only when every run of it was rejected.
 
 ### The Plan tab (`dashboard/plan-chat.js`, `plan-draft.js`, `plan-models.js`)
 

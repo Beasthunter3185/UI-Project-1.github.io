@@ -1,4 +1,36 @@
-// Nodes & Tok/s tab: rates, compute switches, request limits and shared pools.
+// Nodes & Tok/s tab: rates, compute switches, waiting work, request limits and shared pools.
+const clock = (seconds) => new Date(seconds * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+// What becomes of a task that no PC can take. now: the coordinator's clock.
+function waitingText(w, now) {
+  const since = `${w.role || "task"}, since ${clock(w.since)}. `;
+  if (w.moves_at == null) return since + "Waits until a PC is on.";
+  return since + (w.moves_at > now ? `Moves to a cloud model in ${Math.ceil((w.moves_at - now) / 60)} min.` : "Moving to a cloud model.");
+}
+
+if (typeof module !== "undefined" && module.exports) module.exports = { waitingText };
+
+// Lets the PC turn compute on again by itself after a restart (coordinator/overnight.py).
+function overnight(n) {
+  const box = el("div", null, "row"), send = async (hours) => {
+    try { await post(`/nodes/${encodeURIComponent(n.id)}/overnight`, { hours }); } catch (err) { alert(err.message); }
+    await refreshAll();
+  };
+  const button = (text, action) => { const b = el("button", text); b.onclick = action; box.append(b); };
+  if (n.until) {
+    box.append(el("span", `If it restarts, compute comes back on by itself until ${clock(n.until)}.`, "muted"));
+    button("End this", () => send(0));
+  } else if (n.on) {
+    const pick = el("select");
+    pick.setAttribute("aria-label", `Hours ${n.id} may restart work by itself`);
+    pick.append(...[4, 8, 12, 24].map((h) => new Option(`next ${h} hours`, h)));
+    pick.value = "12";
+    box.append(el("span", "After a restart, turn compute back on for the", "muted"), pick);
+    button("Allow", () => send(Number(pick.value)));
+  }
+  return box;
+}
+
 async function setCompute(nodeId, enabled) {
   try { await post(`/nodes/${encodeURIComponent(nodeId)}/compute`, { enabled }); }
   catch (err) { alert(err.message); }
@@ -10,6 +42,7 @@ function renderNodes() {
     id: n.node_id, on: !!n.compute_enabled,
     note: [n.online ? "online" : "offline", n.compute_enabled ? "compute on" : "compute off",
            n.active_model || n.backend || "no model reported"].join(", "),
+    until: n.resume_until && n.resume_until * 1000 > Date.now() ? n.resume_until : null,
     roles: (n.approved_roles || []).join(", ") || "none",
     rate: Stage.rateText(n.tokens_per_sec), usage: Stage.usageText(n.last_usage) }));
   renderIf("nodes", nodes, () => $("nodeList").replaceChildren(...(nodes.length ? nodes.map((n) => {
@@ -17,12 +50,17 @@ function renderNodes() {
     line.firstChild.append(el("small", `approved roles: ${n.roles}`));
     const button = el("button", n.on ? "Turn compute off" : "Turn compute on");
     button.onclick = () => setCompute(n.id, !n.on);
-    line.firstChild.append(button);
+    line.firstChild.append(button, overnight(n));
     return line;
   }) : [el("p", "No worker has registered yet.", "muted")])));
 
   const limits = new Map(((App.limits || {}).providers || []).map((p) => [p.provider_id, p]));
   const now = Stage.coordinatorNow(App.limits, (performance.now() - App.limitsAt) / 1000, Date.now() / 1000);
+  const held = (App.waiting || []).map((w) => [w.topic, waitingText(w, now)]);
+  renderIf("waiting", held, () => {
+    $("waitingBox").hidden = !held.length;
+    $("waitingList").replaceChildren(...held.map(([topic, note]) => row(topic, note, "", "")));
+  });
   const rows = providers.map((p) => {
     const l = limits.get(p.provider_id) || {}, left = l.cooldown_until ? Math.ceil(l.cooldown_until - now) : 0;
     const use = l.rpm ? `${l.requests_in_window} of ${l.rpm} requests this minute` : "limit unknown";

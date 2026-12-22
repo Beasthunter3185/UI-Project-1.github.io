@@ -113,6 +113,10 @@ class ComputeRequest(Request):
     enabled: bool
 
 
+class OvernightRequest(Request):
+    hours: float = Field(ge=0, le=24)  # 0 ends it.
+
+
 class TaskCreate(Request):
     topic: str = Field(min_length=1, max_length=200)
     payload: dict[str, Any] = Field(default_factory=dict)
@@ -153,12 +157,20 @@ class ReviewInput(BaseModel):
     sha256: str | None = None
 
 
+class ListingJob(BaseModel):
+    """Which file names to read: a folder under the worker's repos root, and a branch or commit."""
+
+    root_path: FolderName
+    ref: BranchName
+
+
 class ClaimResponse(BaseModel):
     task: Task | None = None
     lease: Lease | None = None
     review_input: ReviewInput | None = None
     repo: RepoAssignment | None = None  # Set when the task changes files in a repo.
     schematic_reply: bool = False  # The answer goes to /tasks/{id}/reply.
+    listing: ListingJob | None = None  # The answer goes to /tasks/{id}/listing.
 
 
 class LeaseProof(Request):
@@ -192,6 +204,14 @@ class ReplyRequest(LeaseProof):
     text: str = Field(max_length=200_000)
     model: str = Field(max_length=200)
     truncated: bool = False
+
+
+class ListingReport(LeaseProof):
+    """File names of a repo at one commit (repo_listing.py)."""
+
+    sha: FullSha
+    paths: list[Annotated[str, Field(max_length=200)]] = Field(max_length=5000)
+    total: int = Field(ge=0)
 
 
 class FailRequest(LeaseProof):

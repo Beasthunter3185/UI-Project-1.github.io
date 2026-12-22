@@ -6,11 +6,11 @@ import time
 from pathlib import Path
 
 from coordinator.gate_models import RepoAssignment
-from coordinator.models import ReviewInput, Stage, Task, Verdict
+from coordinator.models import ListingJob, ReviewInput, Stage, Task, Verdict
 from coordinator.prompting import build_prompt, judge
 from coordinator.role_models import is_cloud_model
 
-from . import replies
+from . import listing, replies
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .jobs import Job, Jobs
@@ -19,6 +19,7 @@ from .paths import repo_folders
 from .repo_task import NotVerified, RepoTask
 from .review import work_under_review
 from .runner import Runner, TransientRunnerError
+from .saved_answers import Answers, key
 from .schemas import LeaseLost, TaskPayload, TaskResult
 from .uploads import DEFAULT_ROLE, upload_result
 
@@ -43,6 +44,7 @@ class Executor:
         self.client, self.jobs, self.runner, self.settings = client, jobs, runner, settings
         self.active_model = settings.default_model  # Reported with each heartbeat.
         self.outbox = Outbox(client, jobs, settings.output_dir)
+        self.answers = Answers(jobs, settings.output_dir / "answers")
         self._outages: dict[str, int] = {}
 
     def choose_model(self, payload: TaskPayload) -> str:
@@ -53,17 +55,23 @@ class Executor:
         self.active_model = model
         return model
 
-    async def _generate(self, job: Job, prompt: str, model: str) -> str:
+    async def _generate(self, job: Job, prompt: str, model: str, check=None) -> str:
+        check = check or (lambda: self.jobs.check(job))
         attempts = self.settings.generate_attempts
         for attempt in range(1, attempts + 1):
-            self.jobs.check(job)
+            check()
             try:
-                return await self.runner.generate(prompt, model, lambda: self.jobs.check(job))
+                return await self.runner.generate(prompt, model, check)
             except TransientRunnerError as exc:
                 if attempt == attempts:
                     raise
                 log.warning("task %s: model attempt %d failed: %s", job.task_id, attempt, exc)
                 await asyncio.sleep(self.settings.generate_retry_seconds * 2 ** (attempt - 1))
+
+    async def _answer(self, job: Job, task: Task, prompt: str, model: str, *question) -> str:
+        """_generate, but an answer survives a lost connection. question: what must be unchanged."""
+        return await self.answers.get(job, key(task.failures, model, *question),
+                                      lambda check: self._generate(job, prompt, model, check))
 
     async def _advance(self, job: Job, stage: Stage) -> None:
         self.jobs.check(job)
@@ -116,7 +124,9 @@ class Executor:
             await self._advance(job, Stage.RUN)
             self.outbox.discard(task.task_id)
             prompt = build_prompt(await work.prompt(), payload.critique, False, "")
-            response = await self._generate(job, prompt, model)
+            # Not the whole prompt: it shows this branch, which the same answer may have changed.
+            response = await self._answer(job, task, prompt, model, payload.prompt, payload.critique,
+                                          work.allowed, work.tree.base_sha)
             self.jobs.check(job)
             await self._report_usage(job, response)
             head = await work.write(response)
@@ -154,8 +164,8 @@ class Executor:
         if payload.review:
             work = await work_under_review(self.client, task, job.lease_id, source,
                                            self.settings.output_dir)
-        response = await self._generate(
-            job, build_prompt(payload.prompt, payload.critique, payload.review, work), model)
+        prompt = build_prompt(payload.prompt, payload.critique, payload.review, work)
+        response = await self._answer(job, task, prompt, model, prompt)
 
         self.jobs.check(job)
         await self._report_usage(job, response)  # Now, so the rate is fresh.
@@ -176,16 +186,27 @@ class Executor:
 
     async def run(self, job: Job, task: Task,
                   review_input: ReviewInput | None = None,
-                  repo: RepoAssignment | None = None, schematic_reply: bool = False) -> None:
+                  repo: RepoAssignment | None = None, schematic_reply: bool = False,
+                  names: ListingJob | None = None) -> None:
+        self.answers.keep_only(task.task_id)
         try:
             if schematic_reply:
                 await replies.run(self, job, task)
+            elif names is not None:
+                await listing.run(self, job, names)
             elif repo is not None:
                 await self._repo_pipeline(job, task, repo)
             else:
                 await self._pipeline(job, task, review_input)
             log.info("task %s: finished", task.task_id)
             self._outages.pop(task.task_id, None)
+            self.answers.discard(task.task_id)
+        except asyncio.CancelledError:
+            # Taken away or switched off, or done while a heartbeat was on its way. Only a lost
+            # connection keeps the answer.
+            if not job.lost_contact:
+                self.answers.discard(task.task_id)
+            raise
         except LeaseLost as exc:
             log.warning("task %s: stopped (%s)", task.task_id, exc)
         except CoordinatorError as exc:
@@ -209,5 +230,6 @@ class Executor:
         try:
             self.jobs.check(job)
             await self.client.fail(job.task_id, job.lease_id, reason)
+            self.answers.discard(job.task_id)
         except (LeaseLost, CoordinatorError) as exc:
             log.warning("task %s: could not report failure (%s)", job.task_id, exc)

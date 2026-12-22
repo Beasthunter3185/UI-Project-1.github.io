@@ -194,8 +194,9 @@ def task_rows_for_run(conn, run_id: str):
 
 
 def next_claimable_task(conn, node_id: str, status: str, folders=()):
-    """Oldest task this node may take: role approved, run not BLOCKED, and for a
+    """The next task (claim_order.py) this node may take: role approved, run not BLOCKED, and for a
     review, its parent finished. folders: the repos this worker has."""
+    from .claim_order import DUE, ORDER
     from .repos import CLAIMABLE  # Imported here: repos itself uses this module.
     return _one(
         conn,
@@ -205,7 +206,7 @@ def next_claimable_task(conn, node_id: str, status: str, folders=()):
         "AND (t.role IS NULL "
         "OR t.role IN (SELECT role FROM node_roles WHERE node_id = ? AND approved = 1)) "
         f"AND NOT ({REVIEW_WAITS}) AND NOT {limits.pool_full_sql('t')} "
-        f"AND {CLAIMABLE} ORDER BY t.created_at LIMIT 1", status, node_id,
+        f"AND {DUE} AND {CLAIMABLE} ORDER BY {ORDER} LIMIT 1", status, node_id,
         json.dumps(list(folders)), node_id, node_id)
 
 

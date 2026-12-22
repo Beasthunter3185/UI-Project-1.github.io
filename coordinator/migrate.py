@@ -2,7 +2,8 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
-Version 17 adds schematic_drafts.message_id and schematic_messages.dropped_chars (plain ADD
+Version 18 adds schematic_sources and repo_listings (schema_sources.sql), two nullable columns
+on schematic_messages, nodes.resume_until and three columns on tasks (reassign.py). Version 17 adds schematic_drafts.message_id and schematic_messages.dropped_chars (plain ADD
 COLUMNs). Version 16 adds tasks.allowed_files, token_usage.prompt_seconds and three columns on
 schematic_messages (plain ADD COLUMNs). Version 15 adds runs.removed_at (likewise).
 Version 14 adds the schematic tables and app_config (schema_schematics.sql, new tables only).
@@ -18,12 +19,14 @@ from pathlib import Path
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 REPOS_PATH = Path(__file__).with_name("schema_repos.sql")
 SCHEMATICS_PATH = Path(__file__).with_name("schema_schematics.sql")
-SCHEMA_VERSION = 17
+SOURCES_PATH = Path(__file__).with_name("schema_sources.sql")
+SCHEMA_VERSION = 18
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
     "nodes": {"registered_at": "REAL", "last_heartbeat_at": "REAL",
-              "active_model": "TEXT", "backend": "TEXT", "vram_mb": "INTEGER"},
+              "active_model": "TEXT", "backend": "TEXT", "vram_mb": "INTEGER",
+              "resume_until": "REAL"},
     "node_roles": {"declared": "INTEGER NOT NULL DEFAULT 1",
                    "approved": "INTEGER NOT NULL DEFAULT 0", "approved_at": "REAL"},
     "runs": {"repo": "TEXT", "branch": "TEXT",
@@ -43,10 +46,12 @@ ADDED_COLUMNS = {
               "model": "TEXT", "backend": "TEXT NOT NULL DEFAULT 'ollama'",
               "outages": "INTEGER NOT NULL DEFAULT 0", "not_before": "REAL",
               "repo_id": "TEXT REFERENCES repos(repo_id)", "worktree_path": "TEXT",
-              "work_branch": "TEXT", "base_sha": "TEXT", "allowed_files": "TEXT"},
+              "work_branch": "TEXT", "base_sha": "TEXT", "allowed_files": "TEXT",
+              "dropped_by": "TEXT", "drops": "INTEGER NOT NULL DEFAULT 0", "no_worker_since": "REAL"},
     "token_usage": {"prompt_seconds": "REAL"},
     "schematic_messages": {"task_id": "TEXT REFERENCES tasks(task_id)", "node_id": "TEXT",
-                           "fallbacks": "TEXT NOT NULL DEFAULT '[]'", "dropped_chars": "INTEGER"},
+                           "fallbacks": "TEXT NOT NULL DEFAULT '[]'", "dropped_chars": "INTEGER",
+                           "model_options": "TEXT", "suggestions": "TEXT"},
     "schematic_drafts": {"message_id": "INTEGER REFERENCES schematic_messages(message_id)"},
     "providers": {"free_only": "INTEGER NOT NULL DEFAULT 0", "rpm": "INTEGER"},
 }
@@ -131,7 +136,7 @@ def _upgrade(conn: sqlite3.Connection) -> None:
         # Indexes follow a renamed table under their old names; schema.sql must recreate them.
         conn.execute("DROP INDEX IF EXISTS idx_actions_open")
         conn.execute("DROP INDEX IF EXISTS idx_actions_status")
-    for path in (SCHEMA_PATH, REPOS_PATH, SCHEMATICS_PATH):
+    for path in (SCHEMA_PATH, REPOS_PATH, SCHEMATICS_PATH, SOURCES_PATH):
         for statement in _statements(path.read_text(encoding="utf-8")):
             conn.execute(statement)
     if rebuild:

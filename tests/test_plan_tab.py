@@ -68,7 +68,8 @@ def test_v16_database_upgrades_and_keeps_its_drafts(tmp_path):
         raw.execute(f"DROP TABLE {table}")
     lines = migrate.SCHEMATICS_PATH.read_text(encoding="utf-8").splitlines()
     old = "\n".join(line.replace("DEFAULT '[]',", "DEFAULT '[]'") for line in lines
-                    if not line.strip().startswith(("message_id INTEGER REFERENCES", "dropped_chars")))
+                    if not line.strip().startswith((
+                        "message_id INTEGER REFERENCES", "dropped_chars", "model_options", "suggestions ")))
     raw.executescript(old)  # As v16 made them, with a comment after the last column.
     assert "dropped_chars" not in str(raw.execute("PRAGMA table_info(schematic_messages)").fetchall())
     raw.execute("INSERT INTO schematic_sessions (session_id, title, created_at, updated_at) VALUES ('s', 't', 1, 1)")
@@ -90,10 +91,10 @@ def test_v16_database_upgrades_and_keeps_its_drafts(tmp_path):
 # --- what the page shows ------------------------------------------------------
 
 def test_the_page_says_who_may_read_the_chat():
-    closed, consented = {"allow_cloud_review": False}, {"allow_cloud_review": True}
-    say = js("plan-chat.js", f"[[null, false], [{json.dumps(closed)}, false], [{json.dumps(closed)}, true], "
-                             f"[{json.dumps(consented)}, false]].map((a) => M.privacy(...a))")
-    assert "cloud ones included" in say[0] and "stays on your PC" in say[1]
+    shut = {"name": "api", "allow_cloud_review": False, "allow_cloud": False}
+    agreed, open_ = {**shut, "allow_cloud": True}, {**shut, "name": "web", "allow_cloud_review": True}
+    say = js("plan-sources.js", f"{json.dumps([[], [open_, shut], [agreed], [agreed, open_]])}.map(M.privacy)")
+    assert "cloud ones included" in say[0] and "stays on your PC because of api." in say[1]
     assert say[2] == say[3] == "Cloud models in your planning list may read this chat."
 
 

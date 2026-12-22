@@ -9,7 +9,7 @@ import time
 
 from pydantic import ValidationError
 
-from . import runtime_keys, schematics, usage
+from . import model_options, runtime_keys, schematics, usage
 from .errors import LeaseError
 from .schematic_models import Draft
 
@@ -33,14 +33,20 @@ def unusable(mode: str, text: str, truncated: bool) -> str | None:
     return "the reply was cut off" if truncated and mode == "draft" else None
 
 
-def _parse(text: str) -> Draft:
-    """The draft in a reply. ValueError with a short reason that does not quote the reply."""
+def _parse(text: str, options: dict) -> tuple[Draft, dict]:
+    """The draft in a reply and the models it suggests per part. ValueError with a short reason that does not quote the reply."""
     start, end = text.find("{"), text.rfind("}")
     try:
         found = json.loads(text[start:end + 1])
+        # Models are the operator's choice: a reply can only suggest one of the codes it was given.
+        wanted = []
         for part in found.get("parts") or []:
-            part.pop("role_models", None)  # Models are the operator's choice.
-        return Draft(**found)
+            part.pop("role_models", None)
+            wanted.append(part.pop("models", None))
+        draft = Draft(**found)
+        picked = {p.id: model_options.suggested(models, p.roles, options)
+                  for p, models in zip(draft.parts, wanted)}
+        return draft, {part: models for part, models in picked.items() if models}
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(p) for p in first["loc"]) or "plan"
@@ -52,23 +58,28 @@ def _parse(text: str) -> Draft:
 def finish(conn, message, reply: str, status: str, reason: str, route: dict,
            spent: usage.Usage | None, fallbacks: list[dict]) -> None:
     """route: provider_id, model and, for the PC, node_id of whoever answered."""
-    reply = schematics.scrub(reply)[:REPLY_LIMIT]
+    reply, suggestions = schematics.scrub(reply)[:REPLY_LIMIT], None
     if status == "done" and message["mode"] == "draft":
         try:
-            new = _parse(reply)
+            asked = conn.execute("SELECT model_options FROM schematic_messages WHERE message_id = ?",
+                                 (message["message_id"],)).fetchone()[0]
+            new, suggestions = _parse(reply, json.loads(asked or "{}"))
             old = schematics.draft(conn, message["session_id"], message["base_version"])
-            kept = {p.id: p.role_models for p in old.draft.parts} if old else {}
+            kept = {p.id: p for p in old.draft.parts} if old else {}
             for part in new.parts:
-                part.role_models = kept.get(part.id, {})
+                if part.id in kept:
+                    part.role_models = kept[part.id].role_models
+                    part.source = part.source or kept[part.id].source
             schematics.save_draft(conn, message["session_id"], message["base_version"], new,
                                   "planner", message["message_id"])
         except (ValueError, LeaseError) as exc:  # Kept as text; the last draft stays.
-            status, reason = "failed", str(exc)
+            status, reason, suggestions = "failed", str(exc), None
     conn.execute(
         "UPDATE schematic_messages SET status = ?, content = ?, reason = ?, provider_id = ?, "
         "model = ?, node_id = ?, input_tokens = ?, output_tokens = ?, fallbacks = ?, "
-        "finished_at = ? WHERE message_id = ?",
+        "suggestions = ?, finished_at = ? WHERE message_id = ?",
         (status, reply, runtime_keys.snippet(reason, 300), route.get("provider_id"),
          route.get("model"), route.get("node_id"), spent and spent.input_tokens,
-         spent and spent.output_tokens, json.dumps(fallbacks), time.time(),
+         spent and spent.output_tokens, json.dumps(fallbacks),
+         json.dumps(suggestions) if suggestions else None, time.time(),
          message["message_id"]))

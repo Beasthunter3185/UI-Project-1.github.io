@@ -29,6 +29,7 @@ class SchemaStatus(BaseModel):
     digest: str | None = None
     repo: dict | None = None
     models: dict[str, dict[str, list[str]]] = Field(default_factory=dict)
+    new_files: dict[str, list[str]] = Field(default_factory=dict)
     warnings: list[str] = Field(default_factory=list)
 
     model_config = ConfigDict(populate_by_name=True)

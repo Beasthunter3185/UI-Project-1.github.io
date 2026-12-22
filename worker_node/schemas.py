@@ -53,3 +53,4 @@ class HardwareProfile(BaseModel):
     ram_gb: float
     gpus: list[GpuInfo] = Field(default_factory=list)
     local_models: list[str] = Field(default_factory=list)
+    repo_listing: bool = True  # Tells the coordinator that this version can list file names.

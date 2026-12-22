@@ -1,4 +1,5 @@
-"""Schematic sessions: storage and state changes. Generation is in schematic_planner.py.
+"""Schematic sessions: storage and state changes. Generation is in schematic_planner.py,
+hand-off in handoff.py.
 
 open -> frozen -> handed_off, and archived from any of them. Freezing and handing off create no
 task, lease or worktree: the run holds the plan as a loop schema that still needs approval.
@@ -9,12 +10,10 @@ import json
 import time
 import uuid
 
-from . import app_config, db, fanout, repos, runtime_keys, scope_overlap
+from . import db, fanout, runtime_keys, scope_overlap, sources
 from .errors import LeaseError, NotFound
-from .gate_models import CheckSpec, StopHookPolicy
-from .models import RunCreate
 from .providers import ProviderConflict
-from .schematic_models import (Draft, DraftVersion, Frozen, HandOff, Message, Session,
+from .schematic_models import (Draft, DraftVersion, Frozen, Message, Session,
                                SessionCreate, SessionDetail, TaskSpec)
 
 MESSAGE_LIMIT = 200  # Newest messages returned with a session.
@@ -57,12 +56,12 @@ def _set(conn, session_id: str, **values) -> None:
 
 
 def create(conn, body: SessionCreate) -> Session:
-    if body.repo_id is not None:
-        repos.row(conn, body.repo_id)
     now, session_id = time.time(), uuid.uuid4().hex
     db._insert(conn, "schematic_sessions", {
-        "session_id": session_id, "title": scrub(body.title), "repo_id": body.repo_id,
+        "session_id": session_id, "title": scrub(body.title), "repo_id": None,
         "allow_cloud": body.allow_cloud, "created_at": now, "updated_at": now})
+    if body.repo_id is not None:
+        sources.add(conn, session_id, body.repo_id, None, body.allow_cloud)
     return get(conn, session_id)
 
 
@@ -91,8 +90,12 @@ def messages(conn, session_id: str, limit: int = MESSAGE_LIMIT) -> list[Message]
 
 def detail(conn, session_id: str) -> SessionDetail:
     session = get(conn, session_id)
-    return SessionDetail(**session.model_dump(), messages=messages(conn, session_id),
-                         draft=draft(conn, session_id, session.latest_version))
+    latest = draft(conn, session_id, session.latest_version)
+    return SessionDetail(
+        **session.model_dump(), messages=messages(conn, session_id), draft=latest,
+        sources=sources.describe(conn, session_id),
+        file_marks=sources.marks(conn, latest.draft.parts, sources.rows(conn, session_id))
+        if latest else {})
 
 
 def _pending(conn, session_id: str) -> bool:
@@ -138,28 +141,26 @@ def freeze(conn, session_id: str, version: int, accept_open_questions: bool) -> 
     plan = draft(conn, session_id, version).draft
     if plan.open_questions and not accept_open_questions:
         raise LeaseError(f"{len(plan.open_questions)} question(s) are still open")
-    if session.repo_id and any(len(p.depends_on) > 1 for p in plan.parts):
-        raise LeaseError("in a repo a part can depend on only one other; "
-                         "nothing merges their branches yet")
-    subs = [p.sub_loop() for p in plan.parts] if session.repo_id else []
-    clash = scope_overlap.conflict(subs)
-    if clash:
-        raise LeaseError(clash)
+    found = sources.rows(conn, session_id)
+    problem = sources.problem(plan.parts, found)
+    if problem:
+        raise LeaseError(problem)
     _set(conn, session_id, status="frozen", frozen_version=version)
     db.add_event(conn, "schematic.frozen", session_id=session_id, version=version)
     specs = [TaskSpec(sub_loop_id=p.id, roles=p.roles, depends_on=p.depends_on, checks=p.checks,
                       **fanout.task_spec(session.title, p.sub_loop())) for p in plan.parts]
     return Frozen(**get(conn, session_id).model_dump(), task_specs=specs,
-                  warnings=scope_overlap.warnings(subs))
+                  warnings=scope_overlap.warnings([p.sub_loop() for p in plan.parts])
+                  if found else [])
 
 
 def reopen(conn, session_id: str) -> Session:
     """Back to editing: a frozen plan, or one that was rejected after hand-off."""
-    session = get(conn, session_id)
-    rejected = (session.status == "handed_off"
-                and fanout.status(conn, session.run_id) == "rejected")
-    if session.status != "frozen" and not rejected:
-        raise LeaseError("only a frozen plan, or one that was rejected, can be reopened")
+    from .handoff import reopen_problem  # Imported here: handoff uses this module.
+    problem = reopen_problem(conn, get(conn, session_id))
+    if problem:
+        raise LeaseError(problem)
+    conn.execute("UPDATE schematic_sources SET run_id = NULL WHERE session_id = ?", (session_id,))
     _set(conn, session_id, status="open", frozen_version=None)
     return get(conn, session_id)
 
@@ -170,39 +171,3 @@ def archive(conn, session_id: str) -> Session:
         raise LeaseError("a reply is still being generated")
     _set(conn, session_id, status="archived")
     return get(conn, session_id)
-
-
-def _policy(conn, plan: Draft, body: HandOff) -> StopHookPolicy:
-    if body.stop_hook_policy is not None:
-        return body.stop_hook_policy
-    settings = app_config.load(conn)
-    proposed = [n for n in app_config.CHECK_NAMES if any(n in p.checks for p in plan.parts)]
-    names = proposed or settings.default_checks
-    if not names:
-        raise ProviderConflict("no checks: propose some in the plan, save default_checks, "
-                               "or send a stop_hook_policy")
-    return StopHookPolicy(checks=[CheckSpec(name=n) for n in names])
-
-
-def run_request(conn, session_id: str, body: HandOff) -> RunCreate:
-    """The run a frozen plan becomes. It has no first task: the plan waits for approval."""
-    session = _require(conn, session_id, "frozen")
-    extra = {}
-    if session.repo_id:
-        plan = draft(conn, session_id, session.frozen_version).draft
-        extra = {"repo_id": session.repo_id, "base_ref": body.base_ref,
-                 "max_rounds": body.max_rounds, "stop_hook_policy": _policy(conn, plan, body)}
-    elif body.base_ref or body.max_rounds or body.stop_hook_policy:
-        raise ProviderConflict("base_ref, max_rounds and stop_hook_policy need a repo session")
-    return RunCreate(topic=session.title, auto_fan_out=False, max_retries=body.max_retries,
-                     role_models=body.role_models, **extra)
-
-
-def attach(conn, session_id: str, run, master_key: str | None) -> str:
-    """In the transaction that creates the run: give it the plan and close the session."""
-    session = _require(conn, session_id, "frozen")  # Again: another hand-off may have won.
-    plan = draft(conn, session_id, session.frozen_version).draft
-    status = fanout.submit(conn, run.run_id, plan.loop_schema(run.run_id), master_key)
-    _set(conn, session_id, status="handed_off", run_id=run.run_id)
-    db.add_event(conn, "schematic.handed_off", session_id=session_id, run_id=run.run_id)
-    return status

@@ -35,7 +35,9 @@ CREATE TABLE IF NOT EXISTS schematic_messages (
     task_id       TEXT REFERENCES tasks(task_id),  -- while the PC is writing it (schematic_local.py)
     node_id       TEXT,                         -- the PC that wrote it; NULL: a cloud provider
     fallbacks     TEXT NOT NULL DEFAULT '[]',   -- JSON: list entries passed over, and why
-    dropped_chars INTEGER                       -- old chat the model was not shown; NULL: unknown
+    dropped_chars INTEGER,                      -- old chat the model was not shown; NULL: unknown
+    model_options TEXT,                         -- JSON: the codes this reply could suggest
+    suggestions   TEXT                          -- JSON: part -> role -> model it suggested
 );
 CREATE INDEX IF NOT EXISTS idx_schematic_messages ON schematic_messages(session_id, message_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_schematic_one_pending

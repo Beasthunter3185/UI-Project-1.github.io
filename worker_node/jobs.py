@@ -18,6 +18,7 @@ class Job:
     task_id: str
     deadline: float  # time.monotonic() value
     runner_task: asyncio.Task | None = None
+    lost_contact: bool = False  # Its lease ran out unrenewed; nobody took it away.
 
 
 class Jobs:
@@ -63,6 +64,7 @@ class Jobs:
         now = time.monotonic()
         for job in list(self._jobs.values()):
             if now >= job.deadline:
+                job.lost_contact = True
                 self.cancel(job.lease_id, "lease TTL expired")
 
     def cancel(self, lease_id: str, reason: str) -> asyncio.Task | None:

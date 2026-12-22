@@ -8,6 +8,7 @@ from .client import AuthError, CoordinatorClient, CoordinatorError, UnknownNode
 from .config import WorkerSettings
 from .executor import Executor
 from .jobs import Jobs
+from .keep_awake import KeepAwake
 from .profiler import build_profile
 from .runner import Runner, RunnerError
 from .schemas import LeaseLost
@@ -25,6 +26,7 @@ class Agent:
         self.executor = Executor(self.client, self.jobs, runner, settings)
         self._hardware: dict = {}
         self._registered = False
+        self._awake = KeepAwake()
 
     def _capabilities(self) -> dict:
         sizes = [gpu["vram_mb"] for gpu in self._hardware.get("gpus", [])]
@@ -77,6 +79,8 @@ class Agent:
         # Enforces the TTL even while a heartbeat or model call is hanging.
         while True:
             self.jobs.expire()
+            self.executor.answers.expire()
+            self._awake.set(self.jobs.compute_enabled)
             await asyncio.sleep(min(1.0, self.settings.lease_ttl_seconds / 10))
 
     async def _outbox_loop(self) -> None:
@@ -96,7 +100,8 @@ class Agent:
             return False
         job = self.jobs.add(claim.lease.lease_id, claim.task.task_id, sent_at)
         job.runner_task = asyncio.create_task(self.executor.run(
-            job, claim.task, claim.review_input, claim.repo, claim.schematic_reply))
+            job, claim.task, claim.review_input, claim.repo, claim.schematic_reply,
+            claim.listing))
         # wait() returns normally if the job is cancelled, so this loop survives.
         await asyncio.wait([job.runner_task])
         return True
@@ -128,6 +133,8 @@ class Agent:
 
     async def _shutdown(self) -> None:
         stopping = self.jobs.cancel_all("worker shutting down")
+        self.executor.answers.stop()
+        self._awake.set(False)
         if stopping:
             await asyncio.wait(stopping)
         if self._registered:

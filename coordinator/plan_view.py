@@ -8,7 +8,7 @@ Functions take a connection inside Database.transaction().
 import hashlib
 import json
 
-from . import db, providers, repos, scope_overlap
+from . import db, providers, repo_listing, repos, scope_overlap
 from .loop_schema import LoopSchema
 from .role_models import LOCAL
 
@@ -58,8 +58,16 @@ def _repo(conn, run) -> dict | None:
             "allow_test_edits": policy["allow_test_edits"]}
 
 
+def _new_files(conn, run, plan: dict) -> dict[str, list[str]]:
+    """Listed files that the base commit does not have. Empty if its names were not read."""
+    found = repo_listing.names_at(conn, run["repo_id"], run["base_ref"]) if run["repo_id"] else None
+    new = {s["sub_loop_id"]: [f for f in (s.get("brief") or {}).get("files", [])
+                              if repo_listing.mark(found, f) == "new"] for s in plan["sub_loops"]}
+    return {part: files for part, files in new.items() if files}
+
+
 def facts(conn, run_id: str) -> dict:
-    """digest, repo, models and warnings of the plan a run holds; {} if it holds none."""
+    """digest, repo, models, new files and warnings of the plan a run holds; {} if it holds none."""
     run = db.run_row(conn, run_id)
     spec = json.loads(run["spec"])
     if KEY not in spec:
@@ -67,5 +75,6 @@ def facts(conn, run_id: str) -> dict:
     plan = spec[KEY]["schema"]
     return {"digest": digest(run), "repo": _repo(conn, run),
             "models": {s["sub_loop_id"]: _models(conn, run, spec, s) for s in plan["sub_loops"]},
+            "new_files": _new_files(conn, run, plan),
             "warnings": scope_overlap.warnings(LoopSchema(**plan).sub_loops)
             if run["repo_id"] else []}

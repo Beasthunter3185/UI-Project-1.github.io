@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Query, Request
 
-from .. import run_create, schematic_planner, schematics
+from .. import handoff, run_create, schematic_planner, schematics, sources
 from ..errors import NotFound
 from ..schematic_models import (DraftSave, DraftVersion, Freeze, Frozen, Generate, HandedOff,
                                 HandOff, Message, MessageCreate, Session, SessionCreate,
@@ -80,12 +80,14 @@ def archive(session_id: str, request: Request):
 
 @router.post("/{session_id}/hand-off", response_model=HandedOff, status_code=201)
 def hand_off(session_id: str, body: HandOff, request: Request):
-    """Creates a run that holds the plan. No task exists until it is approved in Alerts."""
+    """Creates one run per repo, each holding its part of the plan. No task exists until it is approved in Alerts."""
     state = request.app.state
     with tx(request) as conn:
-        wanted = schematics.run_request(conn, session_id, body)
-    run_create.create(state, wanted, after=lambda conn, run: schematics.attach(
-        conn, session_id, run, state.settings.master_key))
+        wanted = handoff.requests(conn, session_id, body)
+    for repo_id, run_body in wanted:
+        run_create.create(state, run_body, after=lambda conn, run, repo_id=repo_id: handoff.attach(
+            conn, session_id, repo_id, run, state.settings.master_key))
     with tx(request) as conn:
         return HandedOff(**schematics.get(conn, session_id).model_dump(),
+                         sources=sources.describe(conn, session_id),
                          loop_schema_status="pending")

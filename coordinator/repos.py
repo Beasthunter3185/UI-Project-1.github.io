@@ -18,9 +18,11 @@ from .providers import ProviderConflict
 # SQL for a claim. Tasks aliased t, runs aliased r; parameters: JSON list of folders, node_id.
 # A repo task goes only to a worker that has the folder, and a run stays on one PC because its
 # branches exist only there.
-CLAIMABLE = ("(t.repo_id IS NULL OR (EXISTS (SELECT 1 FROM repos rp JOIN json_each(?) have "
-             "ON have.value = rp.root_path COLLATE BINARY WHERE rp.repo_id = t.repo_id) "
-             "AND IFNULL(r.repo_node_id, ?) = ?))")
+# A repo task without a run asks for file names, which only newer workers can do.
+CLAIMABLE = ("(t.repo_id IS NULL OR EXISTS (SELECT 1 FROM repos rp JOIN json_each(?) have "
+             "ON have.value = rp.root_path COLLATE BINARY JOIN nodes n ON n.node_id = ? "
+             "WHERE rp.repo_id = t.repo_id AND IFNULL(r.repo_node_id, n.node_id) = ? "
+             "AND (t.run_id IS NOT NULL OR json_extract(n.hardware, '$.repo_listing') = 1)))")
 
 
 def row(conn, repo_id: str):
@@ -54,6 +56,9 @@ def delete(conn, repo_id: str) -> None:
     row(conn, repo_id)
     if conn.execute("SELECT 1 FROM runs WHERE repo_id = ?", (repo_id,)).fetchone():
         raise LeaseError("runs refer to this repo, so it cannot be deleted")
+    if conn.execute("SELECT 1 FROM schematic_sources WHERE repo_id = ?", (repo_id,)).fetchone() \
+            or conn.execute("SELECT 1 FROM repo_listings WHERE repo_id = ?", (repo_id,)).fetchone():
+        raise LeaseError("a plan refers to this repo, so it cannot be deleted")
     conn.execute("DELETE FROM repos WHERE repo_id = ?", (repo_id,))
 
 
@@ -143,7 +148,7 @@ def _start_commit(conn, task) -> str | None:
 
 def assignment(conn, task) -> RepoAssignment | None:
     """The claim reply's repo part. Also ties the run to the PC that now holds the task."""
-    if task is None or task.repo_id is None:
+    if task is None or task.repo_id is None or task.run_id is None:  # No run: a file listing.
         return None
     run, repo = db.run_row(conn, task.run_id), row(conn, task.repo_id)
     conn.execute("UPDATE runs SET repo_node_id = IFNULL(repo_node_id, ?) WHERE run_id = ?",

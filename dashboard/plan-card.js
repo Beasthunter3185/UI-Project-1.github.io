@@ -10,6 +10,7 @@
       if (repo) lines.push(files.length ? "May change only: " + files.join(", ") : "May change any file");
       else if (files.length) lines.push("Suggested files: " + files.join(", "));
       for (const role of s.roles || []) if (models[role]) lines.push(role + " uses " + models[role].join(", then "));
+      if (((held.new_files || {})[s.sub_loop_id] || []).length) lines.push("New files, not in the repo now: " + held.new_files[s.sub_loop_id].join(", "));
       if ((brief.invariants || []).length) lines.push("Must stay true: " + brief.invariants.join("; "));
       if ((brief.risks || []).length) lines.push("Risks: " + brief.risks.join("; "));
       return { id: s.sub_loop_id, goal: s.goal, roles: (s.roles || []).join(", "),
@@ -17,7 +18,7 @@
     });
     const about = [];
     if (repo) {
-      about.push("Repo " + repo.name + ", starting from " + repo.base_ref);
+      about.push("Repo " + repo.name + ", starting from " + (/^[0-9a-f]{40,}$/.test(repo.base_ref) ? "commit " + repo.base_ref.slice(0, 10) : repo.base_ref));
       about.push("Checks: " + repo.checks.map((c) => c.name + (c.required ? "" : " (optional)")).join(", ")
         + ". They run code a model wrote, on your PC.");
       if (repo.allow_test_edits) about.push("Existing tests and check settings may be changed.");

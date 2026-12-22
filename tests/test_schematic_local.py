@@ -128,7 +128,7 @@ def test_a_private_chat_never_falls_through_to_the_cloud(env, tmp_path):
     reasons = [f["reason"] for f in found["fallbacks"]]
     assert "allow_cloud" in reasons[0] and "switched off" in reasons[1] and "allow_cloud" in reasons[2]
     with app.state.db.transaction() as conn:  # The same list may use the cloud with consent.
-        conn.execute("UPDATE schematic_sessions SET allow_cloud = 1")
+        conn.execute("UPDATE schematic_sources SET allow_cloud = 1")
     generate(client, sid), plan_step(app)
     assert last(client, sid)["provider_id"] == pid and len(cloud.requests) == 1
 

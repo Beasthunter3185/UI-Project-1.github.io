@@ -40,6 +40,8 @@
     <section role="tabpanel" id="p-nodes" aria-labelledby="t-nodes" hidden><div class="list">
       <h2>Workers</h2>
       <div id="nodeList"></div>
+      <div id="waitingBox" hidden><h2>Waiting for a PC</h2>
+      <div id="waitingList"></div></div>
       <h2>Cloud providers</h2>
       <div id="cloudList"></div>
       <h2>Shared pools</h2>
@@ -96,6 +98,7 @@
         <div class="row"><button id="planBack">All plans</button><button id="planArchive">Archive</button></div>
         <h2 id="planName"></h2>
         <div id="planInfo" class="muted"></div>
+        <div id="planSources"></div>
         <div id="planChat" role="log" aria-label="Chat" tabindex="0"></div>
         <div id="planAsk">
           <div class="fields wide"><label>Message <textarea id="planText" rows="3" maxlength="8000"></textarea></label></div>
@@ -220,6 +223,7 @@
   <script src="/plan-card.js"></script>
   <script src="/approvals.js"></script>
   <script src="/plan-models.js"></script>
+  <script src="/plan-sources.js"></script>
   <script src="/plan-draft.js"></script>
   <script src="/plan-chat.js"></script>
   <script src="/shell.js"></script>
