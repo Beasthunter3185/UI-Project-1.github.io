@@ -13,7 +13,8 @@ from . import (actions, artifacts, db, ingest, leases, outcomes, providers, repo
 from .loop_schema import Trigger
 from .models import HEARTBEAT_SECONDS, Stage, TaskStatus, Verdict
 from .prompting import build_prompt, judge
-from .provider_client import ProviderRejected, ProviderUnavailable, complete
+from .provider_client import (ProviderRateLimited, ProviderRejected, ProviderUnavailable,
+                              complete)
 from .routing import CLOUD_NODE
 
 log = logging.getLogger(__name__)
@@ -24,10 +25,11 @@ OUTAGE_ROUNDS = 3
 COOLDOWN_SECONDS = 30
 
 
-def _claim(database):
+def _claim(database, limiter):
     with database.transaction() as conn:
         leases.expire_stale(conn)
-        found = routing.next_cloud_task(conn, time.time())
+        # Cooling or full providers and full role pools leave their tasks queued.
+        found = routing.next_cloud_task(conn, time.time(), limiter.skip(conn))
         if found is None:
             return None
         # Created once; the leases table needs a node to point at.
@@ -102,6 +104,13 @@ def _defer(conn, task_id: str, lease_id: str, reason: str) -> None:
         _release(conn, lease_id, "provider_unavailable")
 
 
+def _rate_limited(conn, task_id: str, lease_id: str, until: float) -> None:
+    """A 429: wait for the provider's cooldown, at no cost to the task (outages untouched)."""
+    leases.require_running(conn, task_id, CLOUD_NODE, lease_id)
+    conn.execute("UPDATE tasks SET not_before = ? WHERE task_id = ?", (until, task_id))
+    _release(conn, lease_id, "rate_limited")
+
+
 async def _store(app, task, lease_id: str, prompt: str, response: str) -> None:
     result = {"task_id": task.task_id, "topic": task.topic, "model": task.model,
               "prompt": prompt, "response": response, "completed_at": time.time()}
@@ -142,8 +151,11 @@ async def _execute(app, task, lease, provider) -> None:
             raise ProviderRejected(str(exc)) from None
         # Runtime (in-memory) key first, then the stored one, then the env default.
         key = runtime_keys.resolve_key(provider, app.state.settings.master_key)
+        limiter, pid = app.state.limits, provider["provider_id"]
         response = await complete(runtime_keys.effective(provider), task.model, prompt, key,
-                                  app.state.provider_transport)
+                                  app.state.provider_transport,
+                                  on_attempt=lambda: limiter.record(pid))
+        limiter.succeeded(pid)
         # The key works again: clear any "re-enter key" request for this provider.
         await asyncio.to_thread(_step, database, actions.resolve_where, Trigger.REENTER_KEY,
                                 None, provider["provider_id"])
@@ -160,6 +172,10 @@ async def _execute(app, task, lease, provider) -> None:
     except providers.MasterKeyError as exc:
         log.error("task %s: held (%s)", task.task_id, exc)
         await asyncio.to_thread(_step, database, _hold, task.task_id, lease_id)
+    except ProviderRateLimited as exc:
+        until = app.state.limits.rate_limited(provider["provider_id"], exc.retry_after)
+        log.warning("task %s: rate limited, provider paused", task.task_id)
+        await asyncio.to_thread(_step, database, _rate_limited, task.task_id, lease_id, until)
     except ProviderUnavailable as exc:
         log.warning("task %s: deferred (%s)", task.task_id, exc)
         await asyncio.to_thread(_step, database, _defer, task.task_id, lease_id, str(exc))
@@ -193,7 +209,7 @@ async def run_once(app) -> bool:
             app.state.key_flagged_at = time.monotonic()
             await asyncio.to_thread(_step, app.state.db, _flag_held)
         return False  # No key can be read, so leave cloud tasks queued.
-    claimed = await asyncio.to_thread(_claim, app.state.db)
+    claimed = await asyncio.to_thread(_claim, app.state.db, app.state.limits)
     if claimed is None:
         return False
     task, lease, _ = claimed

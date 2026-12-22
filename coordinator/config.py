@@ -12,6 +12,8 @@ class Settings:
     groq_api_key: str | None = field(default=None, repr=False)
     openrouter_api_key: str | None = field(default=None, repr=False)
     master_key: str | None = field(default=None, repr=False)  # Encrypts provider keys.
+    pool_planner_slots: int = 1      # Concurrent planner leases across all runs.
+    pool_contrarian_slots: int = 2   # Concurrent contrarian leases across all runs.
     host: str = "127.0.0.1"
     port: int = 8000
 
@@ -37,6 +39,8 @@ def load_settings() -> Settings:
         groq_api_key=os.environ.get("GROQ_API_KEY") or None,
         openrouter_api_key=os.environ.get("OPENROUTER_API_KEY") or None,
         master_key=os.environ.get("COORDINATOR_MASTER_KEY", "").strip() or None,
+        pool_planner_slots=max(1, int(os.environ.get("POOL_PLANNER_SLOTS") or 1)),
+        pool_contrarian_slots=max(1, int(os.environ.get("POOL_CONTRARIAN_SLOTS") or 2)),
         host=os.environ.get("COORDINATOR_HOST") or "127.0.0.1",
         port=int(os.environ.get("COORDINATOR_PORT") or 8000),
     )

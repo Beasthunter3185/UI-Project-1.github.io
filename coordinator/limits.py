@@ -1,0 +1,114 @@
+"""Shared pool caps and per-provider request limits. Pure: it imports no other coordinator module.
+
+Pools: a capped role (planner, contrarian) is claimable only while fewer than `cap` leases
+are live on that role, across every run and every node, local or cloud. The count comes from
+the `leases` table inside the claim transaction, so two claimers cannot take the last slot.
+
+Providers: an in-memory sliding one-minute request window (rpm) plus a cooldown after a
+429. State is lost on restart, which is fine for cooldowns this short. A cooling or full
+provider is skipped as a whole, so one 429 pauses every queued task of that provider instead
+of each one probing it in turn. Nothing here ever moves a task to another provider.
+"""
+
+import threading
+import time
+from collections import deque
+
+POOL_ROLES = ("planner", "contrarian")
+POOL_CAPS: dict[str, int] = {}  # role -> max live leases. Set by configure().
+WINDOW_SECONDS = 60.0
+COOLDOWN_BASE = 30.0       # First 429 without Retry-After; doubles per consecutive 429.
+COOLDOWN_CAP = 900.0       # Never wait longer than 15 minutes on one signal.
+DEFAULT_RPM = {"gemini": 10, "groq": 30, "openrouter": 20, "openai_compat": 30}
+
+
+def configure(planner: int = 1, contrarian: int = 2) -> None:
+    POOL_CAPS.clear()
+    POOL_CAPS.update({"planner": max(1, int(planner)), "contrarian": max(1, int(contrarian))})
+
+
+def pool_full_sql(alias: str = "t") -> str:
+    """SQL true for a task whose role's pool has no free slot. Roles and caps are internal."""
+    parts = [f"({alias}.role = '{role}' AND (SELECT COUNT(*) FROM leases l JOIN tasks lt "
+             f"ON lt.task_id = l.task_id WHERE lt.role = '{role}' AND lt.status = 'leased') "
+             f">= {int(cap)})" for role, cap in POOL_CAPS.items() if role in POOL_ROLES]
+    return "(" + " OR ".join(parts) + ")" if parts else "(0)"
+
+
+def pool_usage(conn) -> dict:
+    return {role: {"cap": cap, "in_use": conn.execute(
+        "SELECT COUNT(*) FROM leases l JOIN tasks t ON t.task_id = l.task_id "
+        "WHERE t.role = ? AND t.status = 'leased'", (role,)).fetchone()[0]}
+        for role, cap in POOL_CAPS.items()}
+
+
+def rpm_of(row) -> int:
+    return row["rpm"] or DEFAULT_RPM.get(row["kind"], 20)
+
+
+class ProviderLimits:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._state: dict[str, dict] = {}
+
+    def _entry(self, provider_id: str) -> dict:
+        return self._state.setdefault(
+            provider_id, {"calls": deque(), "until": 0.0, "streak": 0})
+
+    def _trim(self, entry: dict, now: float) -> None:
+        while entry["calls"] and entry["calls"][0] <= now - WINDOW_SECONDS:
+            entry["calls"].popleft()
+
+    def record(self, provider_id: str, now: float | None = None) -> None:
+        """One real HTTP attempt to the provider, retries included."""
+        with self._lock:
+            self._entry(provider_id)["calls"].append(now if now is not None else time.time())
+
+    def rate_limited(self, provider_id: str, retry_after: float | None,
+                     now: float | None = None) -> float:
+        """A 429: start or extend the cooldown and return when the provider may be used."""
+        now = now if now is not None else time.time()
+        with self._lock:
+            entry = self._entry(provider_id)
+            entry["streak"] += 1
+            wait = retry_after if retry_after else COOLDOWN_BASE * 2 ** (entry["streak"] - 1)
+            entry["until"] = max(entry["until"], now + min(wait, COOLDOWN_CAP))
+            return entry["until"]
+
+    def succeeded(self, provider_id: str) -> None:
+        with self._lock:
+            entry = self._entry(provider_id)
+            entry["streak"], entry["until"] = 0, 0.0
+
+    def forget(self, provider_id: str) -> None:
+        with self._lock:
+            self._state.pop(provider_id, None)
+
+    def skip(self, conn, now: float | None = None) -> list[str]:
+        """Providers that must not be called now: cooling down, or at their rpm."""
+        now = now if now is not None else time.time()
+        with self._lock:
+            out = []
+            for row in conn.execute("SELECT provider_id, kind, rpm FROM providers"):
+                entry = self._state.get(row["provider_id"])
+                if entry is None:
+                    continue
+                self._trim(entry, now)
+                if entry["until"] > now or len(entry["calls"]) >= rpm_of(row):
+                    out.append(row["provider_id"])
+            return out
+
+    def snapshot(self, conn, now: float | None = None) -> list[dict]:
+        now = now if now is not None else time.time()
+        with self._lock:
+            rows = []
+            for row in conn.execute("SELECT provider_id, label, kind, rpm FROM providers "
+                                    "ORDER BY created_at"):
+                entry = self._entry(row["provider_id"])
+                self._trim(entry, now)
+                rows.append({"provider_id": row["provider_id"], "label": row["label"],
+                             "kind": row["kind"], "rpm": rpm_of(row),
+                             "requests_in_window": len(entry["calls"]),
+                             "cooldown_until": entry["until"] if entry["until"] > now else None,
+                             "consecutive_429": entry["streak"]})
+            return rows

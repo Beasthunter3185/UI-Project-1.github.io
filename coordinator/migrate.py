@@ -2,7 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
-Version 9 is schema.sql: action_items.trigger also accepts repo_setup_suggested (a CHECK cannot be
+Version 10 adds providers.rpm (a plain ADD COLUMN). Version 9: action_items.trigger also accepts repo_setup_suggested (a CHECK cannot be
 altered, so that table is rebuilt). Each step checks the actual columns,
 so it is safe to repeat.
 """
@@ -11,7 +11,7 @@ import sqlite3
 from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -33,7 +33,7 @@ ADDED_COLUMNS = {
               "lease_id": "TEXT", "failures": "INTEGER NOT NULL DEFAULT 0", "provider_id": "TEXT", "kind": "TEXT",
               "model": "TEXT", "backend": "TEXT NOT NULL DEFAULT 'ollama'",
               "outages": "INTEGER NOT NULL DEFAULT 0", "not_before": "REAL"},
-    "providers": {"free_only": "INTEGER NOT NULL DEFAULT 0"},
+    "providers": {"free_only": "INTEGER NOT NULL DEFAULT 0", "rpm": "INTEGER"},
 }
 
 # Run once, when the named column is first added.

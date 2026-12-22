@@ -110,7 +110,8 @@ CREATE TABLE IF NOT EXISTS providers (
     enabled       INTEGER NOT NULL DEFAULT 1,
     created_at    REAL NOT NULL,
     updated_at    REAL NOT NULL,
-    free_only     INTEGER NOT NULL DEFAULT 0  -- OpenRouter: only ':free' / openrouter/free
+    free_only     INTEGER NOT NULL DEFAULT 0, -- OpenRouter: only ':free' / openrouter/free
+    rpm           INTEGER                     -- requests per minute; NULL = per-kind default
 );
 
 -- Append-only record of each stage change (source 'stage') and each progress report

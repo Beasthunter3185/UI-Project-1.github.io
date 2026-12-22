@@ -27,6 +27,14 @@ class ProviderUnavailable(Exception):
     """Rate limit, server error, timeout or connection trouble. Worth retrying later."""
 
 
+class ProviderRateLimited(ProviderUnavailable):
+    """HTTP 429. Not retried in-call: the caller backs the whole provider off instead."""
+
+    def __init__(self, retry_after: float | None = None):
+        super().__init__("provider rate limited (HTTP 429)")
+        self.retry_after = retry_after
+
+
 class ProviderRejected(Exception):
     """The request will not succeed until someone changes the key, model or prompt."""
 
@@ -84,17 +92,23 @@ async def _once(client: httpx.AsyncClient, url: str, headers: dict, body: dict):
 
 
 async def complete(row, model: str, prompt: str, key: str,
-                   transport: httpx.AsyncBaseTransport | None = None) -> str:
+                   transport: httpx.AsyncBaseTransport | None = None,
+                   on_attempt=None) -> str:
+    """`on_attempt()` is called before every real HTTP request (for the rpm window)."""
     url, headers, body = _request(row, model, prompt, key)
     async with httpx.AsyncClient(transport=transport, timeout=TIMEOUT,
                                  trust_env=False) as client:
         for attempt in range(1, ATTEMPTS + 1):
             wait = BACKOFF_SECONDS * 2 ** (attempt - 1)
             try:
+                if on_attempt:
+                    on_attempt()
                 status, data, retry_after, detail = await _once(client, url, headers, body)
                 if data is not None:
                     return _text(row["kind"], data)
-                if status != 429 and status < 500:
+                if status == 429:  # A retry storm starts here: let the runner back off.
+                    raise ProviderRateLimited(float(retry_after) if retry_after.isdigit() else None)
+                if status < 500:
                     raise ProviderRejected(
                         f"provider returned HTTP {status}" + (f": {detail}" if detail else ""))
                 problem = f"HTTP {status}"

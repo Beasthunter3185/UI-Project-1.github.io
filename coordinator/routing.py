@@ -6,7 +6,7 @@ Only provider_id, kind, model and backend are copied onto tasks and runs.
 import json
 import re
 
-from . import db, providers, runtime_keys
+from . import db, limits, providers, runtime_keys
 
 LOCAL = "ollama"
 # Internal node that holds the leases of cloud tasks. Workers may not use this ID.
@@ -62,15 +62,19 @@ def resolve(conn, provider_id: str | None, backend: str | None, role: str | None
             "backend": row["kind"]}
 
 
-def next_cloud_task(conn, now: float):
+def next_cloud_task(conn, now: float, skip_providers=()):
     """Oldest queued cloud task whose provider is still allowed to run it.
 
-    A disabled or deleted provider, or a removed role, holds the task in the queue.
+    A disabled or deleted provider, or a removed role, holds the task in the queue. So does
+    a full role pool, and a provider in `skip_providers` (cooling down or at its rpm).
     """
+    skipped = f"AND t.provider_id NOT IN ({','.join('?' * len(skip_providers))}) " \
+        if skip_providers else ""
     return conn.execute(
         "SELECT t.task_id FROM tasks t JOIN providers p ON p.provider_id = t.provider_id "
         "LEFT JOIN runs r ON r.run_id = t.run_id WHERE t.status = 'queued' "
         "AND p.enabled = 1 AND IFNULL(r.stage, '') != 'BLOCKED' "
         "AND IFNULL(t.not_before, 0) <= ? AND (json_array_length(p.allowed_roles) = 0 "
         "OR t.role IN (SELECT value FROM json_each(p.allowed_roles))) "
-        f"AND NOT ({db.REVIEW_WAITS}) ORDER BY t.created_at LIMIT 1", (now,)).fetchone()
+        f"AND NOT ({db.REVIEW_WAITS}) AND NOT {limits.pool_full_sql('t')} {skipped}"
+        "ORDER BY t.created_at LIMIT 1", (now, *skip_providers)).fetchone()

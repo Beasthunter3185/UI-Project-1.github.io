@@ -11,7 +11,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import (artifacts, leases, model_catalog, provider_runner, providers, reports, routes,
+from . import (artifacts, leases, limits, model_catalog, provider_runner, providers, reports, routes,
                runtime_keys, stream, telemetry)
 from .config import Settings, load_settings
 from .db import DEFAULT_DB_PATH, Database
@@ -41,6 +41,7 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     runtime_keys.reset({"gemini": settings.gemini_api_key, "groq": settings.groq_api_key,
                         "openrouter": settings.openrouter_api_key})
     runtime_keys.install_log_redaction()
+    limits.configure(settings.pool_planner_slots, settings.pool_contrarian_slots)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -58,6 +59,7 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     app.state.broker = stream.Broker(app.state.db)
     app.state.provider_transport = None  # Tests substitute a mock.
     app.state.model_cache = model_catalog.Cache()
+    app.state.limits = limits.ProviderLimits()
     app.add_middleware(reports.ReportMiddleware)
     app.include_router(routes.router)
     app.include_router(telemetry.router)

@@ -190,7 +190,7 @@ def test_transient_errors_back_off_without_burning_retries(env, monkeypatch):
     app, client, cloud = env
     run_id = run(client, provider_id=provider(client), max_retries=0)["run_id"]
     task_id = add(client, run_id).json()["task_id"]
-    cloud.script = [429, 503, "down"]
+    cloud.script = [502, 503, "down"]  # A 429 is different: it backs the provider off (test_limits).
     step(app)
     task = get(client, f"/tasks/{task_id}")
     assert len(cloud.requests) == 3 and task["status"] == "queued" and task["verdict"] is None
@@ -221,13 +221,18 @@ def test_retry_after_is_honoured(env, monkeypatch):
         waits.append(seconds)
 
     monkeypatch.setattr(provider_client.asyncio, "sleep", record)
-    replies = [httpx.Response(429, headers={"retry-after": "7"}),
-               httpx.Response(429, headers={"retry-after": "999"}),
+    replies = [httpx.Response(503, headers={"retry-after": "7"}),
+               httpx.Response(503, headers={"retry-after": "999"}),
                httpx.Response(200, json={"choices": [{"message": {"content": "x"}}]})]
     row = {"kind": "groq", "base_url": "https://x"}
     transport = httpx.MockTransport(lambda request: replies.pop(0))
     assert asyncio.run(provider_client.complete(row, "m", "p", KEY, transport)) == "x"
     assert waits == [7, provider_client.MAX_WAIT_SECONDS]
+    # A 429 is not retried in-call; it reports Retry-After to the runner instead.
+    limited = httpx.MockTransport(lambda r: httpx.Response(429, headers={"retry-after": "7"}))
+    with pytest.raises(provider_client.ProviderRateLimited) as caught:
+        asyncio.run(provider_client.complete(row, "m", "p", KEY, limited))
+    assert caught.value.retry_after == 7 and waits == [7, provider_client.MAX_WAIT_SECONDS]
 
 
 def test_no_key_anywhere(env, tmp_path, caplog):

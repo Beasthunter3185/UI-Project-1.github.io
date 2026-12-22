@@ -210,3 +210,25 @@ model list is trimmed to allowed ids.
   cross-provider failover today; do not add one before the legacy row is gone.
 - `free_only` is per row and defaults to 0. The OpenRouter row is unrestricted until it is
   set with `PATCH /providers/{id}` `{"free_only": true}`; a violation is a `422`.
+
+## Shared pools and provider limits (implemented, schema v10)
+
+`coordinator/limits.py`. State other than `providers.rpm` is in memory and resets on restart.
+
+- Pool caps: a `planner` or `contrarian` task is claimable only while fewer than `cap` leases
+  are live on that role, across all runs and nodes, local and cloud. Defaults 1 and 2
+  (`POOL_PLANNER_SLOTS`, `POOL_CONTRARIAN_SLOTS`). Checked inside the claim transaction. A full
+  pool leaves the task queued: no retry cost, no event, no reroute. `planner` has no tasks until
+  a Scoper runner exists.
+- `providers.rpm` (1-600, null = per-kind default: gemini 10, groq 30, openrouter 20,
+  openai_compat 30; cannot be reset to null once set) bounds requests in a sliding minute. Each real
+  HTTP attempt counts, retries included.
+- A 429 is not retried in-call. The runner pauses the whole provider until `Retry-After`
+  (capped at 15 minutes), else 30 s doubling per consecutive 429, and requeues the task with
+  `not_before`. A rate limit never increments `tasks.outages`, so it cannot cost a retry or
+  BLOCK a run. One success clears the backoff.
+- A cooling or full provider is skipped as a whole when claiming, so queued tasks do not probe it
+  one by one. Requeue always means the same provider, later: there is no failover, and the legacy
+  OpenRouter row `05e97c20e7d942388b7ab034aa340bcf` stays out of automatic selection.
+- `GET /limits` (dashboard token): `pools` (cap, in_use) and per-provider `rpm`,
+  `requests_in_window`, `cooldown_until`, `consecutive_429`. No keys or response bodies.

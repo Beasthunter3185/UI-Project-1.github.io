@@ -123,6 +123,7 @@ class ProviderCreate(_Fields):
     allowed_roles: Roles = Field(default_factory=list)
     enabled: bool = True
     free_only: bool = False  # openrouter: refuse any model that is not free
+    rpm: int | None = Field(default=None, ge=1, le=600)  # None: the per-kind default.
 
 
 class ProviderUpdate(_Fields):
@@ -134,6 +135,7 @@ class ProviderUpdate(_Fields):
     allowed_roles: Roles | None = None
     enabled: bool | None = None
     free_only: bool | None = None
+    rpm: int | None = Field(default=None, ge=1, le=600)  # Cannot be reset to null.
 
 
 class Provider(BaseModel):
@@ -148,6 +150,7 @@ class Provider(BaseModel):
     allowed_roles: list[str]
     enabled: bool
     free_only: bool = False
+    rpm: int | None = None
     created_at: float
     updated_at: float
 
@@ -197,7 +200,7 @@ def create(conn, master_key: str | None, body: ProviderCreate) -> Provider:
               **(_secret_columns(master_key, body.api_key) if body.api_key
                  else {"api_key_enc": "", "key_hint": ""}),
               "allowed_roles": json.dumps(body.allowed_roles), "enabled": body.enabled,
-              "free_only": body.free_only, "created_at": now, "updated_at": now}
+              "free_only": body.free_only, "rpm": body.rpm, "created_at": now, "updated_at": now}
     conn.execute(f"INSERT INTO providers ({', '.join(values)}) "
                  f"VALUES ({', '.join('?' * len(values))})", tuple(values.values()))
     return public(get_row(conn, values["provider_id"]))

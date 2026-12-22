@@ -2,8 +2,8 @@
 
 from fastapi import APIRouter
 
-from . import fanout, loops, nodes, providers, runs, tasks
+from . import fanout, limits, loops, nodes, providers, runs, tasks
 
 router = APIRouter()
-for module in (nodes, tasks, runs, providers, loops, fanout):
+for module in (nodes, tasks, runs, providers, loops, fanout, limits):
     router.include_router(module.router)

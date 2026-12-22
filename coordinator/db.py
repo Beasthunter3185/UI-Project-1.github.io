@@ -9,7 +9,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import migrate
+from . import limits, migrate
 
 DEFAULT_DB_PATH = Path(__file__).with_name("state.db")
 BUSY_TIMEOUT_MS = 5000
@@ -199,7 +199,7 @@ def next_claimable_task(conn, node_id: str, status: str):
         "WHERE t.status = ? AND t.provider_id IS NULL AND IFNULL(r.stage, '') != 'BLOCKED' "
         "AND (t.role IS NULL "
         "OR t.role IN (SELECT role FROM node_roles WHERE node_id = ? AND approved = 1)) "
-        f"AND NOT ({REVIEW_WAITS}) "
+        f"AND NOT ({REVIEW_WAITS}) AND NOT {limits.pool_full_sql('t')} "
         "ORDER BY t.created_at LIMIT 1", status, node_id)
 
 
