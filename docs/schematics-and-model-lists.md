@@ -1,4 +1,4 @@
-# Schematics, model lists and settings (schema v14, local planning v16)
+# Schematics, model lists and settings (schema v14, local planning v16, Plan tab v17)
 
 ## Model lists (`hierarchy.py`, `role_models.py`)
 
@@ -80,6 +80,23 @@ PC, and cloud reviewers need `allow_cloud_review`.
 - Each message shows who answered (`provider_id`, `model`, `node_id`) and `fallbacks`: the entries passed
   over, each with a short reason.
 - Known keys and key-shaped text are redacted before anything is stored. Messages and drafts are append-only.
+
+- Each message also has `draft_version` (the plan version it wrote) and `dropped_chars` (old chat that did not
+  fit in the prompt; null if unknown). A draft has `message_id`, null if you saved it. In the prompt, a reply
+  that wrote a plan is one short line, because the plan itself is already there.
+- `GET .../drafts/{version}` returns an earlier version. Saving it again is how to go back.
+
+### The Plan tab (`dashboard/plan-chat.js`, `plan-draft.js`, `plan-models.js`)
+
+- Start a plan with a title and, if wanted, a repo. For a repo that does not allow cloud reviewers there is a
+  switch to let cloud models read this chat. It is off by default and fixed once the plan is created. A plan
+  without a repo has no such limit: any model in the list may read it, and the page says so.
+- Send, Write the plan and Critique the plan send whatever is typed first, then ask for one reply. Each reply
+  shows who answered, which models were skipped and why, and how much old chat was left out.
+- The form is never redrawn while it has unsaved changes. If a newer version appears meanwhile, a note says so:
+  save to replace it, or discard to see it. Freezing needs a saved plan.
+- Hand-off uses the model order saved on the Deploy tab. The run waits in Alerts as before.
+- The planner and critic lists are edited here (`PATCH /config`); an empty critic list means the planner's.
 
 ### Planning on Ollama (`schematic_local.py`)
 

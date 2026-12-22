@@ -16,13 +16,16 @@ class PromptTooLarge(ValueError):
     """The plan leaves no room for the conversation. The message is safe to show."""
 
 
-def fit(before: str, chat: str, after: str, limit: int, chat_limit: int | None = None) -> str:
-    """before + chat + after within `limit`, keeping the newest part of the chat."""
+def fit(before: str, chat: str, after: str, limit: int,
+        chat_limit: int | None = None) -> tuple[str, int]:
+    """before + chat + after within `limit`, and how many characters of old chat were cut."""
     room = limit - len(before) - len(after)
     if room < min(len(chat), MIN_CHAT):
         raise PromptTooLarge(f"the plan is too large for this model: {len(before) + len(after)} "
                              f"characters before any chat, and the limit is {limit}")
     room = min(room, chat_limit or room)
+    dropped = 0
     if len(chat) > room:
-        chat = CUT + chat[len(chat) - room + len(CUT):]
-    return before + chat + after
+        dropped = len(chat) - room + len(CUT)
+        chat = CUT + chat[dropped:]
+    return before + chat + after, dropped

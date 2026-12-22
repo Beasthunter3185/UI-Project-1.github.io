@@ -131,6 +131,8 @@ class Message(BaseModel):
     input_tokens: int | None = None   # null: not reported.
     output_tokens: int | None = None
     base_version: int = 0
+    draft_version: int | None = None  # The version this reply wrote, if any.
+    dropped_chars: int | None = None  # Oldest chat left out of the prompt; null: not known.
     created_at: float
     finished_at: float | None = None
 
@@ -138,6 +140,7 @@ class Message(BaseModel):
 class DraftVersion(BaseModel):
     version: int
     author: str
+    message_id: int | None = None  # The reply that wrote it; null: the operator, or before v17.
     created_at: float
     draft: Draft
 

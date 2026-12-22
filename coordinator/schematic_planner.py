@@ -105,17 +105,24 @@ def fail_interrupted(conn) -> None:
 def _prompt(conn, message, limit: int, chat_limit: int | None = None) -> str:
     """Raises ProviderConflict, so the next list entry is tried, if the plan does not fit."""
     session = schematics.get(conn, message["session_id"])
-    chat = "\n\n".join(f"{m.role}: {m.content}" for m in schematics.messages(
+    # A plan a model wrote is in the draft already; repeating it would push out real messages.
+    chat = "\n\n".join(
+        f"{m.role}: " + (f"(wrote plan version {m.draft_version})" if m.draft_version else m.content)
+        for m in schematics.messages(
         conn, session.session_id) if m.status == "done" and m.content)
     saved = schematics.draft(conn, session.session_id, message["base_version"])
     plan = json.dumps(saved.draft.model_dump(mode="json", exclude={"parts": {
         "__all__": {"role_models"}}}), separators=(",", ":"), ensure_ascii=False) if saved else "none yet"
     try:
-        return prompt_budget.fit(
+        prompt, dropped = prompt_budget.fit(
             f"{RULES}\n\nTask: {session.title}\n\nCurrent draft: {plan}\n\nConversation:\n",
             chat, f"\n\n{ASK[message['mode']]}", limit, chat_limit)
     except prompt_budget.PromptTooLarge as exc:
         raise providers.ProviderConflict(str(exc)) from None
+    # Still pending, so it may change; the last model asked is the one whose value stays.
+    conn.execute("UPDATE schematic_messages SET dropped_chars = ? WHERE message_id = ?",
+                 (dropped, message["message_id"]))
+    return prompt
 
 
 def _claim(conn):

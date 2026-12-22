@@ -76,12 +76,15 @@ def draft(conn, session_id: str, version: int) -> DraftVersion | None:
     row = conn.execute("SELECT * FROM schematic_drafts WHERE session_id = ? AND version = ?",
                        (session_id, version)).fetchone()
     return row and DraftVersion(version=row["version"], author=row["author"],
+                                message_id=row["message_id"],
                                 created_at=row["created_at"],
                                 draft=Draft(**json.loads(row["document"])))
 
 
 def messages(conn, session_id: str, limit: int = MESSAGE_LIMIT) -> list[Message]:
-    rows = conn.execute("SELECT * FROM schematic_messages WHERE session_id = ? "
+    rows = conn.execute("SELECT m.*, (SELECT version FROM schematic_drafts d WHERE "
+                        "d.session_id = m.session_id AND d.message_id = m.message_id) "
+                        "AS draft_version FROM schematic_messages m WHERE session_id = ? "
                         "ORDER BY message_id DESC LIMIT ?", (session_id, limit)).fetchall()
     return [Message(**dict(r)) for r in reversed(rows)]
 
@@ -107,7 +110,8 @@ def add_message(conn, session_id: str, content: str) -> Message:
     return messages(conn, session_id, 1)[0]
 
 
-def save_draft(conn, session_id: str, base_version: int, new: Draft, author: str) -> DraftVersion:
+def save_draft(conn, session_id: str, base_version: int, new: Draft, author: str,
+               message_id: int | None = None) -> DraftVersion:
     session = _require(conn, session_id, "open")
     if base_version != session.latest_version:
         raise LeaseError(f"the draft is now version {session.latest_version}; "
@@ -118,6 +122,7 @@ def save_draft(conn, session_id: str, base_version: int, new: Draft, author: str
         raise ProviderConflict("the draft holds something that looks like a key") from None
     db._insert(conn, "schematic_drafts", {
         "session_id": session_id, "version": base_version + 1, "author": author,
+        "message_id": message_id,
         "document": json.dumps(clean.model_dump(mode="json", exclude_none=True)),
         "created_at": time.time()})
     _set(conn, session_id)

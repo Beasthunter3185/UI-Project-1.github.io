@@ -61,11 +61,12 @@ def test_the_worker_refuses_its_own_cloud_default(env, tmp_path, monkeypatch):
 
 def test_only_old_chat_is_ever_cut():
     chat = "old " * 1000 + "newest"
-    got = fit("RULES", chat, "ASK", 2000)
+    got, dropped = fit("RULES", chat, "ASK", 2000)
+    assert got == "RULES" + prompt_budget.CUT + chat[dropped:] + "ASK"
     assert len(got) == 2000 and got.startswith("RULES" + prompt_budget.CUT) and got.endswith("newestASK")
-    assert fit("a", "short", "b", 100) == "ashortb"
-    assert len(fit("a", chat, "b", 100_000, chat_limit=1500)) == 1502
-    assert fit("a" * 95, "", "b", 100) == "a" * 95 + "b"  # No chat needs no room.
+    assert fit("a", "short", "b", 100) == ("ashortb", 0)
+    assert len(fit("a", chat, "b", 100_000, chat_limit=1500)[0]) == 1502
+    assert fit("a" * 95, "", "b", 100)[0] == "a" * 95 + "b"  # No chat needs no room.
     for before in ("a" * 1500, "a" * 5000):
         with pytest.raises(PromptTooLarge, match="limit is 2000"):
             fit(before, chat, "", 2000)

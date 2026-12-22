@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Query, Request
 
 from .. import run_create, schematic_planner, schematics
+from ..errors import NotFound
 from ..schematic_models import (DraftSave, DraftVersion, Freeze, Frozen, Generate, HandedOff,
                                 HandOff, Message, MessageCreate, Session, SessionCreate,
                                 SessionDetail)
@@ -47,6 +48,16 @@ def generate(session_id: str, body: Generate, request: Request):
 def save_draft(session_id: str, body: DraftSave, request: Request):
     with tx(request) as conn:
         return schematics.save_draft(conn, session_id, body.base_version, body.draft, "operator")
+
+
+@router.get("/{session_id}/drafts/{version}", response_model=DraftVersion)
+def read_draft(session_id: str, version: int, request: Request):
+    """An earlier version, for example to go back to it by saving it again."""
+    with tx(request) as conn:
+        found = schematics.draft(conn, session_id, version)
+    if found is None:
+        raise NotFound("unknown draft version")
+    return found
 
 
 @router.post("/{session_id}/freeze", response_model=Frozen)

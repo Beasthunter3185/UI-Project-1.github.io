@@ -61,7 +61,7 @@ def finish(conn, message, reply: str, status: str, reason: str, route: dict,
             for part in new.parts:
                 part.role_models = kept.get(part.id, {})
             schematics.save_draft(conn, message["session_id"], message["base_version"], new,
-                                  "planner")
+                                  "planner", message["message_id"])
         except (ValueError, LeaseError) as exc:  # Kept as text; the last draft stays.
             status, reason = "failed", str(exc)
     conn.execute(

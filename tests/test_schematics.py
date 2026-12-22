@@ -144,6 +144,6 @@ def test_v13_database_upgrades_with_its_data(tmp_path):
     for _ in range(2):
         store = db.Database(path)
     with store.transaction() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 17
         assert [[tuple(r) for r in conn.execute(f"SELECT * FROM {t}")] for t in ("runs", "tasks")] == before
         assert conn.execute("SELECT COUNT(*) FROM schematic_sessions").fetchone()[0] == 0

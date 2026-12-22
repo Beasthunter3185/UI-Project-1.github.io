@@ -74,9 +74,14 @@ details { margin-top: 24px; border-top: 1px solid var(--line); } summary { min-h
 .body pre { overflow-x: auto; padding: 10px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; } .body code.inline { background: var(--bg); padding: 0 4px; }
 .cmp { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 10px; } .cmp > div { min-width: 0; }
 .pill { font-size: 12px; font-weight: 600; } .pill.FAIL, .pill.BLOCK, .failed, .needs_review { color: var(--blocked); } .pill.WARN { color: var(--gated); }
+.fields.wide { grid-template-columns: minmax(0, 1fr); }
+#planChat { max-height: 55vh; overflow-y: auto; margin: 12px 0; }
+.turn { max-width: 92%; padding: 8px 12px; margin: 8px 0; border: 1px solid var(--line); border-radius: 4px; overflow-wrap: anywhere; }
+.turn.mine { margin-left: auto; background: var(--panel); width: fit-content; } .turn b { font-size: 12px; color: var(--muted); }
+.turn .text { white-space: pre-wrap; } .turn details { margin-top: 4px; border: 0; } .turn summary { font-weight: 400; font-size: 12px; }
 a.link { color: var(--hub); cursor: pointer; text-decoration: underline; }
 
-nav { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+nav { flex: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 nav button { min-height: 56px; padding: 4px 2px; background: none; border: 0; border-radius: 0; border-top: 2px solid transparent; color: var(--muted); font-size: 12px; line-height: 1.25; }
 nav button[aria-selected=true] { color: var(--ink); font-weight: 600; border-top-color: var(--hub); }
 

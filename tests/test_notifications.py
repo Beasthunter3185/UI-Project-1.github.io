@@ -90,7 +90,7 @@ def test_v10_database_upgrades_to_v11_and_keeps_its_rows(tmp_path):
     for _ in range(2):
         Database(path)
     with Database(path).transaction() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 16
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 17
         assert conn.execute("SELECT provider_id FROM providers").fetchone()[0] == "p1"
         assert conn.execute("SELECT status FROM action_items").fetchone()[0] == "open"
         assert conn.execute("SELECT COUNT(*) FROM notifications").fetchone()[0] == 0

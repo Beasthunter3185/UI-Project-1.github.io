@@ -71,6 +71,47 @@
       </details>
     </div></section>
 
+    <section role="tabpanel" id="p-plan" aria-labelledby="t-plan" hidden><div class="list">
+      <div id="planHome">
+        <h2>New plan</h2>
+        <p class="muted">Talk an idea through with a model and shape it into parts. Nothing runs until you approve the finished plan in Alerts.</p>
+        <div class="fields">
+          <label>Title <input id="planTitle" maxlength="200" placeholder="What do you want built?" /></label>
+          <label>Repo <select id="planRepo"><option value="">no repo, text only</option></select></label>
+        </div>
+        <label class="check" id="planCloudRow" hidden><input type="checkbox" id="planCloud" /> Let cloud models read this plan's chat (cannot be changed later)</label>
+        <p id="planPrivacy" class="muted"></p>
+        <div class="row"><button id="planCreate" class="primary">Start planning</button> <span id="planHomeErr" class="err" role="alert"></span></div>
+        <h2>Plans</h2>
+        <div id="planList"></div>
+        <details id="planModels">
+          <summary>Planning models <span id="planModelsCount" class="muted"></span></summary>
+          <p class="muted">Tried from the top. The next one is asked when a model cannot answer, or may not read the chat.</p>
+          <div id="planRoles"></div>
+          <div class="row"><button id="planModelsSave">Save planning models</button></div>
+          <div id="planModelsMsg" class="muted" role="status"></div>
+        </details>
+      </div>
+      <div id="planOpen" hidden>
+        <div class="row"><button id="planBack">All plans</button><button id="planArchive">Archive</button></div>
+        <h2 id="planName"></h2>
+        <div id="planInfo" class="muted"></div>
+        <div id="planChat" role="log" aria-label="Chat" tabindex="0"></div>
+        <div id="planAsk">
+          <div class="fields wide"><label>Message <textarea id="planText" rows="3" maxlength="8000"></textarea></label></div>
+          <div class="row">
+            <button id="planSend" class="primary">Send</button>
+            <button id="planWrite">Write the plan</button>
+            <button id="planCritique">Critique the plan</button>
+            <button id="planRetry" hidden>Get a reply</button>
+          </div>
+        </div>
+        <div id="planErr" class="err" role="alert"></div>
+        <h2>Plan <span id="planVersion" class="muted"></span></h2>
+        <div id="planDraft"></div>
+      </div>
+    </div></section>
+
     <section role="tabpanel" id="p-deploy" aria-labelledby="t-deploy" hidden><div class="list">
       <h2>New run</h2>
       <div class="fields"><label>Task <textarea id="topic" rows="3" maxlength="200" placeholder="What should the agents build?"></textarea></label></div>
@@ -151,6 +192,7 @@
     <button role="tab" id="t-stage" aria-controls="p-stage">Stage</button>
     <button role="tab" id="t-nodes" aria-controls="p-nodes">Nodes &amp; Tok/s</button>
     <button role="tab" id="t-dag" aria-controls="p-dag">DAG &amp; Loops</button>
+    <button role="tab" id="t-plan" aria-controls="p-plan">Plan</button>
     <button role="tab" id="t-deploy" aria-controls="p-deploy">Deploy</button>
     <button role="tab" id="t-alerts" aria-controls="p-alerts">Alerts</button>
   </nav>
@@ -177,6 +219,9 @@
   <script src="/cleanup.js"></script>
   <script src="/plan-card.js"></script>
   <script src="/approvals.js"></script>
+  <script src="/plan-models.js"></script>
+  <script src="/plan-draft.js"></script>
+  <script src="/plan-chat.js"></script>
   <script src="/shell.js"></script>
 </body>
 </html>

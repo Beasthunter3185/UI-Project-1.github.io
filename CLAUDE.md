@@ -104,7 +104,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `limits.py` (pure): pool caps in the claim SQL (`db.next_claimable_task`, `routing.next_cloud_task`) and an in-memory per-provider rpm window + cooldown. Every cloud request takes its slot with `ProviderLimits.reserve` (check and count in one step), and a task that finds none waits for free (`ProviderBusy`). A 429 is not retried in-call (`ProviderRateLimited`); the runner pauses the whole provider (`Retry-After`, else 30 s doubling, cap 15 min), requeues with `not_before`, and never touches `tasks.outages`. 5xx/transport errors keep their bounded in-call retries and outage rounds.
 - `providers.free_only` (openrouter) restricts models to `:free` / `openrouter/free` at creation and again in `provider_runner`.
 
-## Model Lists, Settings, Schematics (`docs/schematics-and-model-lists.md`, schema v14)
+## Model Lists, Settings, Schematics (`docs/schematics-and-model-lists.md`, schema v14, v17)
 - `hierarchy.py` is the only code that may move a task to another provider, and only down a list the operator wrote (`role_models` on the sub-loop, else the run, else saved in `app_config` and copied at run creation). It moves when a model cannot answer, never because of a verdict, and costs no retry. A task with its own route is never moved.
 - Lists refuse disabled providers and every non-free OpenRouter model, on saving and again on use. Never add a list key to a task payload: older workers reject unknown keys.
 - `run_create.create` is the only way to create a run (`POST /runs` and the schematic hand-off).
@@ -127,10 +127,11 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Schemas: `entities.py` (state), `requests.py` (bodies), re-exported by `models.py`. Exceptions are in `errors.py`, node reads in `node_store.py`.
 
 ## Dashboard (`dashboard/`)
-- Plain HTML, CSS and classic scripts, no build step. Five tabs: Stage (default), Nodes & Tok/s, DAG & Loops, Deploy, Alerts. `core.js` (helpers, `App` state) loads first, `shell.js` (tabs, run bar, polling) last.
+- Plain HTML, CSS and classic scripts, no build step. Six tabs: Stage (default), Nodes & Tok/s, DAG & Loops, Plan, Deploy, Alerts. `core.js` (helpers, `App` state) loads first, `shell.js` (tabs, run bar, polling) last.
 - `server.py` serves only the names in `ASSET_NAMES` and `ORBITAL_NAMES`; a new file must be added there and in `index.html` (a test compares them). The orbital modules are served from `docs/orbital/`, their only copy, so deploy that directory too.
 - Server text goes in with `textContent`, never `innerHTML`. Colours in `dashboard.css` must equal `OrbitalRender.T` (tested).
 - `stage.js` (pure: API to mapper input), `stage-view.js` (canvas, frame loop, focus), `inspector.js`. Motion lives in `docs/orbital/` on top of the unchanged mapper: `orbital-orbit.js` (uneven faux-Z slots), `orbital-motion.js`, `orbital-chain.js` and `orbital-cloud.js`; reduced motion or Motion off means no frame loop. Anything that moves with a rate stands still when it is null, except the dot cloud: it holds the highest rate of the last 30 s, then fades in number and speed. The cloud is decoration; never derive a label from it.
+- Plan tab: `plan-models.js`, `plan-draft.js`, `plan-chat.js` (loaded in that order). A poll must never redraw a plan form with unsaved changes (`PlanDraft.show`), and nothing there may approve a plan: that stays in Alerts.
 - A null or missing `tokens_per_sec` is shown as "tok/s n/a", never 0. Cooldowns count from `now` in `GET /limits`.
 - Run bar: on phones two buttons; while BLOCKED, Unblock and Remove replace New run, and Stop joins them only while there is PC work to stop. "Stop PC work" turns compute off on every node; it does not stop cloud calls. To cancel one run, remove it.
 - **Removing runs** (`removal.py`, `dashboard/cleanup.js`, schema v15): `POST /runs/remove` and `/runs/restore` take `{run_ids}`. Removing sets `runs.removed_at`, releases leases and closes action items; it never deletes rows or files and never changes the stage. `GET /runs` hides removed runs unless `removed=true` (also `stage=`). Any new claim query must skip `removed_at`, and any new route that changes a run must call `removal.require_present`.
@@ -138,7 +139,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v16 once this build is deployed).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v17 once this build is deployed).
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
 - **Never commit:** `dashboard/dashboard_config.json` (must stay gitignored).

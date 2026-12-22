@@ -165,5 +165,5 @@
     if (problem) throw new Error(problem);
     return runModels(firsts(), later, startsNow, supported);
   };
-  Object.assign(root, { modelPlan, clearFallbacks, loadSavedModels, renderFallbacks: render, saveOrder, useSavedOrder: useSaved });
+  Object.assign(root, { modelPlan, clearFallbacks, loadSavedModels, modelSuggestions: suggestions, renderFallbacks: render, saveOrder, useSavedOrder: useSaved });
 })(typeof window !== "undefined" ? window : globalThis);
