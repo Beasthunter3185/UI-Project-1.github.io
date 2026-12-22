@@ -48,8 +48,13 @@
   <div class="row">
     <h1 style="margin:0;">Agent Command Center</h1>
     <button onclick="refreshAll()">Refresh Now</button>
+    <button id="bell" onclick="toggleNotes()" title="Notifications">&#128276;</button>
     <span id="status" class="muted"></span>
   </div>
+  <div id="notes" class="card" hidden></div>
+
+  <h2>Needs You</h2>
+  <div id="needs"><span class="muted">Loading...</span></div>
 
   <h2>Nodes</h2>
   <table id="nodesTable">
@@ -103,6 +108,9 @@
     <button onclick="preset('local')">Local Only (Ollama)</button>
     <button onclick="preset('hybrid')">Hybrid (Local Dev + Cloud Review)</button>
     <button onclick="preset('single')">Single Task (no reviews)</button>
+    <button onclick="applyRunPreset('local-heavy')">local-heavy</button>
+    <button onclick="applyRunPreset('local-light')">local-light</button>
+    <button onclick="applyRunPreset('free-cloud')">free-cloud</button>
   </div>
   <table id="routeTable" style="width:auto;">
     <thead><tr><th>role</th><th>backend</th><th>model (optional)</th></tr></thead>
@@ -152,6 +160,8 @@
     <pre id="runOut">No run loaded yet.</pre>
   </details>
 
+  <script src="/approvals.js"></script>
+  <script src="/presets.js"></script>
   <script>
     const ROLES = ["developer", "tester", "contrarian"];
     let providers = [];
@@ -770,7 +780,7 @@
         providers = await api("/providers").catch(() => providers);
         buildRouteTable();
         renderProviderSelect();
-        await Promise.all([loadNodes(), loadRuns()]);
+        await Promise.all([loadNodes(), loadRuns(), refreshNeeds().catch(() => {})]);
         await loadRun();
         document.getElementById("status").textContent = "Updated " + new Date().toLocaleTimeString();
       } catch (err) {
@@ -784,7 +794,7 @@
       loadOllamaTags();
       // Poll only the live parts, so form choices are not rebuilt under the user.
       setInterval(async () => {
-        try { await Promise.all([loadNodes(), loadRuns()]); await loadRun(); } catch (e) {}
+        try { await Promise.all([loadNodes(), loadRuns(), refreshNeeds()]); await loadRun(); } catch (e) {}
       }, cfg.poll_interval_ms || 4000);
     })();
   </script>

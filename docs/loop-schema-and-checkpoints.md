@@ -232,3 +232,18 @@ model list is trimmed to allowed ids.
   OpenRouter row `05e97c20e7d942388b7ab034aa340bcf` stays out of automatic selection.
 - `GET /limits` (dashboard token): `pools` (cap, in_use) and per-provider `rpm`,
   `requests_in_window`, `cooldown_until`, `consecutive_429`. No keys or response bodies.
+
+## Notifications, the approval panel and presets (implemented, schema v11)
+
+- `notifications` table: `action_opened` / `action_resolved` rows with trigger, run, short detail
+  and `read_at`. `actions.open_item` writes one only when a new item opens; every resolve path
+  (dismiss, approve/reject, automatic close by a working key or `unblock`) writes one per item it
+  closes, and repeating a close writes nothing. Pruned to the newest 500 rows.
+- `GET /notifications[?unread=true&limit=]` returns `{unread, items}`. `POST /notifications/{id}/read`
+  is an idempotent 204 (404 if unknown). `POST /notifications/read-all` needs a JSON body: `{}`.
+- `GET /runs/{id}/loop-schema` returns `{run_id, status, schema}` (`schema` is the stored Loop
+  Schema, goals and roles, or null).
+- Dashboard: "Needs You" lists open action items. A pending plan shows its sub-loops with Approve
+  and Reject (note); anything else has Dismiss. The bell shows the unread count and lists
+  notifications. The page polls; nothing streams through the proxy.
+- Run presets (browser only): `local-heavy`, `local-light`, `free-cloud`; see CLAUDE.md.

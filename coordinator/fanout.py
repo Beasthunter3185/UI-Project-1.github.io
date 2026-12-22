@@ -35,8 +35,13 @@ def _run(conn, run_id: str):
     return run
 
 
+def stored(conn, run_id: str) -> dict | None:
+    """The held {schema, status, decided_at}, or None if no schema was submitted."""
+    return _spec(_run(conn, run_id)).get(KEY)
+
+
 def status(conn, run_id: str) -> str | None:
-    held = _spec(_run(conn, run_id)).get(KEY)
+    held = stored(conn, run_id)
     return held["status"] if held else None
 
 

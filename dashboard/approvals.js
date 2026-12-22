@@ -1,0 +1,152 @@
+// "Needs you" panel and notification bell. Pure helpers first (testable under node), then
+// DOM glue. Every server-provided string is set with textContent, never innerHTML: a
+// sub-loop goal can come from a model.
+(function (root) {
+  const TRIGGER_HELP = {
+    schema_needs_approval: "A plan is waiting for your approval before any work starts.",
+    reenter_key: "A provider key was lost (keys held in memory are wiped on restart). Re-enter it in Cloud Providers.",
+    retries_exhausted: "A task used up its retries and the run is blocked. Inspect the run, then unblock it.",
+    node_offline_mid_loop: "A worker stopped while holding a task. It is queued again.",
+    repo_setup_suggested: "A repository could be bound to this run. Nothing is created unless you do it.",
+  };
+
+  const shortId = (id) => (id ? String(id).slice(0, 8) : "");
+
+  function itemModel(item, schemaStatus) {
+    const isPlan = item.trigger === "schema_needs_approval";
+    const pending = isPlan && schemaStatus && schemaStatus.status === "pending";
+    return {
+      id: item.action_id,
+      title: item.trigger + (item.run_id ? " \u00b7 run " + shortId(item.run_id) : ""),
+      help: TRIGGER_HELP[item.trigger] || "",
+      detail: item.detail || "",
+      runId: item.run_id,
+      canDecide: !!pending,
+      // A pending plan is decided with approve/reject; dismissing it is refused by the server.
+      canDismiss: !pending,
+      subLoops: pending && schemaStatus.schema ? schemaRows(schemaStatus.schema) : [],
+    };
+  }
+
+  function schemaRows(schema) {
+    return (schema.sub_loops || []).map((s) => ({
+      id: s.sub_loop_id, goal: s.goal,
+      roles: (s.roles || []).join(", "),
+      after: (s.depends_on || []).join(", "),
+    }));
+  }
+
+  function noteText(n) {
+    const what = n.kind === "action_opened" ? "Needs you" : "Closed";
+    return what + ": " + n.trigger + (n.run_id ? " (run " + shortId(n.run_id) + ")" : "");
+  }
+
+  const unreadLabel = (count) => (count > 0 ? "\u{1F514} " + count : "\u{1F514}");
+
+  function el(doc, tag, text, cls) {
+    const node = doc.createElement(tag);
+    if (text != null) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  }
+
+  function button(doc, label, onclick) {
+    const b = el(doc, "button", label);
+    b.onclick = onclick;
+    return b;
+  }
+
+  function renderNeeds(doc, host, models, handlers) {
+    host.replaceChildren();
+    if (!models.length) { host.appendChild(el(doc, "div", "Nothing needs you.", "muted")); return; }
+    for (const m of models) {
+      const card = el(doc, "div", null, "card");
+      card.appendChild(el(doc, "strong", m.title));
+      if (m.help) card.appendChild(el(doc, "div", m.help, "muted"));
+      if (m.detail) card.appendChild(el(doc, "div", m.detail));
+      if (m.subLoops.length) {
+        const list = el(doc, "ul");
+        for (const s of m.subLoops) {
+          const text = s.id + ": " + s.goal + "  [" + s.roles + "]" + (s.after ? "  after " + s.after : "");
+          list.appendChild(el(doc, "li", text));
+        }
+        card.appendChild(list);
+      }
+      const row = el(doc, "div", null, "row");
+      if (m.canDecide) {
+        row.appendChild(button(doc, "Approve", () => handlers.approve(m)));
+        row.appendChild(button(doc, "Reject", () => handlers.reject(m)));
+      }
+      if (m.canDismiss) row.appendChild(button(doc, "Dismiss", () => handlers.dismiss(m)));
+      if (m.runId) row.appendChild(button(doc, "Open run", () => handlers.openRun(m)));
+      card.appendChild(row);
+      host.appendChild(card);
+    }
+  }
+
+  function renderNotes(doc, host, notes, handlers) {
+    host.replaceChildren();
+    if (!notes.items.length) { host.appendChild(el(doc, "div", "No notifications.", "muted")); return; }
+    host.appendChild(button(doc, "Mark all read", handlers.readAll));
+    for (const n of notes.items) {
+      const row = el(doc, "div", null, "row");
+      const line = el(doc, "span", new Date(n.created_at * 1000).toLocaleString() + "  " + noteText(n),
+                      n.read_at ? "muted" : "");
+      row.appendChild(line);
+      if (!n.read_at) row.appendChild(button(doc, "Read", () => handlers.read(n)));
+      host.appendChild(row);
+    }
+  }
+
+  const api_ = { itemModel, schemaRows, noteText, unreadLabel, renderNeeds, renderNotes };
+
+  // --- glue (browser only): uses api/post/showErr-style globals from index.html ------------
+  async function loadNeeds() {
+    const items = await api("/action-items");
+    const models = [];
+    for (const item of items) {
+      let held = null;
+      if (item.trigger === "schema_needs_approval" && item.run_id) {
+        held = await api("/runs/" + encodeURIComponent(item.run_id) + "/loop-schema").catch(() => null);
+      }
+      models.push(itemModel(item, held));
+    }
+    renderNeeds(document, document.getElementById("needs"), models, {
+      approve: (m) => decide(m, "approve"),
+      reject: (m) => {
+        const note = window.prompt("Why reject this plan? (optional)", "");
+        if (note === null) return;
+        return decide(m, "reject", { note: note.slice(0, 500) });
+      },
+      dismiss: async (m) => {
+        await api("/action-items/" + encodeURIComponent(m.id) + "/resolve", { method: "POST" })
+          .catch((e) => alert(e.message));
+        await refreshNeeds();
+      },
+      openRun: (m) => { document.getElementById("runId").value = m.runId; loadRun(); },
+    });
+  }
+
+  async function decide(m, verb, body) {
+    try {
+      const path = "/runs/" + encodeURIComponent(m.runId) + "/loop-schema/" + verb;
+      await (body ? post(path, body) : api(path, { method: "POST" }));
+    } catch (err) { alert(err.message); }
+    await refreshAll();
+  }
+
+  async function loadNotes() {
+    const notes = await api("/notifications?limit=50");
+    document.getElementById("bell").textContent = unreadLabel(notes.unread);
+    renderNotes(document, document.getElementById("notes"), notes, {
+      read: async (n) => { await api("/notifications/" + n.notification_id + "/read", { method: "POST" }); await loadNotes(); },
+      readAll: async () => { await post("/notifications/read-all", {}); await loadNotes(); },
+    });
+  }
+
+  const refreshNeeds = () => Promise.all([loadNeeds(), loadNotes()]);
+  const toggleNotes = () => { const n = document.getElementById("notes"); n.hidden = !n.hidden; };
+
+  if (typeof module !== "undefined" && module.exports) module.exports = api_;
+  else Object.assign(root, { Approvals: api_, loadNeeds, loadNotes, refreshNeeds, toggleNotes });
+})(typeof window !== "undefined" ? window : globalThis);

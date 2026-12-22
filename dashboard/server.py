@@ -1,4 +1,4 @@
-"""Local dashboard: serves index.html and proxies /api/* to the coordinator.
+"""Local dashboard: serves index.html (plus approvals.js and presets.js) and proxies /api/* to the coordinator.
 
 The bearer token lives in dashboard_config.json (git-ignored) and is added here, so
 the browser never sees it.
@@ -12,6 +12,8 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 PROXIED_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
+# The only extra files served: fixed names, never built from the request path.
+ASSET_NAMES = ("approvals.js", "presets.js")
 
 
 def load_config(path: Path | None = None) -> dict:
@@ -35,7 +37,11 @@ def ollama_models(config: dict) -> list[str]:
         return []
 
 
-def build_handler(config: dict, index_html: bytes):
+def load_assets() -> dict[str, bytes]:
+    return {"/" + name: (BASE_DIR / name).read_bytes() for name in ASSET_NAMES}
+
+
+def build_handler(config: dict, index_html: bytes, assets: dict[str, bytes] | None = None):
     class ProxyHandler(BaseHTTPRequestHandler):
         def _send(self, code: int, body: bytes, content_type: str = "application/json"):
             self.send_response(code)
@@ -65,6 +71,8 @@ def build_handler(config: dict, index_html: bytes):
         def _route(self, method: str):
             if method == "GET" and (self.path == "/" or self.path.startswith("/?")):
                 self._send(200, index_html, "text/html; charset=utf-8")
+            elif method == "GET" and assets and self.path in assets:  # Exact match only.
+                self._send(200, assets[self.path], "application/javascript; charset=utf-8")
             elif method == "GET" and self.path == "/config/poll":
                 self._send(200, json.dumps(
                     {"poll_interval_ms": config.get("poll_interval_ms", 4000)}).encode("utf-8"))
@@ -89,4 +97,4 @@ if __name__ == "__main__":
     port = int(CONFIG.get("listen_port", 8080))
     print(f"Dashboard listening on http://{host}:{port} -> {CONFIG['coordinator_url']}")
     html = (BASE_DIR / "index.html").read_bytes()
-    HTTPServer((host, port), build_handler(CONFIG, html)).serve_forever()
+    HTTPServer((host, port), build_handler(CONFIG, html, load_assets())).serve_forever()

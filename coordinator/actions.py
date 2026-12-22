@@ -8,7 +8,7 @@ lease ids or provider response bodies.
 import time
 import uuid
 
-from . import db
+from . import db, notifications
 from .loop_schema import ActionItem, Trigger
 
 DETAIL_LIMIT = 300
@@ -17,11 +17,13 @@ DETAIL_LIMIT = 300
 def open_item(conn, trigger: Trigger, run_id: str | None, ref: str = "",
               detail: str = "") -> bool:
     """True if a new item was opened, False if one was already open."""
+    action_id, detail = uuid.uuid4().hex, detail[:DETAIL_LIMIT]
     cursor = conn.execute(
         "INSERT OR IGNORE INTO action_items (action_id, run_id, trigger, ref, detail, "
         "created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (uuid.uuid4().hex, run_id, trigger, ref, detail[:DETAIL_LIMIT], time.time()))
+        (action_id, run_id, trigger, ref, detail, time.time()))
     if cursor.rowcount:
+        notifications.add(conn, "action_opened", action_id, trigger, run_id, detail)
         db.add_event(conn, "action.opened", run_id=run_id, trigger=str(trigger), ref=ref)
     return bool(cursor.rowcount)
 
@@ -34,15 +36,25 @@ def resolve_where(conn, trigger: Trigger, run_id: str | None = None,
         if value is not None:
             clauses.append(f"{column} = ?")  # Column names are fixed above.
             args.append(value)
-    done = conn.execute(f"UPDATE action_items SET status = 'resolved', resolved_at = ? "
-                        f"WHERE {' AND '.join(clauses)}", (time.time(), *args))
-    return done.rowcount
+    where = " AND ".join(clauses)
+    closing = conn.execute(f"SELECT action_id, trigger, run_id, detail FROM action_items "
+                           f"WHERE {where}", args).fetchall()
+    conn.execute(f"UPDATE action_items SET status = 'resolved', resolved_at = ? "
+                 f"WHERE {where}", (time.time(), *args))
+    for row in closing:
+        notifications.add(conn, "action_resolved", *row)
+    return len(closing)
 
 
 def resolve_one(conn, action_id: str) -> bool:
-    done = conn.execute("UPDATE action_items SET status = 'resolved', resolved_at = ? "
-                        "WHERE action_id = ? AND status = 'open'", (time.time(), action_id))
-    return bool(done.rowcount)
+    row = conn.execute("SELECT action_id, trigger, run_id, detail FROM action_items "
+                       "WHERE action_id = ? AND status = 'open'", (action_id,)).fetchone()
+    if row is None:
+        return False  # Already closed, or unknown: nothing to record.
+    conn.execute("UPDATE action_items SET status = 'resolved', resolved_at = ? "
+                 "WHERE action_id = ?", (time.time(), action_id))
+    notifications.add(conn, "action_resolved", *row)
+    return True
 
 
 def open_trigger(conn, action_id: str) -> tuple[str, str | None] | None:

@@ -18,6 +18,9 @@ class Decision(BaseModel):
 class SchemaStatus(BaseModel):
     run_id: str
     status: str
+    schema_: dict | None = Field(default=None, alias="schema")  # Goals and roles only.
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 def _key(request: Request):
@@ -33,7 +36,9 @@ def submit(run_id: str, body: LoopSchema, request: Request):
 @router.get("", response_model=SchemaStatus)
 def read_status(run_id: str, request: Request):
     with tx(request) as conn:
-        return SchemaStatus(run_id=run_id, status=fanout.status(conn, run_id) or "none")
+        held = fanout.stored(conn, run_id)
+        return SchemaStatus(run_id=run_id, status=held["status"] if held else "none",
+                            schema=held["schema"] if held else None)
 
 
 @router.post("/approve", response_model=SchemaStatus)

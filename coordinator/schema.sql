@@ -160,6 +160,19 @@ CREATE TABLE IF NOT EXISTS action_items (
     resolved_at REAL
 );
 
+-- What the operator was told about action items, and whether it was read. Pruned in code.
+CREATE TABLE IF NOT EXISTS notifications (
+    notification_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL CHECK (kind IN ('action_opened', 'action_resolved')),
+    action_id   TEXT NOT NULL,
+    trigger     TEXT NOT NULL,
+    run_id      TEXT,
+    detail      TEXT NOT NULL DEFAULT '',
+    created_at  REAL NOT NULL,
+    read_at     REAL
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications(read_at, notification_id);
+
 CREATE TABLE IF NOT EXISTS events (
     id   INTEGER PRIMARY KEY AUTOINCREMENT,
     ts   REAL NOT NULL,

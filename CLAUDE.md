@@ -90,13 +90,15 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `checkpoints` is append-only (UPDATE/DELETE triggers abort). `leases.advance` writes one row per stage change. Never edit rows; add a new one.
 - `action_items` (`actions.py`, `GET /action-items`) is the "needs you" list: `reenter_key`, `node_offline_mid_loop`, `schema_needs_approval`, `retries_exhausted`, `repo_setup_suggested`. Opening or resolving one never changes a run's stage: `BLOCKED` is still left only by `unblock`.
 - `fanout.py`: `POST /runs/{id}/loop-schema` (+ `/approve`, `/reject`, `GET`) holds a schema as `spec.loop_schema` behind an open `schema_needs_approval` item, then fans out one developer task per sub-loop with `payload.{sub_loop_id, goal, depends_on, chain_roles}`. `db.REVIEW_WAITS` holds a task until its `depends_on` sub-loops are done; `chain.next_role` honors `chain_roles`. Dismissing the item via `/action-items` is a 409. `unblock` is unchanged (JSON body required).
+- `notifications.py` (schema v11): one row when an action item opens and one when it closes (also automatic closes), written by `actions` in the caller's transaction, pruned to the newest 500, with a server-side `read_at`. `GET /notifications[?unread=true]`, `POST /notifications/{id}/read`, `POST /notifications/read-all` (JSON body `{}` required). Short text only.
+- Dashboard "Needs You" panel and notification bell (`dashboard/approvals.js`, served with `presets.js` by a fixed whitelist in `dashboard/server.py`): Approve/Reject for a pending plan (`GET /runs/{id}/loop-schema` now returns the stored `schema`), Dismiss for other items. Server strings are rendered with `textContent` only. `dashboard/dashboard_config.json` stays gitignored (a test asserts it).
 - `limits.py` (pure): pool caps in the claim SQL (`db.next_claimable_task`, `routing.next_cloud_task`) and an in-memory per-provider rpm window + cooldown. A 429 is not retried in-call (`ProviderRateLimited`); the runner pauses the whole provider (`Retry-After`, else 30 s doubling, cap 15 min), requeues with `not_before`, and never touches `tasks.outages`. 5xx/transport errors keep their bounded in-call retries and outage rounds.
 - `providers.free_only` (openrouter) restricts models to `:free` / `openrouter/free` at creation and again in `provider_runner`.
 
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v10).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v11).
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
 - **Never commit:** `dashboard/dashboard_config.json` (must stay gitignored).
@@ -122,7 +124,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - **Sub-loops (implemented):** Support `sub_loop_id` and `depends_on` DAG chaining.
 - **Shared critics/planners (implemented, `limits.py`):** Cap concurrent `planner` and `contrarian` leases across runs and nodes (`POOL_PLANNER_SLOTS`, default 1; `POOL_CONTRARIAN_SLOTS`, default 2) with per-provider RPM (`providers.rpm`, null = per-kind default) and 429 backoff (no 429 retry storms). A full pool or a cooling provider leaves tasks queued: no retry cost, never rerouted to another provider. `GET /limits` shows it.
 - **Handoff packet (artifact, not raw transcript):** `run_id`, `sub_loop_id`, `attempt`, `last_completed_stage`, `verdict`, `artifact_refs`, `open_blockers`, `next_action`, `branch`, `base_sha`.
-- **Presets (Target, not yet implemented):** `local-heavy`, `local-light`, `free-cloud`.
+- **Presets (implemented, dashboard only; `dashboard/presets.js`):** `local-heavy` (all Ollama, chain on, 2 retries), `local-light` (all Ollama, no reviews, 1 retry), `free-cloud` (one enabled gemini/groq/openrouter provider that can run every role, preferring `free_only`; never openai_compat or a disabled row; refuses if none). They fill the run form; no coordinator state.
 - **GitHub repo binding (Target, not yet implemented):** Surface `repo_setup_suggested` as a user-approved action; never auto-create repos silently.
 
 ## Verification Commands
