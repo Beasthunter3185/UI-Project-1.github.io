@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Agent Command Center</title>
-  <link rel="icon" href="data:," />
+  <link rel="icon" href="/icon.svg" /><link rel="manifest" href="/app.webmanifest" />
   <link rel="stylesheet" href="/dashboard.css" />
 </head>
 <body>
@@ -198,14 +198,13 @@
         <div id="ghReady"></div>
         <h3>Requests</h3><div id="ghJobs"></div>
       </details>
+      <details id="account" hidden><summary>Sign-in and passkeys</summary></details>
     </div></section>
 
     <section role="tabpanel" id="p-alerts" aria-labelledby="t-alerts" hidden><div class="list">
       <h2>Needs you</h2>
-      <div id="needs"></div>
-      <div id="blockedRuns"></div>
-      <h2>Notifications</h2>
-      <div id="notes"></div>
+      <div id="needs"></div><div id="blockedRuns"></div>
+      <h2>Notifications</h2><div id="notes"></div>
     </div></section>
   </main>
 
@@ -226,6 +225,7 @@
   <script src="/orbital-orbit.js"></script>
   <script src="/orbital-cloud.js"></script>
   <script src="/core.js"></script>
+  <script src="/signin.js"></script>
   <script src="/stage.js"></script>
   <script src="/inspector.js"></script>
   <script src="/stage-view.js"></script>

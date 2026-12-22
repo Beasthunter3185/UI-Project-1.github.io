@@ -19,3 +19,5 @@ dashboard/dashboard_config.json
 worker_node/output/*.json
 *.local.json
 *.bak
+/dist/
+/dashboard/state/

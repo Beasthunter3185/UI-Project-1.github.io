@@ -1,0 +1,2 @@
+# Needed only when sign-in is on (docs/sign-in.md).
+webauthn>=3,<4

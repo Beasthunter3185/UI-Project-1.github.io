@@ -44,7 +44,7 @@ def test_only_the_listed_files_are_served(front):
     for path in files:
         status, kind, body = get(f"{front}/{path.name}")
         assert status == 200 and body == path.read_bytes(), path.name
-        assert ("text/css" if path.suffix == ".css" else "javascript") in kind
+        assert kind.startswith(server.KINDS[path.suffix]), path.name
     html = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
     used = re.findall(r'(?:src|href)="/([^"#]+)"', html)
     assert sorted(used) == sorted(p.name for p in files)  # Nothing missing, nothing unused.

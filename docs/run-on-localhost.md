@@ -134,6 +134,11 @@ $env:WORKER_REPOS_ROOT = "C:\path\to\repos"
 $env:WORKER_ALLOW_CHECKS = "1"
 ```
 
+## Sign-in and the Windows app (optional)
+
+On one PC you don't need sign-in. To use the dashboard from several devices, see `docs/sign-in.md`.
+`CommandCenter.exe` also opens a local dashboard: enter `http://127.0.0.1:8081`.
+
 ## GitHub (optional)
 
 To publish finished repo work as a branch with a draft pull request, see `docs/github-publishing.md`.

@@ -7,7 +7,11 @@ const App = { nodes: [], limits: null, limitsAt: 0, items: [], runs: [], blocked
               runId: null, pinned: false, scene: null, loaded: false, staleSince: null };
 
 async function api(path, opts = {}) {
-  const res = await fetch("/api" + path, opts);
+  let res = await fetch("/api" + path, opts);
+  if (res.status === 428) {  // Needs a passkey (signin.js). Confirmed: the same request once more.
+    await confirmPasskey();
+    res = await fetch("/api" + path, opts);
+  }
   const text = await res.text();
   if (!res.ok) throw new Error(`${res.status}: ${text}`);
   return text ? JSON.parse(text) : null;

@@ -99,6 +99,13 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `GET /providers/{id}/models[?refresh=true&q=&limit=]` (dashboard token) lists the provider's live chat-capable models (`model_catalog.py`; per-app in-memory cache, 5 min TTL, keyed on base_url + key source). Failure with no cached list is a 502 with a status-only message; with one, the stale list plus a warning. The dashboard's model selector uses it instead of hardcoded presets.
 - Dashboard provider presets (`PRESETS` in `dashboard/providers.js`) show their default `base_url` (mirrors `providers.DEFAULT_URLS`, always editable) and carry only model ids that are still live; Gemini is blank and OpenRouter is `openrouter/free` with `free_only` on. Saving a provider never sends `enabled` (enabling is a separate, confirmed button), so a disabled legacy row stays disabled. After editing them run `python scripts/check_provider_catalogs.py [--db PATH]` (read-only; reads `GEMINI_API_KEY`/`GROQ_API_KEY`/`OPENROUTER_API_KEY`, never prints them; exit 1 = a default model is missing, 2 = catalog unreadable).
 
+## Sign-in and Passkeys (`docs/sign-in.md`)
+- `dashboard/signin.py` is the gate in front of the proxy when `signin` is configured (dashboard on the coordinator machine, `127.0.0.1`, behind Tailscale Serve). It trusts `Tailscale-User-Login` only because nothing else can reach that port; never let it listen elsewhere.
+- Every change needs a passkey unless it is in `_FREE`. A new route is protected by default: add it there only if it cannot run code, spend, publish, reveal private work or change a permission.
+- `check_change` forwards the re-serialized body it judged. Never forward the raw one.
+- The first passkey needs a code from `dashboard/admin.py` on that machine. Never offer another way in from the network. `dashboard/state/` holds public keys and a code hash only.
+- `webauthn` is needed only with sign-in on; keep its import lazy (`server.py`). `apps/dashboard/` is the Windows launcher (C# 5, built with Windows' own compiler); it holds no secrets.
+
 ## Publishing to GitHub (`docs/github-publishing.md`, schema v19)
 - `publisher/` is a separate program and the only holder of the GitHub token. The coordinator (`publish.py`, `publish_jobs`) stores requests and results; never let a token, or a git call, into the coordinator, a worker or the dashboard.
 - Every job starts with an operator's click on a completed run whose checks passed. Nothing may queue one automatically. Requests expire after 10 minutes.

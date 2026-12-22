@@ -1,7 +1,8 @@
 """Local dashboard: serves index.html and a fixed set of scripts, and proxies /api/* to the coordinator.
 
 The bearer token lives in dashboard_config.json (git-ignored) and is added here, so
-the browser never sees it.
+the browser never sees it. With "signin" in that file, every request must also pass the gate in
+signin.py.
 """
 
 import json
@@ -13,9 +14,12 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 PROXIED_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 # The only extra files served: fixed names, never built from the request path.
-ASSET_NAMES = ("dashboard.css", "core.js", "stage.js", "inspector.js", "stage-view.js", "models.js", "providers.js", "github.js", "presets.js", "hierarchy.js",
+ASSET_NAMES = ("dashboard.css", "icon.svg", "app.webmanifest", "core.js", "signin.js", "stage.js", "inspector.js", "stage-view.js", "models.js", "providers.js", "github.js", "presets.js", "hierarchy.js",
                "deploy.js", "nodes.js", "timeline.js", "runs.js", "cleanup.js", "plan-card.js", "approvals.js",
                "plan-models.js", "plan-sources.js", "plan-draft.js", "plan-chat.js", "shell.js")
+KINDS = {".css": "text/css", ".js": "application/javascript", ".svg": "image/svg+xml",
+         ".webmanifest": "application/manifest+json"}
+MAX_BODY = 2 * 1024 * 1024
 # Served from docs/orbital, their only copy, so the dashboard and the reference cannot drift.
 ORBITAL_DIR = BASE_DIR.parent / "docs" / "orbital"
 ORBITAL_NAMES = ("orbital-geometry.js", "orbital-render.js", "orbital-dust.js",
@@ -49,19 +53,45 @@ def load_assets() -> dict[str, bytes]:
     return {"/" + path.name: path.read_bytes() for path in paths}
 
 
-def build_handler(config: dict, index_html: bytes, assets: dict[str, bytes] | None = None):
+def build_handler(config: dict, index_html: bytes, assets: dict[str, bytes] | None = None, gate=None):
     class ProxyHandler(BaseHTTPRequestHandler):
-        def _send(self, code: int, body: bytes, content_type: str = "application/json"):
+        def _send(self, code: int, body: bytes, content_type: str = "application/json", cookie: str | None = None):
             self.send_response(code)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")  # No clicks through a frame.
+            if cookie:
+                self.send_header("Set-Cookie", cookie)
             self.end_headers()
             self.wfile.write(body)
 
-        def _proxy(self, method: str):
-            url = config["coordinator_url"].rstrip("/") + self.path[len("/api"):]
+        def _refuse(self, code: int, message: str):
+            self._send(code, json.dumps({"detail": message}).encode("utf-8"))
+
+        def _body(self) -> bytes | None:
             length = int(self.headers.get("Content-Length", "0"))
-            data = self.rfile.read(length) if length > 0 else None
+            return self.rfile.read(length) if length > 0 else None
+
+        def _gated(self, method: str):
+            """Sign-in is on: who is it, and may they do this?"""
+            try:
+                gate.user(self.headers)
+                if self.path == "/signin" or self.path.startswith("/signin/"):
+                    reply, cookie = gate.handle(method, self.path, self.headers, self._body())
+                    self._send(200, json.dumps(reply).encode("utf-8"), cookie=cookie)
+                elif method == "GET":
+                    self._route(method)
+                elif self.path.startswith("/api/"):
+                    self._proxy(method, gate.check_change(method, self.path[len("/api"):], self.headers, self._body()))
+                else:
+                    self._refuse(404, "not found")
+            except Exception as exc:
+                # A Refused carries its own code; anything else is a fault, and never lets it pass.
+                self._refuse(getattr(exc, "code", 500), str(exc) if hasattr(exc, "code") else type(exc).__name__)
+
+        def _proxy(self, method: str, data: bytes | None):
+            url = config["coordinator_url"].rstrip("/") + self.path[len("/api"):]
             headers = {config["auth_header"]: config["auth_value"]}
             if data is not None:
                 headers["Content-Type"] = "application/json"
@@ -80,23 +110,30 @@ def build_handler(config: dict, index_html: bytes, assets: dict[str, bytes] | No
             if method == "GET" and (self.path == "/" or self.path.startswith("/?")):
                 self._send(200, index_html, "text/html; charset=utf-8")
             elif method == "GET" and assets and self.path in assets:  # Exact match only.
-                kind = "text/css" if self.path.endswith(".css") else "application/javascript"
-                self._send(200, assets[self.path], f"{kind}; charset=utf-8")
+                self._send(200, assets[self.path], f"{KINDS[Path(self.path).suffix]}; charset=utf-8")
+            elif method == "GET" and self.path == "/signin":
+                self._send(200, b'{"mode": "local"}')
             elif method == "GET" and self.path == "/config/poll":
                 self._send(200, json.dumps(
                     {"poll_interval_ms": config.get("poll_interval_ms", 4000)}).encode("utf-8"))
             elif method == "GET" and self.path == "/ollama/tags":
                 self._send(200, json.dumps({"models": ollama_models(config)}).encode("utf-8"))
             elif self.path.startswith("/api/"):
-                self._proxy(method)
+                self._proxy(method, self._body())
             else:
                 self._send(404, b'{"error":"not found"}')
+
+        def handle_any(self, method: str):
+            if int(self.headers.get("Content-Length") or 0) > MAX_BODY:
+                self.close_connection = True
+                return self._refuse(413, "too large")
+            return self._gated(method) if gate else self._route(method)
 
         def log_message(self, format, *args):
             print(f"[dashboard] {format % args}")
 
     for name in PROXIED_METHODS:
-        setattr(ProxyHandler, f"do_{name}", lambda self, name=name: self._route(name))
+        setattr(ProxyHandler, f"do_{name}", lambda self, name=name: self.handle_any(name))
     return ProxyHandler
 
 
@@ -104,7 +141,12 @@ if __name__ == "__main__":
     CONFIG = load_config()
     host = CONFIG.get("listen_host", "127.0.0.1")
     port = int(CONFIG.get("listen_port", 8080))
+    GATE = None
+    if CONFIG.get("signin"):  # Imported only then: the local page needs no extra package.
+        import signin
+        GATE = signin.from_config(CONFIG, BASE_DIR)
+        print(f"Sign-in is on. Open {GATE.origin}")
     print(f"Dashboard listening on http://{host}:{port} -> {CONFIG['coordinator_url']}")
     html = (BASE_DIR / "index.html").read_bytes()
     # Threaded: browsers hold spare connections open, which would stall a single thread.
-    ThreadingHTTPServer((host, port), build_handler(CONFIG, html, load_assets())).serve_forever()
+    ThreadingHTTPServer((host, port), build_handler(CONFIG, html, load_assets(), GATE)).serve_forever()
