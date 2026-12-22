@@ -54,6 +54,14 @@ Rules: 1-20 sub-loops; ids unique; `depends_on` names existing sub-loops and has
 `max_attempts` 1-10. `requires_approval: true` opens a `schema_needs_approval` action
 item; nothing executes the schema until the operator resolves it.
 
+## Handoff packet (`ProgressReport`)
+
+The handoff packet is the progress report below: an artifact of references, never a raw
+transcript. In code it is `loop_schema.ProgressReport`; "handoff_packet" is the product
+name for the same JSON. Fields: `run_id`, `sub_loop_id`, `attempt`, `last_completed_stage`,
+`verdict`, `artifact_refs`, `open_blockers`, `next_action`, `branch`, `base_sha`.
+Status: **implemented** (model, endpoint, storage).
+
 ## Progress report
 
 Sent by the worker after a stage, a WIP commit or a snapshot:
@@ -78,6 +86,20 @@ Sent by the worker after a stage, a WIP commit or a snapshot:
 `{"node_id", "lease_id", "report"}`. The report must match the task: same `run_id`,
 `attempt` equal to `tasks.attempt`, `sub_loop_id` equal to the task's sub-loop (409
 otherwise), and the branch must follow the rules below (422 otherwise).
+
+## Sub-loops, `depends_on` and the plan_review gate
+
+`sub_loop_id` / `depends_on` form a DAG, validated by `LoopSchema` (unique ids, known
+dependencies, no cycle). Intended handshake: `scope` -> Loop Schema -> optional
+`plan_review` gate -> fan-out.
+
+- `plan_review` is not a run stage or a table. It is the open `schema_needs_approval`
+  action item on the run. `requires_approval: false` skips it.
+- Fan-out waits while that item is open. The operator resolves it with
+  `POST /action-items/{id}/resolve`; resolving approves, and it never touches `BLOCKED`.
+- Status: the schema validates and stores. **Not implemented**: nothing produces a Loop
+  Schema, nothing opens `schema_needs_approval`, and `auto_fan_out` / `chain.py` ignore
+  `depends_on`. Until a Scoper runner exists, sub-loops are metadata only.
 
 ## Branches
 
@@ -114,6 +136,12 @@ At most one open item per (run, trigger, ref). Resolve one with
 | `node_offline_mid_loop` | a worker's lease expired, or it re-registered, while holding a task | task_id | the task is leased again |
 | `schema_needs_approval` | a Loop Schema with `requires_approval` is waiting (no producer yet) | schema id | the operator resolves it |
 | `retries_exhausted` | a FAIL used up `runs.max_retries` or the review rework budget | task_id | `POST /runs/{id}/unblock`, or dismissed |
+| `repo_setup_suggested` | **target, not implemented**: a run has no `repo` and the operator might want one bound | run_id | the operator approves or dismisses it |
+
+`repo_setup_suggested` only suggests. Nothing creates a repository without an explicit
+operator action. Adding it needs schema v9: `action_items.trigger` has a `CHECK` list of
+four values, and SQLite cannot alter a `CHECK`, so the table must be rebuilt (copy rows,
+keep `idx_actions_open`).
 
 Switching compute OFF on purpose is not an offline event. A `BLOCK` verdict does not
 open `retries_exhausted` (it is not a spent retry budget); the run is `needs_review` as before.
@@ -125,3 +153,37 @@ in `:free` or equal `openrouter/free`. Checked at provider create/update, at tas
 creation (including role routing and runtime `default_model`), again when the cloud
 runner executes the task (a violation is a `BLOCK`, no request is sent), and the live
 model list is trimmed to allowed ids.
+
+## `DELETE /providers/{id}` response states (implemented)
+
+`200` with a body; `404` for an unknown id (so a second delete is a 404).
+
+```json
+{"deleted": true, "runtime_key_cleared": true, "stored_key_deleted": false,
+ "env_backed_unchanged": true}
+```
+
+- `runtime_key_cleared`: a RAM-only key existed and was dropped (`runtime_keys.clear`,
+  also removing any runtime `base_url` / `default_model` for that id).
+- `stored_key_deleted`: the removed row held an encrypted key.
+- `env_backed_unchanged`: the kind has an env default (`GEMINI_API_KEY` / `GROQ_API_KEY` /
+  `OPENROUTER_API_KEY`). That value lives in systemd, so it is untouched, still serves
+  other providers of the kind, and returns after a restart. Never report it as deleted.
+- The flags are independent: a runtime key over an env default reports both true. All
+  false means the provider had no key. No key or hint is ever in the body.
+
+`DELETE /providers/{id}/credentials` stays an idempotent `204`. The dashboard's
+"Delete Provider" button shows these states.
+
+## Known quirks
+
+- `POST /runs/{id}/unblock` needs a JSON body even when empty: send `{}`. A bodyless POST
+  is a 422 (`UnblockRequest` is a required body parameter). Fields: `note` (<=500
+  chars), `add_retries` (0-10). Keep it: callers and tests rely on it.
+- Legacy OpenRouter row `05e97c20e7d942388b7ab034aa340bcf` must stay out of automatic
+  selection. `routing._row` picks the oldest enabled provider of a `kind` when a task
+  names only `preferred_backend`, so an older enabled legacy row would win over
+  `39ff5b0917d842cda573f99b9dc89bbe`. Keep it `enabled = 0` (or delete it). There is no
+  cross-provider failover today; do not add one before the legacy row is gone.
+- `free_only` is per row and defaults to 0. The OpenRouter row is unrestricted until it is
+  set with `PATCH /providers/{id}` `{"free_only": true}`; a violation is a `422`.

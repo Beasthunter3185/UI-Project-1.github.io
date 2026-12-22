@@ -3,7 +3,8 @@
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from .. import leases, model_catalog, providers, runtime_keys
-from ..providers import Provider, ProviderCreate, ProviderUpdate, TestResult
+from ..providers import (Provider, ProviderCreate, ProviderDeleted, ProviderUpdate,
+                         TestResult)
 from .common import DASHBOARD, tx
 
 router = APIRouter(prefix="/providers", dependencies=DASHBOARD)
@@ -35,12 +36,15 @@ def update_provider(provider_id: str, body: ProviderUpdate, request: Request):
         return providers.update(conn, request.app.state.settings.master_key, row, body)
 
 
-@router.delete("/{provider_id}", status_code=204)
+@router.delete("/{provider_id}", response_model=ProviderDeleted)
 def delete_provider(provider_id: str, request: Request):
+    """Removes the row and any RAM key. An env-backed key is not ours to delete."""
     with tx(request) as conn:
-        _row(conn, provider_id)
+        row = _row(conn, provider_id)
+        state = runtime_keys.key_state(row)
         conn.execute("DELETE FROM providers WHERE provider_id = ?", (provider_id,))
-    return Response(status_code=204)
+    runtime_keys.clear(provider_id, keep_defaults=False)  # After commit: no ghost entry for this id.
+    return ProviderDeleted(**state)
 
 
 @router.post("/{provider_id}/test", response_model=TestResult)

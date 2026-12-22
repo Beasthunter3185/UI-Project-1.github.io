@@ -87,6 +87,7 @@
     <button onclick="saveProvider()">Save &amp; Activate</button>
     <button onclick="testProvider()">Test Connection</button>
     <button onclick="clearKey()">Clear Key</button>
+    <button onclick="deleteProvider()">Delete Provider</button>
   </div>
 
   <h2>Create Run (POST /runs)</h2>
@@ -581,6 +582,23 @@
         $("provKey").value = "";
         setBadge(await api(`/providers/${encodeURIComponent(id)}/config`));
         provMsg("Runtime key cleared.");
+      } catch (err) { provMsg(err.message, true); }
+    }
+
+    async function deleteProvider() {
+      const id = $("provSel").value;
+      if (!id) { provMsg("Pick a saved provider first.", true); return; }
+      const p = providers.find((x) => x.provider_id === id) || {};
+      if (!confirm(`Delete provider "${p.label || id}"? Its saved key and runtime key are removed.`)) return;
+      try {
+        const r = await api(`/providers/${encodeURIComponent(id)}`, { method: "DELETE" });
+        const notes = ["Provider deleted."];
+        if (r.runtime_key_cleared) notes.push("Runtime key cleared.");
+        if (r.stored_key_deleted) notes.push("Stored key deleted.");
+        if (r.env_backed_unchanged) notes.push("The server's environment key is unchanged and still applies to other providers of this kind, and after a restart.");
+        providers = await api("/providers");
+        renderProviderSelect(); selectProvider(); buildRouteTable();
+        provMsg(notes.join(" "));
       } catch (err) { provMsg(err.message, true); }
     }
 

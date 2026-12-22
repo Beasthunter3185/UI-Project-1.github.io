@@ -73,6 +73,13 @@ def effective(row) -> dict:
     return values
 
 
+def key_state(row) -> dict[str, bool]:
+    """Which credentials a row holds right now, for the delete response."""
+    return {"runtime_key_cleared": bool(_runtime_key(row)),
+            "stored_key_deleted": bool(row["api_key_enc"]),
+            "env_backed_unchanged": row["kind"] in _env}
+
+
 def source(row) -> str:
     if _runtime_key(row):
         return "runtime"

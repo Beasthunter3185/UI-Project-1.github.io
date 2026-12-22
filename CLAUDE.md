@@ -91,3 +91,40 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `action_items` (`actions.py`, `GET /action-items`) is the "needs you" list: `reenter_key`, `node_offline_mid_loop`, `schema_needs_approval`, `retries_exhausted`. Opening or resolving one never changes a run's stage: `BLOCKED` is still left only by `unblock`.
 - `providers.free_only` (openrouter) restricts models to `:free` / `openrouter/free` at creation and again in `provider_runner`.
 
+# CLAUDE.md — agent-coordinator
+
+## Architecture & Topology
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v8).
+- **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
+- **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
+- **Never commit:** `dashboard/dashboard_config.json` (must stay gitignored).
+
+## Non-Negotiable Contracts
+- **Run creation (`POST /runs`):** `topic` is required; `max_retries` (0–10), `chain_reviews`, `auto_fan_out`, `preferred_backend`, `role_routing`, `spec`, `repo`, `branch`, `base_branch`, `commit_sha`. Do not rename `topic` to `goal`/`mode`.
+- **Checkpoints & progress:** `checkpoints` is append-only; use `/tasks/{id}/progress`, `/runs/{id}/checkpoints`, and `/action-items`.
+- **Git branch conventions:**
+  - `wip/<run_id>/<sub_loop_id>` for in-progress commits
+  - `ckpt/<run_id>/<sub_loop_id>-a<attempt>` for verified snapshots
+  - `quarantine/<run_id>` on exhausted retries (respect protected-branch rules)
+- **Action-item triggers:** `retries_exhausted`, `node_offline_mid_loop`, `reenter_key`, `schema_needs_approval`. `repo_setup_suggested` is **Target (not yet implemented)**: it needs schema v9, because `action_items.trigger` has a `CHECK` list.
+- **Sticky `BLOCKED`:** Unblocking via `POST /runs/{run_id}/unblock` must not silently erase audit history; resolve action items explicitly via `/action-items`.
+
+## OpenRouter & Provider Guardrails
+- Enforce `free_only` on OpenRouter (`39ff5b0917d842cda573f99b9dc89bbe`): only `openrouter/free` or `:free` models are allowed; reject non-free models with `422`.
+- Keep duplicate/legacy provider entries (e.g., `05e97c20e7d942388b7ab034aa340bcf`) disabled or explicitly scoped before enabling automatic fallback.
+- **Provider deletion semantics:** `DELETE /providers/{id}` returns 200 `{deleted, runtime_key_cleared, stored_key_deleted, env_backed_unchanged}`. It clears the RAM key and the encrypted row key, and never claims an env/systemd key was deleted (it persists on restart).
+
+## Merged Phase 4 + 5 Scope (Shared Pools & Handoff)
+- *Status: only the Loop Schema models, checkpoints and action items exist. Everything below marked Target is not yet implemented; see `docs/loop-schema-and-checkpoints.md`.*
+- **Handshake (Target, not yet implemented):** `scope` → optional `plan_review` gate (`schema_needs_approval`) before fan-out.
+- **Sub-loops (validated and stored; Target for execution):** Support `sub_loop_id` and `depends_on` DAG chaining.
+- **Shared critics/planners (Target, not yet implemented):** Cap concurrent `planner` and `contrarian` slots across runs with per-provider RPM/quota backoff (no 429 retry storms).
+- **Handoff packet (artifact, not raw transcript):** `run_id`, `sub_loop_id`, `attempt`, `last_completed_stage`, `verdict`, `artifact_refs`, `open_blockers`, `next_action`, `branch`, `base_sha`.
+- **Presets (Target, not yet implemented):** `local-heavy`, `local-light`, `free-cloud`.
+- **GitHub repo binding (Target, not yet implemented):** Surface `repo_setup_suggested` as a user-approved action; never auto-create repos silently.
+
+## Verification Commands
+- OpenAPI check: `curl -s -H "Authorization: Bearer $DASHBOARD_AUTH_TOKEN" http://127.0.0.1:8000/openapi.json`
+- Action items: `curl -s -H "Authorization: Bearer $DASHBOARD_AUTH_TOKEN" http://127.0.0.1:8000/action-items`
+- Service logs: `sudo journalctl -u agent-coordinator.service -n 80 --no-pager`
+

@@ -158,6 +158,15 @@ class TestResult(BaseModel):
     detail: str
 
 
+class ProviderDeleted(BaseModel):
+    """What a delete did to the credentials. Never carries a key or a hint."""
+
+    deleted: bool = True
+    runtime_key_cleared: bool   # A RAM-only key existed and was dropped.
+    stored_key_deleted: bool    # An encrypted key was in the removed row.
+    env_backed_unchanged: bool  # The env default (systemd) still exists and returns on restart.
+
+
 def public(row) -> Provider:
     return Provider(**{**dict(row), "allowed_roles": json.loads(row["allowed_roles"])})
 

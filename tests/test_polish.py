@@ -230,7 +230,9 @@ def test_provider_crud_never_exposes_key(secure, tmp_path, caplog):
         assert add_provider(client, kind="openai_compat",
                             base_url="http://100.100.1.2:8080/v1").status_code == 201
         assert client.get("/providers", headers=WORKER).status_code == 403
-        assert client.delete(url, headers=DASH).status_code == 204
+        deleted = client.delete(url, headers=DASH)
+        assert deleted.status_code == 200 and deleted.json()["stored_key_deleted"] is True
+        replies.append(deleted)  # Checked below: the response must not carry the key.
         assert client.delete(url, headers=DASH).status_code == 404
     for text in [r.text for r in replies] + [caplog.text]:
         assert KEY not in text and "api_key_enc" not in text
