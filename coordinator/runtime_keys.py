@@ -160,7 +160,8 @@ _HEADER = re.compile(r"(?i)(bearer\s+|x-goog-api-key['\"]?\s*[:=]\s*['\"]?"
 
 
 # Key shapes seen in upstream error text even when we never registered that key.
-_TOKEN = re.compile(r"AIza[0-9A-Za-z_-]{20,}|gsk_[0-9A-Za-z]{16,}|sk-[0-9A-Za-z_-]{12,}")
+_TOKEN = re.compile(r"AIza[0-9A-Za-z_-]{20,}|gsk_[0-9A-Za-z]{16,}|sk-[0-9A-Za-z_-]{12,}"
+                    r"|gh[pousr]_[0-9A-Za-z]{16,}|github_pat_\w+")
 
 
 def redact(text: str) -> str:

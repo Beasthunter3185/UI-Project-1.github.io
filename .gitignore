@@ -10,6 +10,7 @@ __pycache__/
 *.db-shm
 /runs/
 /worker_node/output/
+/publisher/state/
 backup/
 
 # Dashboard bearer token and local worker output

@@ -2,6 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
+Version 19 adds publish_jobs (schema_publish.sql, new table only).
 Version 18 adds schematic_sources and repo_listings (schema_sources.sql), two nullable columns
 on schematic_messages, nodes.resume_until and three columns on tasks (reassign.py). Version 17 adds schematic_drafts.message_id and schematic_messages.dropped_chars (plain ADD
 COLUMNs). Version 16 adds tasks.allowed_files, token_usage.prompt_seconds and three columns on
@@ -20,7 +21,8 @@ SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 REPOS_PATH = Path(__file__).with_name("schema_repos.sql")
 SCHEMATICS_PATH = Path(__file__).with_name("schema_schematics.sql")
 SOURCES_PATH = Path(__file__).with_name("schema_sources.sql")
-SCHEMA_VERSION = 18
+PUBLISH_PATH = Path(__file__).with_name("schema_publish.sql")
+SCHEMA_VERSION = 19
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -136,7 +138,7 @@ def _upgrade(conn: sqlite3.Connection) -> None:
         # Indexes follow a renamed table under their old names; schema.sql must recreate them.
         conn.execute("DROP INDEX IF EXISTS idx_actions_open")
         conn.execute("DROP INDEX IF EXISTS idx_actions_status")
-    for path in (SCHEMA_PATH, REPOS_PATH, SCHEMATICS_PATH, SOURCES_PATH):
+    for path in (SCHEMA_PATH, REPOS_PATH, SCHEMATICS_PATH, SOURCES_PATH, PUBLISH_PATH):
         for statement in _statements(path.read_text(encoding="utf-8")):
             conn.execute(statement)
     if rebuild:

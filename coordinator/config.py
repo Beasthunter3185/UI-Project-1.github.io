@@ -14,6 +14,7 @@ class Settings:
     master_key: str | None = field(default=None, repr=False)  # Encrypts provider keys.
     pool_planner_slots: int = 1      # Concurrent planner leases across all runs.
     pool_contrarian_slots: int = 2   # Concurrent contrarian leases across all runs.
+    publisher_auth_token: str | None = field(default=None, repr=False)  # Off when unset.
     host: str = "127.0.0.1"
     port: int = 8000
 
@@ -32,7 +33,11 @@ def load_settings() -> Settings:
     if worker == dashboard:
         # A shared value would give every worker operator rights.
         raise RuntimeError("WORKER_AUTH_TOKEN and DASHBOARD_AUTH_TOKEN must differ")
+    publisher = os.environ.get("PUBLISHER_AUTH_TOKEN", "").strip() or None
+    if publisher in (worker, dashboard):
+        raise RuntimeError("PUBLISHER_AUTH_TOKEN must differ from the other two tokens")
     return Settings(
+        publisher_auth_token=publisher,
         worker_auth_token=worker,
         dashboard_auth_token=dashboard,
         gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,

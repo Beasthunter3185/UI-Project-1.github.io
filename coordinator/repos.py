@@ -11,7 +11,7 @@ import uuid
 from . import db
 from .app_config import allowed_checks as config_checks
 from .errors import LeaseError, NotFound
-from .gate_models import Repo, RepoAssignment, RepoCreate, StopHookPolicy
+from .gate_models import Repo, RepoAssignment, RepoCreate, RepoUpdate, StopHookPolicy
 from .loop_schema import DEFAULT_SUB_LOOP, wip_branch
 from .providers import ProviderConflict
 
@@ -46,9 +46,10 @@ def create(conn, body: RepoCreate) -> Repo:
     return repo
 
 
-def set_cloud_review(conn, repo_id: str, allowed: bool) -> Repo:
+def update(conn, repo_id: str, body: RepoUpdate) -> Repo:
     row(conn, repo_id)
-    conn.execute("UPDATE repos SET allow_cloud_review = ? WHERE repo_id = ?", (allowed, repo_id))
+    conn.execute("UPDATE repos SET allow_cloud_review = IFNULL(?, allow_cloud_review), "
+                 "url = IFNULL(?, url) WHERE repo_id = ?", (body.allow_cloud_review, body.url, repo_id))
     return Repo(**dict(row(conn, repo_id)))
 
 

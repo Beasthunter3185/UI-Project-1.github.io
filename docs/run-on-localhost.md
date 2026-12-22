@@ -134,6 +134,10 @@ $env:WORKER_REPOS_ROOT = "C:\path\to\repos"
 $env:WORKER_ALLOW_CHECKS = "1"
 ```
 
+## GitHub (optional)
+
+To publish finished repo work as a branch with a draft pull request, see `docs/github-publishing.md`.
+
 ## Stop, update, reset
 
 - **Stop:** press Ctrl+C in each window, worker first so it gives its tasks back.

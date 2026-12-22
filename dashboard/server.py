@@ -13,7 +13,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 PROXIED_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 # The only extra files served: fixed names, never built from the request path.
-ASSET_NAMES = ("dashboard.css", "core.js", "stage.js", "inspector.js", "stage-view.js", "models.js", "providers.js", "presets.js", "hierarchy.js",
+ASSET_NAMES = ("dashboard.css", "core.js", "stage.js", "inspector.js", "stage-view.js", "models.js", "providers.js", "github.js", "presets.js", "hierarchy.js",
                "deploy.js", "nodes.js", "timeline.js", "runs.js", "cleanup.js", "plan-card.js", "approvals.js",
                "plan-models.js", "plan-sources.js", "plan-draft.js", "plan-chat.js", "shell.js")
 # Served from docs/orbital, their only copy, so the dashboard and the reference cannot drift.

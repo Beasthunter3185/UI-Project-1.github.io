@@ -180,6 +180,24 @@
         <div><span id="provBadge" class="muted">configured: no, source: none</span></div>
         <div id="provMsg" class="muted" role="status"></div>
       </details>
+
+      <details id="github">
+        <summary>GitHub</summary>
+        <p class="muted">Puts finished agent work on GitHub as its own branch. Only you start this, and only you merge. The GitHub token stays with the publisher program and is never entered here.</p>
+        <p id="ghState" class="muted" role="status"></p>
+        <div class="fields">
+          <label>Repo <select id="ghRepo"><option value="">Add a repo</option></select></label>
+          <label>GitHub address <input id="ghUrl" maxlength="200" placeholder="https://github.com/owner/name" /></label>
+          <label>Short name <input id="ghName" maxlength="40" placeholder="practice" /></label>
+          <label>Folder on the PC <input id="ghFolder" maxlength="80" placeholder="practice" /></label>
+          <label>Main branch <input id="ghBranch" maxlength="200" value="main" /></label>
+        </div>
+        <div class="row"><button id="ghSave">Save repo</button><button id="ghCheck" disabled>Check connection</button> <span id="ghMsg" class="muted" role="status"></span></div>
+        <h3>Ready to publish</h3>
+        <label class="check"><input type="checkbox" id="ghPr" checked /> Also open a draft pull request</label>
+        <div id="ghReady"></div>
+        <h3>Requests</h3><div id="ghJobs"></div>
+      </details>
     </div></section>
 
     <section role="tabpanel" id="p-alerts" aria-labelledby="t-alerts" hidden><div class="list">
@@ -213,6 +231,7 @@
   <script src="/stage-view.js"></script>
   <script src="/models.js"></script>
   <script src="/providers.js"></script>
+  <script src="/github.js"></script>
   <script src="/presets.js"></script>
   <script src="/hierarchy.js"></script>
   <script src="/deploy.js"></script>

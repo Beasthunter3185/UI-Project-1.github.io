@@ -59,7 +59,7 @@ def test_no_key_url_or_hint_is_ever_returned(env):
 def test_facts_are_honest_and_read_only(env):
     _, client, _ = env
     facts = get(client, "/config")["facts"]
-    assert facts["schema_version"] == 18 and "ollama" in facts["capabilities"]["local_planning"]
+    assert facts["schema_version"] == 19 and "ollama" in facts["capabilities"]["local_planning"]
     assert any("WORKER_ALLOW_CHECKS=1" in line for line in facts["set_on_the_pc"])
     assert patch(client, {"facts": {}}).status_code == 422
 

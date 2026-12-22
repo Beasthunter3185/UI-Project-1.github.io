@@ -1,4 +1,4 @@
-"""Role-based bearer authentication: one token for workers, one for the dashboard."""
+"""Role-based bearer authentication: one token each for workers, the dashboard and the publisher."""
 
 import secrets
 
@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 # Separate scheme names so /docs shows which token each route needs.
 worker_bearer = HTTPBearer(scheme_name="WorkerToken", auto_error=False)
 dashboard_bearer = HTTPBearer(scheme_name="DashboardToken", auto_error=False)
+publisher_bearer = HTTPBearer(scheme_name="PublisherToken", auto_error=False)
 
 
 def _matches(token: str, expected: str) -> bool:
@@ -22,11 +23,12 @@ def _authorize(
 ) -> str:
     settings = request.app.state.settings
     tokens = {"worker": settings.worker_auth_token,
-              "dashboard": settings.dashboard_auth_token}
+              "dashboard": settings.dashboard_auth_token,
+              "publisher": settings.publisher_auth_token}
     role = None
     if credentials is not None:
         for name, expected in tokens.items():
-            if _matches(credentials.credentials, expected):
+            if expected and _matches(credentials.credentials, expected):
                 role = name
     if role is None:
         raise HTTPException(401, "invalid or missing token",
@@ -48,6 +50,13 @@ def require_dashboard(
     credentials: HTTPAuthorizationCredentials | None = Depends(dashboard_bearer),
 ) -> None:
     _authorize(request, credentials, "dashboard")
+
+
+def require_publisher(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(publisher_bearer),
+) -> None:
+    _authorize(request, credentials, "publisher")
 
 
 def require_any(

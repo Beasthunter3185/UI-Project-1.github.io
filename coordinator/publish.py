@@ -1,0 +1,150 @@
+"""Publishing finished agent branches. The coordinator only stores requests and results: the
+publisher program (publisher/) holds the GitHub token and does the git work.
+
+Nothing here runs by itself. Each row starts with a click, and only a completed run's checked
+commit can be asked for. Functions take a connection inside Database.transaction().
+"""
+
+import time
+import uuid
+
+from . import db, gates, leases, removal, repos, runtime_keys
+from .errors import LeaseError, NotFound
+from .loop_schema import DEFAULT_SUB_LOOP, ckpt_branch
+from .publish_models import Job, PublisherJob, PublisherResult, ReadyPart, github_name
+
+ONLINE_SECONDS = 30
+# A click is for now: a request nobody picked up must not go out hours later.
+EXPIRE_SECONDS = 600
+_READY = """SELECT t.task_id FROM tasks t JOIN runs r USING (run_id)
+    WHERE t.repo_id IS NOT NULL AND t.status = 'done' AND t.verdict IN ('PASS', 'WARN')
+    AND r.status = 'completed' AND r.removed_at IS NULL ORDER BY r.updated_at DESC, t.created_at LIMIT ?"""
+
+
+def expire(conn) -> None:
+    now = time.time()
+    for status, column, why in (
+            ("queued", "created_at", "No publisher with this repo's folder picked it up in 10 minutes."),
+            ("running", "claimed_at", "The publisher stopped before it answered. Trying again is safe.")):
+        conn.execute(f"UPDATE publish_jobs SET status = 'failed', message = ?, finished_at = ? "
+                     f"WHERE status = ? AND {column} < ?", (why, now, status, now - EXPIRE_SECONDS))
+
+
+def _part(conn, task_id: str) -> ReadyPart:
+    task = leases.get_task(conn, task_id)
+    run = db.run_row(conn, task.run_id) if task.run_id else None
+    if run is None or task.repo_id is None:
+        raise LeaseError("only a repo run's own work can be published")
+    removal.require_present(conn, task.run_id)
+    if run["status"] != "completed" or task.status != "done" or not gates.passed(conn, task):
+        raise LeaseError("the run must be completed, with its checks passed, before publishing")
+    repo = repos.row(conn, task.repo_id)
+    head = conn.execute("SELECT head_sha FROM gate_results WHERE task_id = ? AND attempt = ? LIMIT 1",
+                        (task_id, task.attempt)).fetchone()["head_sha"]
+    part = task.payload.get("sub_loop_id") or DEFAULT_SUB_LOOP
+    return ReadyPart(
+        task_id=task_id, run_id=task.run_id, topic=run["topic"], part=part,
+        repo_name=repo["name"], github=github_name(repo["url"]),
+        default_branch=repo["default_branch"], branch=f"agent/{task.run_id[:12]}/{part}", head_sha=head)
+
+
+def ready(conn, limit: int = 20) -> list[ReadyPart]:
+    found = []
+    for row in conn.execute(_READY, (limit,)).fetchall():
+        try:
+            found.append(_part(conn, row["task_id"]))
+        except LeaseError:  # Not publishable after all.
+            continue
+    return found
+
+
+def jobs(conn, limit: int = 20) -> list[Job]:
+    return [Job(**dict(r)) for r in conn.execute(
+        "SELECT * FROM publish_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,))]
+
+
+def _add(conn, kind: str, repo, **extra) -> Job:
+    github = github_name(repo["url"])
+    if github is None:
+        raise LeaseError("this repo has no https://github.com/owner/name address yet")
+    if conn.execute("SELECT 1 FROM publish_jobs WHERE status IN ('queued', 'running') AND kind = ? "
+                    "AND repo_id = ? AND task_id IS ?", (kind, repo["repo_id"], extra.get("task_id"))).fetchone():
+        raise LeaseError("this is already waiting for the publisher")
+    job_id = uuid.uuid4().hex
+    db._insert(conn, "publish_jobs", {
+        "job_id": job_id, "kind": kind, "repo_id": repo["repo_id"], "repo_name": repo["name"],
+        "github": github, "status": "queued", "created_at": time.time(), **extra})
+    db.add_event(conn, "publish.requested", job_id=job_id, kind=kind, **extra)
+    return Job(**dict(_row(conn, job_id)))
+
+
+def _row(conn, job_id: str):
+    row = conn.execute("SELECT * FROM publish_jobs WHERE job_id = ?", (job_id,)).fetchone()
+    if row is None:
+        raise NotFound("unknown publish job")
+    return row
+
+
+def request_check(conn, repo_id: str) -> Job:
+    expire(conn)
+    return _add(conn, "check", repos.row(conn, repo_id))
+
+
+def request_publish(conn, task_id: str, open_pr: bool) -> Job:
+    expire(conn)
+    part = _part(conn, task_id)
+    repo = repos.row(conn, leases.get_task(conn, task_id).repo_id)
+    return _add(conn, "publish", repo, run_id=part.run_id, task_id=task_id,
+                head_sha=part.head_sha, branch=part.branch, open_pr=open_pr)
+
+
+def claim(conn, folders: list[str]) -> PublisherJob | None:
+    """The oldest request this publisher has the folder for."""
+    expire(conn)
+    for row in conn.execute("SELECT j.*, r.root_path, r.default_branch FROM publish_jobs j "
+                            "JOIN repos r USING (repo_id) WHERE j.status = 'queued' "
+                            "ORDER BY j.created_at").fetchall():
+        if row["root_path"] not in folders:
+            continue
+        values = {k: row[k] for k in ("job_id", "kind", "github", "root_path", "default_branch")}
+        if row["kind"] == "publish":
+            try:  # The run may have been removed since the click.
+                part, task = _part(conn, row["task_id"]), leases.get_task(conn, row["task_id"])
+                if part.head_sha != row["head_sha"]:
+                    raise LeaseError("the work changed after you clicked Publish")
+            except (LeaseError, NotFound) as exc:
+                _finish(conn, row["job_id"], False, str(exc), None)
+                continue
+            values |= {"source_branch": ckpt_branch(part.run_id, part.part, task.attempt),
+                       "head_sha": row["head_sha"], "branch": row["branch"],
+                       "open_pr": row["open_pr"], "title": part.topic, "body": _body(conn, part, task)}
+        conn.execute("UPDATE publish_jobs SET status = 'running', claimed_at = ? WHERE job_id = ?",
+                     (time.time(), row["job_id"]))
+        return PublisherJob(**values)
+    return None
+
+
+def _body(conn, part: ReadyPart, task) -> str:
+    checks = conn.execute("SELECT check_name, status FROM gate_results WHERE task_id = ? AND attempt = ? "
+                          "ORDER BY gate_id", (task.task_id, task.attempt)).fetchall()
+    lines = [f"Part `{part.part}` of agent run `{part.run_id}`, written by AI agents.", "",
+             "Checks on the agent's PC: " + ", ".join(f"{c['check_name']} {c['status']}" for c in checks) + ".",
+             "", "Please read the changes before you merge."]
+    return "\n".join(lines)
+
+
+def _finish(conn, job_id: str, ok: bool, message: str, pr_url: str | None) -> None:
+    conn.execute("UPDATE publish_jobs SET status = ?, message = ?, pr_url = ?, finished_at = ? "
+                 "WHERE job_id = ?", ("done" if ok else "failed", runtime_keys.snippet(message, 400),
+                                      pr_url, time.time(), job_id))
+    db.add_event(conn, "publish.finished", job_id=job_id, ok=ok)
+
+
+def finish(conn, job_id: str, result: PublisherResult) -> None:
+    row = _row(conn, job_id)
+    # A late answer still counts: what happened on GitHub is a fact, even after the timeout.
+    if row["claimed_at"] is None or row["status"] == "done":
+        raise LeaseError("this job is not waiting for a result")
+    if result.pr_url and not result.pr_url.lower().startswith(f"https://github.com/{row['github']}/pull/".lower()):
+        raise LeaseError("the pull request belongs to another repo")
+    _finish(conn, job_id, result.ok, result.message, result.pr_url)

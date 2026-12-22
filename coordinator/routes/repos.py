@@ -25,7 +25,7 @@ def create_repo(body: RepoCreate, request: Request):
 @router.patch("/repos/{repo_id}", response_model=Repo, dependencies=DASHBOARD)
 def update_repo(repo_id: str, body: RepoUpdate, request: Request):
     with tx(request) as conn:
-        return repos.set_cloud_review(conn, repo_id, body.allow_cloud_review)
+        return repos.update(conn, repo_id, body)
 
 
 @router.delete("/repos/{repo_id}", status_code=204, dependencies=DASHBOARD)

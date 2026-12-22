@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS repos (
     repo_id            TEXT PRIMARY KEY,
     name               TEXT NOT NULL UNIQUE,
     root_path          TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    url                TEXT,                        -- a label; nothing clones, fetches or pushes
+    url                TEXT,                        -- where the publisher may push agent/ branches
     default_branch     TEXT NOT NULL,
     allow_cloud_review INTEGER NOT NULL DEFAULT 0,  -- 1: diffs may be sent to a cloud reviewer
     created_at         REAL NOT NULL

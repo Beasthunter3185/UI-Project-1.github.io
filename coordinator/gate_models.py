@@ -47,7 +47,10 @@ class RepoCreate(_Strict):
 
 
 class RepoUpdate(_Strict):
-    allow_cloud_review: bool
+    """Fields left out stay as they are."""
+
+    allow_cloud_review: bool | None = None
+    url: RepoUrl | None = None
 
 
 class Repo(RepoCreate):
