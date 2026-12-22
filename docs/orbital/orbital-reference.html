@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Orbital telemetry reference</title>
 <style>
-  :root { --bg:#0b0d10; --panel:#12161c; --line:#2a303a; --ink:#e6e1d6; --muted:#a3b1c0; --hub:#f5d08a; }
+  /* Colours come from OrbitalRender.T, set as custom properties by the script below. */
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -27,6 +27,7 @@
   nav { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
   nav button { min-height: 56px; padding: 4px 2px; background: none; border: 0; border-top: 2px solid transparent; color: var(--muted); font: inherit; font-size: 12px; line-height: 1.25; cursor: pointer; }
   nav button[aria-selected=true] { color: var(--ink); font-weight: 600; border-top-color: var(--hub); }
+  input { accent-color: var(--hub); }
   :focus-visible { outline: 2px solid var(--hub); outline-offset: -2px; }
   @media (min-width: 900px) { /* Tab bar moves to the side; the stage gets the height. */
     body { display: grid; grid-template: auto 1fr / 160px 1fr; }
@@ -45,6 +46,7 @@
     <div class="controls">
       <label>Sample state <select id="fixture"></select></label>
       <label><input type="checkbox" id="motion"> Motion</label>
+      <label><input type="checkbox" id="dust"> Dust</label>
       <span style="align-self:center">Sample data, not measurements</span>
     </div>
     <div class="list" id="readout"></div>
@@ -63,8 +65,10 @@
 </nav>
 <script src="orbital-geometry.js"></script>
 <script src="orbital-render.js"></script>
+<script src="orbital-dust.js"></script>
 <script src="fixtures.js"></script>
 <script>
+  for (const key of ["bg", "panel", "line", "ink", "muted", "hub"]) document.documentElement.style.setProperty("--" + key, OrbitalRender.T[key]);
   const $ = (id) => document.getElementById(id), canvas = $("stage"), ctx = canvas.getContext("2d");
   const query = new URLSearchParams(location.search), still = matchMedia("(prefers-reduced-motion: reduce)");
   let name = OrbitalFixtures[query.get("state")] ? query.get("state") : "running";
@@ -84,8 +88,10 @@
     const w = Math.round(box.width * dpr), h = Math.round(box.height * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     scene = Orbital.mapState(OrbitalFixtures[name], { width: box.width, height: box.height, clock, reducedMotion: !$("motion").checked });
+    // The clock only runs while motion is on, so reduced motion freezes the dust too.
+    const dots = $("dust").checked ? OrbitalDust.dust(scene, { time: clock.flow / Orbital.P.flowPx }) : [];
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, box.width, box.height);
-    OrbitalRender.drawCanvas(ctx, OrbitalRender.primitives(scene));
+    OrbitalRender.drawCanvas(ctx, OrbitalRender.primitives(scene, dots));
   }
   function frame(t) {
     raf = 0;
@@ -128,6 +134,7 @@
   for (const key of Object.keys(OrbitalFixtures)) $("fixture").append(new Option(key, key, false, key === name));
   $("fixture").onchange = (e) => { name = e.target.value; draw(); lists(); };
   $("motion").checked = !still.matches && query.get("motion") !== "0";
+  $("dust").checked = query.get("dust") !== "0"; $("dust").onchange = draw;
   $("motion").onchange = () => { draw(); schedule(); };
   still.addEventListener("change", () => { $("motion").checked = !still.matches; draw(); schedule(); });
   document.addEventListener("visibilitychange", schedule);

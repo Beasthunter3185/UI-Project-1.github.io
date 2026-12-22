@@ -2,10 +2,14 @@
 // list, so they cannot disagree. No images, filters, gradients or external fonts.
 (function (root) {
   const T = Object.freeze({
-    bg: "#0b0d10", panel: "#12161c", line: "#2a303a", ink: "#e6e1d6", muted: "#a3b1c0", dim: "#74808f",
-    hub: "#f5d08a", active: "#7dd3fc", cooldown: "#f0a030", blocked: "#ef5350", idle: "#8fa1b3", offline: "#5b6877",
-    satisfied: "#8fa1b3", waiting: "#74808f", queued: "#74808f", done: "#8fa1b3",
-    IDLE: "#8fa1b3", GATED: "#f5d08a", RUNNING: "#7dd3fc", BLOCKED: "#ef5350",
+    // Surfaces and type: obsidian, warm hairlines, bone and sand.
+    bg: "#0c0a09", panel: "#15110e", line: "#3a2f26", orbit: "#75675a", ink: "#ece3d2", muted: "#b5a996",
+    // Accents. Rose is decoration only: it never means a state.
+    hub: "#d8a657", rose: "#d98f7a", brass: "#d8a657",
+    // States. Checked together for colour-blind separation; see orbital-spec.md, section 8.
+    active: "#7ad3df", cooldown: "#9a6a12", blocked: "#ff6b5e", idle: "#8a94a3", offline: "#5f6470",
+    IDLE: "#8a94a3", GATED: "#ffd166", RUNNING: "#7ad3df", BLOCKED: "#ff6b5e",
+    done: "#b5a996", satisfied: "#b5a996", waiting: "#8b7f70", queued: "#8b7f70",
     font: "system-ui, -apple-system, 'Segoe UI', sans-serif",
   });
   const TAU = Math.PI * 2;
@@ -17,11 +21,11 @@
   function chainPrims(c, r = 2.4) {
     const color = T[c.state];
     const out = c.arcs.map((s) => arc(s.cx, s.cy, s.r, s.r, { a0: s.a0, a1: s.a1, stroke: color, w: 1,
-      op: c.state === "active" ? 0.6 : 0.4, dash: c.state === "cooldown" ? [2, 5] : null }));
+      op: c.state === "active" ? 0.6 : c.state === "cooldown" ? 0.8 : 0.45, dash: c.state === "cooldown" ? [2, 5] : null }));
     for (const b of c.beads) {
       if (b.shape === "bar") {
-        const px = Math.cos(b.angle + Math.PI / 2) * 4.5, py = Math.sin(b.angle + Math.PI / 2) * 4.5;
-        out.push({ t: "line", x0: b.x - px, y0: b.y - py, x1: b.x + px, y1: b.y + py, stroke: color, w: 2.5 });
+        const px = Math.cos(b.angle + Math.PI / 2) * 5.5, py = Math.sin(b.angle + Math.PI / 2) * 5.5;
+        out.push({ t: "line", x0: b.x - px, y0: b.y - py, x1: b.x + px, y1: b.y + py, stroke: color, w: 3 });
       } else out.push(arc(b.x, b.y, r, r, b.shape === "dot" ? { fill: color } : { fill: T.bg, stroke: color, w: 1.2 }));
     }
     return out;
@@ -32,6 +36,7 @@
     for (const r of hub.rings) for (const s of r.segments)
       out.push(arc(hub.x, hub.y, r.r, r.r, { a0: s.a0, a1: s.a1, stroke: s.lit ? T[r.name] : T.line, w: s.lit ? 3.5 : 1.2 }));
     out.push(arc(hub.x, hub.y, hub.core, hub.core, { fill: T.panel, stroke: T.hub, w: 2 }));
+    out.push(arc(hub.x, hub.y, hub.core * 0.86, hub.core * 0.86, { stroke: T.rose, w: 0.8, op: 0.55 }));
     if (label) out.push(text(hub.x, hub.y + 4, "hub", { fill: T.hub, size: 12, weight: 600 }),
       text(hub.x, hub.y + hub.outer + 15, hub.state, { fill: T.ink, size: 12, weight: 600, halo: true }));
     return out;
@@ -39,7 +44,7 @@
 
   function loopPrims(l, front) { // Half an orbit: the back half is drawn before the satellite.
     const c = T[l.state] || T.muted, o = l.orb, base = front ? 0 : Math.PI, out = [
-      arc(l.x, l.y, l.a, l.b, { rot: l.tilt, a0: base, a1: base + Math.PI, stroke: T.offline, w: 1.1, op: front ? 1 : 0.55 })];
+      arc(l.x, l.y, l.a, l.b, { rot: l.tilt, a0: base, a1: base + Math.PI, stroke: T.orbit, w: 1.1, op: front ? 1 : 0.55 })];
     if (o.front === front) {
       if (o.tail > 0) out.push(arc(l.x, l.y, l.a, l.b, { rot: l.tilt, a0: l.theta - o.tail, a1: l.theta, stroke: c, w: 2.4 }));
       out.push(arc(o.x, o.y, 4.5, 4.5, l.state === "queued" ? { fill: T.bg, stroke: c, w: 1.5 } : { fill: c }));
@@ -65,9 +70,11 @@
     return out;
   }
 
-  function primitives(scene) {
+  // dots: optional output of OrbitalDust.dust, drawn behind everything.
+  function primitives(scene, dots = []) {
     const { hub, satellites, links, queue, edges, width, guide } = scene;
     return [
+      ...dots.map((d) => arc(d.x, d.y, d.r, d.r, { fill: T[d.tone], op: Math.round(d.op * 1000) / 1000 })),
       ...(guide ? [arc(hub.x, hub.y, scene.Rx, scene.Ry, { ...guide, stroke: T.line, w: 1 })] : []),
       ...(queue.length ? [arc(hub.x, hub.y, scene.Qx, scene.Qy, { stroke: T.line, w: 1, dash: [3, 6] })] : []),
       ...edges.flatMap((c) => [...chainPrims(c, 1.7), ...(c.length > 16 ? tipPrims(c) : [])]),

@@ -1,13 +1,15 @@
 // Writes orbital-reference.svg from the mapper: node docs/orbital/build-svg.js [out.svg]
 const fs = require("fs"), path = require("path");
 const G = require("./orbital-geometry.js"), R = require("./orbital-render.js"), F = require("./fixtures.js");
+const { dust } = require("./orbital-dust.js");
 const { T, text, toSVG } = R;
 const W = 1240, H = 1130, SW = 780, SH = 760;
 const g = (x, y, body) => `<g transform="translate(${x} ${y})">\n${body}\n</g>`;
 const rect = (x, y, w, h, rest) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" ${rest}/>`;
 const left = (x, y, s, o) => text(x, y, s, { anchor: "start", ...o });
 const state = F.degraded;
-const stage = (width, height) => toSVG(R.primitives(G.mapState(state, { width, height, reducedMotion: true })));
+const scene = G.mapState(state, { width: SW, height: SH, reducedMotion: true });
+const stage = toSVG(R.primitives(scene, dust(scene)));
 
 function phone() { // Shell contract at 390 x 844: header 48, stage, readout, tab bar 56.
   const w = 390, h = 844, scene = G.mapState(state, { width: w, height: 540, reducedMotion: true }), out = [];
@@ -50,11 +52,12 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" wid
 ${rect(0, 0, W, H, `fill="${T.bg}"`)}
 ${toSVG([left(32, 44, "Orbital telemetry reference", { size: 20, weight: 600, fill: T.ink }),
     left(32, 66, "Sample data, not measurements. Both views come from one mapper and one state.", { size: 13 })])}
-${g(10, 84, stage(SW, SH))}
+${g(10, 84, stage)}
 ${g(818, 84, phone())}
 ${g(32, 890, key())}
 ${toSVG([left(818, 960, "Orb speed follows rolling tokens/sec; the tail", { size: 13 }), left(818, 979, "behind an orb is the arc it covers in 2.4 s.", { size: 13 }),
-    left(818, 1009, "Dashed ring: sub-loops waiting to be claimed.", { size: 13 }), left(818, 1039, "Satellite area follows compute tier.", { size: 13 })])}
+    left(818, 1009, "Dashed ring: sub-loops waiting to be claimed.", { size: 13 }), left(818, 1039, "Satellite area follows compute tier.", { size: 13 }),
+    left(818, 1069, "Dust (wide stage only) is decoration, not data.", { size: 13 })])}
 </svg>
 `;
 fs.writeFileSync(process.argv[2] || path.join(__dirname, "orbital-reference.svg"), svg);

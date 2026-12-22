@@ -6,8 +6,9 @@ Status: **reference only**. Nothing here is wired into `dashboard/`. Tokens/sec 
 |---|---|
 | `orbital-geometry.js` | The mapper: API state in, geometry out. Pure, under 250 lines. All constants are in `P`. |
 | `orbital-render.js` | Geometry to one list of primitives, then SVG markup or Canvas 2D. |
+| `orbital-dust.js` | Optional seeded dust behind the stage. Decoration only. |
 | `orbital-reference.svg` | Generated diagram. Rebuild with `node docs/orbital/build-svg.js`. |
-| `orbital-reference.html` | Live Canvas version in the five-tab shell. Open it from disk; `?state=blocked&tab=dag&motion=0` presets it. |
+| `orbital-reference.html` | Live Canvas version in the five-tab shell. Open it from disk; `?state=blocked&tab=dag&motion=0&dust=0` presets it. |
 | `fixtures.js` | Invented sample states in the API's response shapes. |
 
 `tests/test_orbital.py` checks the formulas numerically and fails if the SVG is stale.
@@ -225,19 +226,50 @@ requesting frames when motion is off, the tab is hidden or another view is open.
 
 ## 8. Colour
 
-Background and hub gold come from `docs/orbital-blueprint.svg`. Colour always repeats something already shown by shape and text.
+All tokens are in `OrbitalRender.T`; the HTML page reads them from there. Colour always repeats something already shown by
+shape and text.
 
 | Use | Value |
 |---|---|
-| Background / panel / rule | `#0b0d10` / `#12161c` / `#2a303a` |
-| Text / secondary text | `#e6e1d6` / `#a3b1c0` |
-| Hub, GATED | `#f5d08a` |
-| Active, RUNNING | `#7dd3fc` |
-| Cooldown | `#f0a030` |
-| Blocked | `#ef5350` |
-| Idle / offline | `#8fa1b3` / `#5b6877` |
+| Background / panel / hairline | `#0c0a09` / `#15110e` / `#3a2f26` |
+| Text / secondary text | `#ece3d2` / `#b5a996` |
+| Orbit lines | `#75675a` |
+| Hub core, selected tab | `#d8a657` |
+| Decoration only: core hairline, some dust | `#d98f7a` |
 
-## 9. Wiring it into the dashboard
+| State | Value | Also shown by |
+|---|---|---|
+| GATED | `#ffd166` | two long arcs |
+| RUNNING, active | `#7ad3df` | six segments; filled, flowing beads |
+| Cooldown / 429 | `#9a6a12` | dashed line, part-filled beads, seconds left |
+| BLOCKED | `#ff6b5e` | twelve ticks; bars across the chain |
+| IDLE, idle | `#8a94a3` | full thin ring; hollow beads |
+| Offline | `#5f6470` | broken chain, dashed outline |
+| Done / queued and waiting | `#b5a996` / `#8b7f70` | filled / hollow |
+
+The five main states (offline is a darker idle, told apart by its broken chain) were checked as a set on this
+background: worst pair OKLab distance 9.7 with simulated colour blindness (target 8) and 16.9 with normal vision
+(floor 15). Copper or brass for RUNNING fails that check, because it sits too close to cooldown and blocked, so live
+work is the one cool accent. Recheck the whole set before changing any one value.
+
+## 9. Dust halo (optional decoration)
+
+`OrbitalDust.dust(scene, { seed, time })` returns dots to pass as the second argument of `OrbitalRender.primitives`. Leave it
+out and nothing is drawn. **It carries no data**: no state or rate affects it.
+
+```
+n     = clamp(round(W H / 3700), 90, 160)
+rho_i = 1 + 0.42 sqrt(-2 ln u) cos(2 pi v)                    normal, centred on the queue ring
+t_i   = 2 pi * 0.6180 i + 0.012 (0.5 + pace_i) * time         rad; one turn takes 6 to 17 minutes
+pos_i = C + rho_i (Qx cos t_i, Qy sin t_i)
+r_i   = 0.6 + 1.6 size_i^2                                    0.6 to 2.2 px
+op_i  = (0.08 + 0.10 glow_i) * min(1, inset / 24)             at most 0.18, fading out at the stage edge
+```
+
+`u`, `v`, `size`, `glow` and `pace` come from a seeded mulberry32 generator (default seed 7), so the same inputs give the same
+dots. `time` is `clock.flow / 14`, which stops with the clock, so reduced motion freezes the dust as well.
+
+## 10. Wiring it into the dashboard
 
 1. Copy the two `.js` modules to `dashboard/` and add them to `ASSET_NAMES` in `server.py` (update `test_dashboard_assets.py`).
 2. Build `input` from the existing polling calls, with `tps` from `tokens_per_sec`.

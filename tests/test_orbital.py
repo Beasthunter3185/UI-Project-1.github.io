@@ -112,3 +112,56 @@ def test_reference_svg_is_current_and_vector_only(tmp_path):
     svg = (ORBITAL / "orbital-reference.svg").read_text(encoding="utf-8")
     assert (tmp_path / "out.svg").read_text(encoding="utf-8") == svg  # Else rerun build-svg.js.
     assert not re.search(r"<image|<filter|Gradient|<script|href=|url\(|NaN|undefined", svg)
+
+
+DUST_SCRIPT = r"""
+const assert = require("assert"), G = require("./orbital-geometry.js"), R = require("./orbital-render.js");
+const { D, dust } = require("./orbital-dust.js"), F = require("./fixtures.js");
+for (const [width, height] of [[320, 420], [390, 540], [780, 760], [1120, 640]]) {
+  const scene = G.mapState(F.running, { width, height }), before = JSON.stringify(scene);
+  for (const time of [0, 1, 5000]) {
+    const dots = dust(scene, { time });
+    assert.deepStrictEqual(dots, dust(scene, { time }));
+    assert(dots.length > 60 && dots.length <= D.max, `${width}: ${dots.length}`);
+    for (const d of dots) {
+      assert(d.x - d.r >= 0 && d.x + d.r <= width && d.y - d.r >= 0 && d.y + d.r <= height);
+      assert(d.op > 0 && d.op <= 0.18 && d.r >= 0.6 && d.r <= 2.2);
+    }
+  }
+  assert.notDeepStrictEqual(dust(scene), dust(scene, { time: 1 }));
+  assert.notDeepStrictEqual(dust(scene), dust(scene, { seed: 8 }));
+  assert.equal(JSON.stringify(scene), before);
+  // Off by default; when on it is only added underneath.
+  const plain = R.primitives(scene), dots = dust(scene), dusty = R.primitives(scene, dots);
+  assert.deepStrictEqual(dusty.slice(dots.length), plain);
+}
+// State does not change the dust, so it cannot be mistaken for data.
+const at = (s) => dust(G.mapState({ ...s, tps: {} }, { width: 390, height: 540 }));
+assert.deepStrictEqual(at(F.running), at(F.blocked));
+"""
+
+CONTRAST_SCRIPT = r"""
+const assert = require("assert"), { T } = require("./orbital-render.js");
+const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+  .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+for (const bg of [T.bg, T.panel]) {
+  for (const k of ["ink", "muted"]) assert(ratio(T[k], bg) >= 7, k);
+  assert(ratio(T.hub, bg) >= 4.5);
+  for (const k of ["GATED", "RUNNING", "BLOCKED", "IDLE", "active", "cooldown", "blocked", "idle", "offline"]) assert(ratio(T[k], bg) >= 3, `${k} ${ratio(T[k], bg)}`);
+}
+const states = [T.GATED, T.active, T.cooldown, T.blocked, T.idle, T.offline];
+assert.equal(new Set(states).size, 6); assert(!states.includes(T.rose) && !states.includes(T.hub));
+"""
+
+
+@pytest.mark.parametrize("script", [DUST_SCRIPT, CONTRAST_SCRIPT], ids=["dust", "contrast"])
+def test_dust_and_palette(script):
+    result = run("-e", script)
+    assert result.returncode == 0, result.stderr
+
+
+def test_dust_is_seeded_not_random():
+    source = (ORBITAL / "orbital-dust.js").read_text(encoding="utf-8")
+    code = re.sub(r"//.*", "", source)
+    assert not re.search(r"Date\.now|Math\.random|document|requestAnimationFrame", code)
