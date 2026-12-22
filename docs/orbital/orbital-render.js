@@ -14,14 +14,16 @@
   });
   const TAU = Math.PI * 2;
 
-  // Primitives: {t:"arc"} (circle or tilted ellipse, whole or part), {t:"line"}, {t:"text"}.
+  // Primitives: {t:"arc"} (circle or tilted ellipse, whole or part), {t:"line"},
+  // {t:"path"} (open polyline), {t:"text"}.
   const arc = (x, y, a, b, o = {}) => ({ t: "arc", x, y, a, b, rot: 0, a0: 0, a1: TAU, w: 1, ...o });
   const text = (x, y, s, o = {}) => ({ t: "text", x, y, s, size: 11, fill: T.muted, anchor: "middle", weight: 400, ...o });
 
   function chainPrims(c, r = 2.4) {
-    const color = T[c.state];
-    const out = c.arcs.map((s) => arc(s.cx, s.cy, s.r, s.r, { a0: s.a0, a1: s.a1, stroke: color, w: 1,
-      op: c.state === "active" ? 0.6 : c.state === "cooldown" ? 0.8 : 0.45, dash: c.state === "cooldown" ? [2, 5] : null }));
+    const color = T[c.state], look = { stroke: color, w: 1,
+      op: c.state === "active" ? 0.6 : c.state === "cooldown" ? 0.8 : 0.45, dash: c.state === "cooldown" ? [2, 5] : null };
+    const out = c.paths ? c.paths.map((pts) => ({ t: "path", pts, ...look })) // Set by OrbitalMotion.pose.
+      : c.arcs.map((s) => arc(s.cx, s.cy, s.r, s.r, { a0: s.a0, a1: s.a1, ...look }));
     for (const b of c.beads) {
       if (b.shape === "bar") {
         const px = Math.cos(b.angle + Math.PI / 2) * 5.5, py = Math.sin(b.angle + Math.PI / 2) * 5.5;
@@ -31,8 +33,20 @@
     return out;
   }
 
+  // Extras that only OrbitalMotion.pose adds to a scene; a plain mapped scene has none of them.
+  const shroudPrims = (o) => (o.shroud || []).map((s) => arc(o.x, o.y, s.r, s.r, { a0: s.a0, a1: s.a1, stroke: T.line, w: 2 }));
+
+  function telemetryPrims(s) {
+    const out = (s.swarm || []).map((p) => arc(p.x, p.y, p.r, p.r, { fill: T.active, op: p.op })), d = s.dot;
+    if (!d) return out;
+    out.push(arc(s.x, s.y, d.ring, d.ring, { stroke: T.orbit, w: 1, op: 0.6 * d.op }));
+    if (d.tail > 0) out.push(arc(s.x, s.y, d.ring, d.ring, { a0: d.angle - d.tail, a1: d.angle, stroke: T[s.state], w: 2.4, op: d.op }));
+    out.push(arc(d.x, d.y, 5.5, 5.5, s.state === "active" ? { fill: T.ink, stroke: T.active, w: 2, op: d.op } : { fill: T.bg, stroke: T[s.state], w: 1.5, op: d.op }));
+    return out;
+  }
+
   function hubPrims(hub, label = true) {
-    const out = [arc(hub.x, hub.y, hub.outer, hub.outer, { fill: T.bg })];
+    const out = [...shroudPrims(hub), arc(hub.x, hub.y, hub.outer, hub.outer, { fill: T.bg })];
     for (const r of hub.rings) for (const s of r.segments)
       out.push(arc(hub.x, hub.y, r.r, r.r, { a0: s.a0, a1: s.a1, stroke: s.lit ? T[r.name] : T.line, w: s.lit ? 3.5 : 1.2 }));
     out.push(arc(hub.x, hub.y, hub.core, hub.core, { fill: T.panel, stroke: T.hub, w: 2 }));
@@ -58,15 +72,17 @@
   }
 
   function satPrims(s, W) {
-    const off = s.state === "offline" || !s.enabled, out = s.loops.flatMap((l) => loopPrims(l, false));
+    const off = s.state === "offline" || !s.enabled, dim = (l) => (s.loopOp == null ? l : l.map((p) => ({ ...p, op: (p.op == null ? 1 : p.op) * s.loopOp })));
+    const out = [...shroudPrims(s), ...dim(s.loops.flatMap((l) => loopPrims(l, false)))];
     out.push(arc(s.x, s.y, s.r, s.r, { fill: T.panel, stroke: T[s.state], w: 2, dash: off ? [3, 4] : null }));
-    out.push(...s.loops.flatMap((l) => loopPrims(l, true)));
+    out.push(...dim(s.loops.flatMap((l) => loopPrims(l, true))), ...telemetryPrims(s));
+    if (s.captionOp < 0.02) return out;
     const names = s.loops.map((l) => l.id).join(", ");
     const lines = [s.label, s.text, names].map((v) => v.length > 24 ? v.slice(0, 23) + "\u2026" : v).filter(Boolean);
     const half = Math.max(...lines.map((v) => v.length)) * 3.2 + 6;  // Keep captions on the stage.
     const x = Math.min(W - half, Math.max(half, s.caption.x));
     const y = s.caption.y + (s.caption.above ? (3 - lines.length) * 14 : 0);
-    lines.forEach((v, i) => out.push(text(x, y + i * 14, v, { size: i ? 11 : 12, weight: i ? 400 : 600, fill: i ? T.muted : T.ink, halo: true })));
+    lines.forEach((v, i) => out.push(text(x, y + i * 14, v, { size: i ? 11 : 12, weight: i ? 400 : 600, fill: i ? T.muted : T.ink, halo: true, op: s.captionOp })));
     return out;
   }
 
@@ -81,7 +97,7 @@
       ...links.flatMap((c) => chainPrims(c)),
       ...hubPrims(hub), ...satellites.flatMap((s) => satPrims(s, width)),
       ...queue.flatMap((q) => [arc(q.x, q.y, q.r, q.r, { fill: T.bg, stroke: T.muted, w: 1.5 }),
-        text(q.x, q.y + q.r + 14, q.id, { halo: true })]),
+        text(q.x, q.y + q.r + 14, q.id, { halo: true, op: q.captionOp })]),
     ];
   }
 
@@ -93,6 +109,7 @@
       const paint = `fill="${p.fill || "none"}"` + (p.stroke ? ` stroke="${p.stroke}" stroke-width="${p.w}"` : "")
         + (p.dash ? ` stroke-dasharray="${p.dash.join(" ")}"` : "") + (p.op != null && p.op !== 1 ? ` opacity="${p.op}"` : "");
       if (p.t === "line") return `<line x1="${f(p.x0)}" y1="${f(p.y0)}" x2="${f(p.x1)}" y2="${f(p.y1)}" ${paint}/>`;
+      if (p.t === "path") return `<polyline points="${p.pts.map((q) => `${f(q.x)},${f(q.y)}`).join(" ")}" ${paint}/>`;
       if (p.t === "text") return `<text x="${f(p.x)}" y="${f(p.y)}" font-size="${p.size}" font-weight="${p.weight}" text-anchor="${p.anchor}" fill="${p.fill}"`
         + (p.halo ? ` stroke="${T.bg}" stroke-width="4" paint-order="stroke" stroke-linejoin="round"` : "") + `>${esc(p.s)}</text>`;
       const deg = f(p.rot * 180 / Math.PI), rot = p.rot ? ` transform="rotate(${deg} ${f(p.x)} ${f(p.y)})"` : "";
@@ -115,7 +132,8 @@
         continue;
       }
       ctx.beginPath();
-      if (p.t === "line") { ctx.moveTo(p.x0, p.y0); ctx.lineTo(p.x1, p.y1); }
+      if (p.t === "path") p.pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+      else if (p.t === "line") { ctx.moveTo(p.x0, p.y0); ctx.lineTo(p.x1, p.y1); }
       else ctx.ellipse(p.x, p.y, p.a, p.b, p.rot, p.a0, p.a1, p.a1 < p.a0);
       if (p.fill) { ctx.fillStyle = p.fill; ctx.fill(); }
       if (p.stroke) { ctx.strokeStyle = p.stroke; ctx.stroke(); }

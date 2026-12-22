@@ -19,9 +19,19 @@
 
   <main>
     <section role="tabpanel" id="p-stage" aria-labelledby="t-stage">
-      <canvas id="stage" role="img" aria-label="Orbital view. The list below has the same information as text."></canvas>
+      <div id="stageBox">
+        <canvas id="stage" role="img" aria-label="Orbital view. The buttons below list the same nodes as text and zoom to them."></canvas>
+        <section id="inspector" aria-labelledby="inspectorName" hidden>
+          <header><h2 id="inspectorName"></h2><button id="inspectorBack">Back</button></header>
+          <dl id="inspectorFacts"></dl>
+        </section>
+      </div>
       <div class="list">
-        <label class="check muted"><input type="checkbox" id="dust" /> Dust (decoration)</label>
+        <div class="toggles muted">
+          <label class="check"><input type="checkbox" id="motion" /> <span id="motionLabel">Motion</span></label>
+          <label class="check"><input type="checkbox" id="dust" /> Dust</label>
+          <label class="check"><input type="checkbox" id="shrouds" /> Shrouds</label>
+        </div>
         <div id="readout"></div>
       </div>
     </section>
@@ -130,8 +140,12 @@
   <script src="/orbital-geometry.js"></script>
   <script src="/orbital-render.js"></script>
   <script src="/orbital-dust.js"></script>
+  <script src="/orbital-chain.js"></script>
+  <script src="/orbital-motion.js"></script>
   <script src="/core.js"></script>
   <script src="/stage.js"></script>
+  <script src="/inspector.js"></script>
+  <script src="/stage-view.js"></script>
   <script src="/models.js"></script>
   <script src="/providers.js"></script>
   <script src="/presets.js"></script>

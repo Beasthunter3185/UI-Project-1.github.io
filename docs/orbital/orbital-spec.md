@@ -1,12 +1,13 @@
 # Orbital telemetry spec (version 1)
 
-Status: used live by the dashboard's Stage tab (section 10). The files here also work on their own with sample data. Tokens/sec comes from the coordinator (see [Tokens/sec](#tokenssec)).
+Status: used live by the dashboard's Stage tab (section 11). The files here also work on their own with sample data. Tokens/sec comes from the coordinator (see [Tokens/sec](#tokenssec)).
 
 | File | Role |
 |---|---|
 | `orbital-geometry.js` | The mapper: API state in, geometry out. Pure, under 250 lines. All constants are in `P`. |
 | `orbital-render.js` | Geometry to one list of primitives, then SVG markup or Canvas 2D. |
 | `orbital-dust.js` | Optional seeded dust behind the stage. Decoration only. |
+| `orbital-motion.js`, `orbital-chain.js` | Optional motion on top of the geometry (section 10). Pure. |
 | `orbital-reference.svg` | Generated diagram. Rebuild with `node docs/orbital/build-svg.js`. |
 | `orbital-reference.html` | Live Canvas version in the five-tab shell. Open it from disk; `?state=blocked&tab=dag&motion=0&dust=0` presets it. |
 | `fixtures.js` | Invented sample states in the API's response shapes. |
@@ -269,11 +270,40 @@ op_i  = (0.08 + 0.10 glow_i) * min(1, inset / 24)             at most 0.18, fadi
 `u`, `v`, `size`, `glow` and `pace` come from a seeded mulberry32 generator (default seed 7), so the same inputs give the same
 dots. `time` is `clock.flow / 14`, which stops with the clock, so reduced motion freezes the dust as well.
 
-## 10. In the dashboard
+## 10. Motion layer
 
-`dashboard/server.py` serves the mapper, renderer and dust modules straight from this directory. `dashboard/stage.js` builds
-the mapper's input from the live API and follows the shell in section 7, with these additions:
+`OrbitalMotion.step(state, scene, options)` advances the motion and `pose(scene, state, options)` returns the scene in screen px,
+ready for `OrbitalRender.primitives`. Both are pure and sit on top of the mapper, which does not change. With `still: true`
+(reduced motion, Motion switched off, or old data) positions are exactly the mapper's and focusing is a cut.
+
+```
+bob_i(t)  = (sum a sin(w t + phase_i), same for y)            always under 3 px; none when offline; captions stay put
+dust      = C + (1 + 0.02 sin 0.5 t)(p - C)                   the state rings do not breathe
+camera    x, y, zoom: critically damped spring, 6 /s, solved exactly, so it cannot overshoot from rest or blow up
+zoom      = clamp(what fits the orbit and caption in the space the inspector leaves, 1.15, 2.6)
+shroud    3 arcs, duty 0.68, 0.12 rad/s * (1 - focus)         hairline colour only: never a state
+particles = min(24, 96 / working satellites) * omega / omega_max, at omega rad/s, fading with (1 - focus)
+dot       one per focused satellite, at omega rad/s           omega from section 3
+```
+
+**Chains** (`orbital-chain.js`). Twelve Verlet points per hub link, 1/60 s steps, five passes per step, at most 0.1 s simulated
+per frame. Links pull but never push. A weak spring towards the section 4 arc keeps the bow, and no point may leave it by more
+than 7 px. A change of state plucks the chain once. Offline chains are two pieces with the middle 30% missing.
+Bead shapes and counts are the mapper's.
+
+**Rates.** Beads, orbs, particles and the dot move only when tokens/sec was measured. Null or zero holds them still, and the
+text says "tok/s n/a" for null. A rate arrives when a call finishes and lasts 30 s, so a long call is still while it runs.
+While a satellite is focused its sub-loop orbs dim and stop, because the rate belongs to the node and not to one sub-loop.
+
+## 11. In the dashboard
+
+`dashboard/server.py` serves the mapper, renderer, dust and motion modules straight from this directory. `dashboard/stage.js`
+builds the mapper's input from the live API, `stage-view.js` draws it and `inspector.js` shows the focused satellite. They
+follow the shell in section 7, with these additions:
 
 - A sticky run bar holds the run's name and state, New run, Unblock (only while BLOCKED) and Stop PC work.
+- Clicking a satellite, or its row in the list, focuses it. Empty space, the hub, Back or Esc returns to the overview.
+- Motion, Dust and Shrouds are remembered switches.
 - Cooldown seconds count from `now` in `GET /limits`, so the browser's clock does not matter.
-- Drawing is capped at about 30 frames a second. It stops for reduced motion, a hidden page or tab, and lost connections.
+- Drawing is capped at about 30 frames a second. It stops for reduced motion, Motion off, a hidden page or tab, and lost
+  connections.

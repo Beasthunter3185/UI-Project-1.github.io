@@ -13,11 +13,12 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 PROXIED_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 # The only extra files served: fixed names, never built from the request path.
-ASSET_NAMES = ("dashboard.css", "core.js", "stage.js", "models.js", "providers.js", "presets.js",
+ASSET_NAMES = ("dashboard.css", "core.js", "stage.js", "inspector.js", "stage-view.js", "models.js", "providers.js", "presets.js",
                "deploy.js", "nodes.js", "timeline.js", "runs.js", "approvals.js", "shell.js")
 # Served from docs/orbital, their only copy, so the dashboard and the reference cannot drift.
 ORBITAL_DIR = BASE_DIR.parent / "docs" / "orbital"
-ORBITAL_NAMES = ("orbital-geometry.js", "orbital-render.js", "orbital-dust.js")
+ORBITAL_NAMES = ("orbital-geometry.js", "orbital-render.js", "orbital-dust.js",
+                 "orbital-chain.js", "orbital-motion.js")
 
 
 def load_config(path: Path | None = None) -> dict:

@@ -105,6 +105,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Plain HTML, CSS and classic scripts, no build step. Five tabs: Stage (default), Nodes & Tok/s, DAG & Loops, Deploy, Alerts. `core.js` (helpers, `App` state) loads first, `shell.js` (tabs, run bar, polling) last.
 - `server.py` serves only the names in `ASSET_NAMES` and `ORBITAL_NAMES`; a new file must be added there and in `index.html` (a test compares them). The orbital modules are served from `docs/orbital/`, their only copy, so deploy that directory too.
 - Server text goes in with `textContent`, never `innerHTML`. Colours in `dashboard.css` must equal `OrbitalRender.T` (tested).
+- `stage.js` (pure: API to mapper input), `stage-view.js` (canvas, frame loop, focus), `inspector.js`. Motion lives in `docs/orbital/orbital-motion.js` and `orbital-chain.js`, on top of the unchanged mapper; reduced motion or Motion off means no frame loop. Anything that moves with a rate stands still when it is null.
 - A null or missing `tokens_per_sec` is shown as "tok/s n/a", never 0. Cooldowns count from `now` in `GET /limits`.
 - Run bar: on phones at most two buttons (Unblock replaces New run while BLOCKED). "Stop PC work" turns compute off on every node; it does not stop cloud calls. There is no per-run cancel endpoint.
 
