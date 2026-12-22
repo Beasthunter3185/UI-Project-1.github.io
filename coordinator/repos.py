@@ -9,6 +9,7 @@ import time
 import uuid
 
 from . import db
+from .app_config import allowed_checks as config_checks
 from .errors import LeaseError, NotFound
 from .gate_models import Repo, RepoAssignment, RepoCreate, StopHookPolicy
 from .loop_schema import DEFAULT_SUB_LOOP, wip_branch
@@ -61,17 +62,23 @@ def check_run(conn, body, route: dict) -> None:
     if body.repo_id is None:
         return
     repo = row(conn, body.repo_id)
+    allowed = config_checks(conn)
+    extra = [c.name for c in body.stop_hook_policy.checks if c.name not in allowed]
+    if extra:
+        raise ProviderConflict(f"checks not allowed by the saved settings: {', '.join(extra)}")
     for role in ("developer", "tester", "contrarian"):
+        if role in body.role_models:
+            continue  # hierarchy.validate checks each entry of a model list.
         own = body.role_routing.get(role)
         if own and (own.provider_id or own.preferred_backend):
             cloud = {own.provider_id, own.preferred_backend} - {None, "ollama"}
         else:
             cloud = route["provider_id"]
         if cloud:
-            _check_cloud(repo, review=role != "developer")
+            check_cloud(repo, review=role != "developer")
 
 
-def _check_cloud(repo, review: bool) -> None:
+def check_cloud(repo, review: bool) -> None:
     if not review:
         raise ProviderConflict("work on a repo runs on a local worker, not a cloud provider")
     if not repo["allow_cloud_review"]:
@@ -90,7 +97,7 @@ def bind_new_task(conn, run_id: str | None, payload: dict, provider_id: str | No
         return {}
     repo, review = row(conn, run["repo_id"]), payload.get("review") is True
     if provider_id:
-        _check_cloud(repo, review)
+        check_cloud(repo, review)
     if review:
         return {}
     sub_loop = _sub_loop(payload)

@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 import json
 
 import httpx
@@ -213,7 +214,9 @@ def test_transient_errors_back_off_then_release(client, app, tmp_path, monkeypat
         delays.append(seconds)
         await real_sleep(0)
 
-    monkeypatch.setattr(asyncio, "sleep", record)
+    # Only the executor's sleep: the app's own background loops sleep in this process too.
+    monkeypatch.setattr("worker_node.executor.asyncio",
+                        SimpleNamespace(**{**vars(asyncio), "sleep": record}))
     recovering = Flaky(2)
     work(app, tmp_path, runner=recovering)
     assert recovering.calls == 3 and [d for d in delays if d] == [2, 4]

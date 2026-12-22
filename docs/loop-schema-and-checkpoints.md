@@ -1,8 +1,9 @@
 # Loop schema, checkpoints and action items (schema version 1)
 
 Status: the models in `coordinator/loop_schema.py` implement this document. The
-Scoper/Planner has **no runner yet**: only its output format is fixed here, and a Loop Schema
-is submitted by the operator through the API.
+Scoper has **no runner**: a Loop Schema is submitted by the operator through the API, or made from
+a schematic (`schematics-and-model-lists.md`), which also describes the sub-loop fields `brief` and
+`role_models`.
 
 ## Ground rules
 
@@ -108,7 +109,8 @@ Handshake: scope -> Loop Schema -> optional `plan_review` gate -> fan-out. Code:
 - `requires_approval: false` approves and fans out immediately.
 - Fan-out creates one developer task per sub-loop, dependencies first, with
   `payload.{sub_loop_id, goal, depends_on, chain_roles}`. Each task inherits the run's provider;
-  fan-out never picks or falls back to another provider.
+  fan-out never picks another provider, except from a model list the operator wrote
+  (`schematics-and-model-lists.md`).
 - A task with `depends_on` is not claimable (worker claim and cloud runner share
   `db.REVIEW_WAITS`) until every task of those sub-loops is done, including their reviews.
 - Reviews copy `sub_loop_id`, `goal` and `chain_roles`. `chain_roles` selects the reviewers
@@ -270,7 +272,7 @@ model list is trimmed to allowed ids.
 - Pool caps: a `planner` or `contrarian` task is claimable only while fewer than `cap` leases
   are live on that role, across all runs and nodes, local and cloud. Defaults 1 and 2
   (`POOL_PLANNER_SLOTS`, `POOL_CONTRARIAN_SLOTS`). Checked inside the claim transaction. A full
-  pool leaves the task queued: no retry cost, no event, no reroute. `planner` has no tasks until
+  pool leaves the task queued: no retry cost, no event, no reroute (a role with a model list moves on after a 429). `planner` has no tasks until
   a Scoper runner exists.
 - `providers.rpm` (1-600, null = per-kind default: gemini 10, groq 30, openrouter 20,
   openai_compat 30; cannot be reset to null once set) bounds requests in a sliding minute. Each real

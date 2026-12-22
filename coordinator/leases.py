@@ -8,7 +8,7 @@ import sqlite3
 import time
 import uuid
 
-from . import actions, checkpoints, db, gates, providers, repos, routing, runtime_keys
+from . import actions, checkpoints, db, gates, hierarchy, providers, repos, routing, runtime_keys
 from .db import add_event
 from .errors import LeaseError, NotFound
 from .loop_schema import Trigger
@@ -182,6 +182,9 @@ def create_task(conn: sqlite3.Connection, topic: str, payload: dict,
         raise NotFound("unknown run")
     if parent_task_id is not None and get_task(conn, parent_task_id).run_id != run_id:
         raise LeaseError("parent task belongs to a different run")
+    if provider_id is None and preferred_backend is None and "model" not in payload:
+        # Nothing chosen for this task itself: the run's model list for the role decides.
+        provider_id, payload = hierarchy.first(conn, run_id, role, payload) or (None, payload)
     route = routing.resolve(conn, provider_id, preferred_backend, role,
                             payload.get("model"), run_id)
     if route["provider_id"]:

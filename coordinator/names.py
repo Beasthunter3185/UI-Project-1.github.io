@@ -58,6 +58,17 @@ def _branch(value: str) -> str:
     return _no_token(value)
 
 
+def _relative_file(value: str) -> str:
+    """A path inside a repo, with forward slashes: never absolute, never climbing out."""
+    parts = value.split("/")
+    if ("\\" in value or ":" in value or not value.isprintable()
+            or any(p in ("", ".", "..") or p.lower() == ".git" for p in parts)):
+        raise ValueError("must be a relative path with forward slashes")
+    return value
+
+
+RelativeFile = Annotated[str, StringConstraints(min_length=1, max_length=200),
+                         AfterValidator(_relative_file)]
 RepoRef = Annotated[str, StringConstraints(max_length=500), AfterValidator(_repo)]
 BranchName = Annotated[str, StringConstraints(max_length=200), AfterValidator(_branch)]
 CommitSha = Annotated[str, StringConstraints(pattern=r"^[0-9a-fA-F]{7,64}$")]

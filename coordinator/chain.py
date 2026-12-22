@@ -10,7 +10,7 @@ counts against runs.max_retries, and re-queues the stale reviews. The run is onl
 
 import json
 
-from . import db, leases, providers, routing, runtime_keys
+from . import db, fanout, leases, providers, routing, runtime_keys
 from .models import Task, TaskStatus, Verdict
 
 ORDER = ("developer", "tester", "contrarian")
@@ -40,8 +40,10 @@ def validate_routes(conn, role_routing: dict, master_key: str | None) -> None:
             runtime_keys.require_usable(conn, found["provider_id"], master_key)
 
 
-def developer_route(body, run_route: dict) -> dict:
+def developer_route(body, run_route: dict, models=()) -> dict:
     """provider_id / preferred_backend / model for the seeded developer task."""
+    if "developer" in models:  # leases.create_task takes the first usable entry.
+        return {"provider_id": None, "preferred_backend": None, "model": None}
     own = body.role_routing.get("developer")
     if own and (own.provider_id or own.preferred_backend):
         return {"provider_id": own.provider_id, "preferred_backend": own.preferred_backend,
@@ -77,7 +79,7 @@ def on_done(conn, task: Task) -> None:
     run = db.run_row(conn, task.run_id)
     # The payload points at the output (task id and file name); it never copies it.
     request = task.payload.get("goal") or run["topic"]  # A sub-loop is judged on its own goal.
-    payload = {"prompt": _TASK[follow] + request, "review": True,
+    payload = {"prompt": _TASK[follow] + request + fanout.brief_of(conn, task), "review": True,
                "reviews": {"task_id": parent_id, "artifact": f"{parent_id}.json"},
                **{k: task.payload[k] for k in CARRIED if k in task.payload}}
     if follow == "contrarian":

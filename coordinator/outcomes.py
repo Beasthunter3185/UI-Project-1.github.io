@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 
-from . import actions, db, gates, leases
+from . import actions, db, gates, hierarchy, leases
 from .loop_schema import Trigger
 from .models import (LEASE_TTL_SECONDS, Lease, ReviewInput, RunStage, Stage, Task,
                      TaskStatus, UploadLease, Verdict)
@@ -18,6 +18,7 @@ def _reopen(conn, task: Task, reason: str) -> None:
     lease = conn.execute("SELECT * FROM leases WHERE task_id = ?", (task.task_id,)).fetchone()
     if lease is not None and task.status == TaskStatus.LEASED:
         leases.requeue(conn, lease, reason)
+        hierarchy.restart(conn, leases.get_task(conn, task.task_id))
         return
     # A finished task may still hold a deferred-upload lease.
     conn.execute("DELETE FROM leases WHERE task_id = ?", (task.task_id,))
@@ -25,6 +26,7 @@ def _reopen(conn, task: Task, reason: str) -> None:
         "UPDATE tasks SET status = ?, stage = ?, claimed_by = NULL, claimed_at = NULL, "
         "lease_id = NULL WHERE task_id = ?", (TaskStatus.QUEUED, Stage.FAN_OUT, task.task_id))
     db.add_event(conn, "task.requeued", task_id=task.task_id, reason=reason)
+    hierarchy.restart(conn, leases.get_task(conn, task.task_id))
 
 
 def _reviews_of(conn, task: Task) -> list[Task]:

@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from . import (artifacts, leases, limits, model_catalog, provider_runner, providers, reports, routes,
-               runtime_keys, stream, telemetry)
+               runtime_keys, schematic_planner, stream, telemetry)
 from .config import Settings, load_settings
 from .db import DEFAULT_DB_PATH, Database
 
@@ -47,7 +47,9 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     async def lifespan(app: FastAPI):
         sweeper = asyncio.create_task(_sweep_loop(app.state.db, app.state.runs_root))
         runner = asyncio.create_task(provider_runner.loop(app))
+        planner = asyncio.create_task(schematic_planner.loop(app))
         yield
+        planner.cancel()
         runner.cancel()
         sweeper.cancel()
         app.state.broker.close()
@@ -55,6 +57,8 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     app = FastAPI(title="Coordinator", lifespan=lifespan)
     app.state.settings = settings
     app.state.db = Database(db_path)
+    with app.state.db.transaction() as conn:
+        schematic_planner.fail_interrupted(conn)
     app.state.runs_root = Path(runs_root)
     app.state.broker = stream.Broker(app.state.db)
     app.state.provider_transport = None  # Tests substitute a mock.
@@ -90,9 +94,9 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
-        if not request.url.path.startswith("/providers"):
+        if not request.url.path.startswith(("/providers", "/config", "/schematics")):
             return await request_validation_exception_handler(request, exc)
-        # The default reply quotes the input, which would echo the API key back.
+        # The default reply quotes the input, which could echo an API key back.
         errors = [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]
         return JSONResponse({"detail": errors}, status_code=422)
 

@@ -12,7 +12,8 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from .models import Stage, Verdict, WorkerNodeId
-from .names import BranchName, CommitSha
+from .names import BranchName, CommitSha, RelativeFile
+from .role_models import RunModels
 
 SCHEMA_VERSION = 1
 RunIdStr = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9]{8,64}$")]
@@ -55,6 +56,17 @@ class ActionItem(BaseModel):
 
 # --- scoper / planner output and the loop schema -----------------------------
 
+Note = Annotated[str, StringConstraints(min_length=1, max_length=300)]
+
+
+class Brief(_Strict):
+    """What the agents are told besides the goal. Advice: nothing enforces the file list yet."""
+
+    files: list[RelativeFile] = Field(default_factory=list, max_length=40)
+    invariants: list[Note] = Field(default_factory=list, max_length=20)
+    risks: list[Note] = Field(default_factory=list, max_length=20)
+
+
 class SubLoop(_Strict):
     sub_loop_id: SubLoopId
     goal: str = Field(min_length=1, max_length=500)
@@ -62,6 +74,8 @@ class SubLoop(_Strict):
                                   min_length=1, max_length=3)
     depends_on: list[SubLoopId] = Field(default_factory=list, max_length=19)
     max_attempts: int = Field(default=3, ge=1, le=10)
+    brief: Brief | None = None
+    role_models: RunModels = Field(default_factory=dict)  # Replaces the run's list per role.
 
 
 class LoopSchema(_Strict):

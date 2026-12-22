@@ -38,10 +38,11 @@ class Completion(str):
     """The answer text, plus what it cost if the backend said so."""
 
     usage: Usage | None
+    truncated: bool  # The backend stopped at its output limit, so the text may be cut off.
 
-    def __new__(cls, text: str, usage: Usage | None = None):
+    def __new__(cls, text: str, usage: Usage | None = None, truncated: bool = False):
         self = super().__new__(cls, text)
-        self.usage = usage
+        self.usage, self.truncated = usage, truncated
         return self
 
 

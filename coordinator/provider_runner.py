@@ -4,14 +4,14 @@ It takes the same leases, stages, verdicts and artifact path as a worker.
 """
 
 import asyncio
-import json
 import logging
 import time
 
-from . import (actions, artifacts, db, ingest, leases, outcomes, providers, reports,
-               routing, runtime_keys, usage_store)
+from . import (actions, artifacts, hierarchy, leases, outcomes, providers, reports, routing,
+               runtime_keys, usage_store)
+from .cloud_io import ParentUnavailable, parent_output as _parent_output, store as _store
 from .loop_schema import Trigger
-from .models import HEARTBEAT_SECONDS, Stage, TaskStatus, Verdict
+from .models import HEARTBEAT_SECONDS, Stage, Verdict
 from .prompting import build_prompt, judge
 from .provider_client import (ProviderRateLimited, ProviderRejected, ProviderUnavailable,
                               complete)
@@ -28,6 +28,7 @@ COOLDOWN_SECONDS = 30
 def _claim(database, limiter):
     with database.transaction() as conn:
         leases.expire_stale(conn)
+        hierarchy.unstick(conn, limiter.cooling())
         # Cooling or full providers and full role pools leave their tasks queued.
         found = routing.next_cloud_task(conn, time.time(), limiter.skip(conn))
         if found is None:
@@ -41,6 +42,7 @@ def _claim(database, limiter):
 
 def _flag_held(conn) -> None:
     """With no key at all nothing is claimed, so flag the runs that are waiting."""
+    hierarchy.unstick(conn)  # A list may still name the PC.
     rows = conn.execute(
         "SELECT DISTINCT t.run_id, t.provider_id FROM tasks t JOIN providers p "
         "ON p.provider_id = t.provider_id WHERE t.status = 'queued' AND p.enabled = 1 "
@@ -53,23 +55,6 @@ def _flag_held(conn) -> None:
 def _step(database, action, *args):
     with database.transaction() as conn:
         return action(conn, *args)
-
-
-def _parent_output(app, task) -> str:
-    """The reviewed answer, from this machine's runs directory and hash-checked."""
-    with app.state.db.transaction() as conn:
-        source = outcomes.review_input(conn, task)
-        row = source and source.artifact_id and db.artifact_row(
-            conn, task.run_id, source.artifact_id)
-    if not row:
-        raise ProviderUnavailable("parent output is not available")
-    try:
-        data = artifacts.resolve_inside(app.state.runs_root, row["rel_path"]).read_bytes()
-        if artifacts.sha256(data) != row["sha256"]:
-            raise ValueError("hash mismatch")
-        return json.loads(data)["response"]
-    except (OSError, ValueError, KeyError, TypeError):
-        raise ProviderUnavailable("parent output is not readable") from None
 
 
 def _release(conn, lease_id: str, reason: str) -> None:
@@ -111,20 +96,6 @@ def _rate_limited(conn, task_id: str, lease_id: str, until: float) -> None:
     _release(conn, lease_id, "rate_limited")
 
 
-async def _store(app, task, lease_id: str, prompt: str, response: str) -> None:
-    result = {"task_id": task.task_id, "topic": task.topic, "model": task.model,
-              "prompt": prompt, "response": response, "completed_at": time.time()}
-
-    async def body():
-        yield json.dumps(result, indent=2).encode()
-
-    role, filename = task.role or "worker", f"{task.task_id}.json"
-    proof = {"task_id": task.task_id, "node_id": CLOUD_NODE, "lease_id": lease_id}
-    await ingest.ingest(app.state.db, app.state.runs_root, body(), "worker", proof,
-                        {"run_id": task.run_id, "role": role, "kind": "output",
-                         "filename": filename, "content_type": "application/json"})
-
-
 async def _execute(app, task, lease, provider) -> None:
     database, lease_id = app.state.db, lease.lease_id
 
@@ -135,6 +106,14 @@ async def _execute(app, task, lease, provider) -> None:
     async def verdict(value, reason, critique=""):
         await asyncio.to_thread(_step, database, outcomes.record_verdict, task.task_id,
                                 CLOUD_NODE, lease_id, value, reason, critique)
+
+    async def next_model(reason, wait=True) -> bool:
+        """The run's model list may name another model for this role (hierarchy.py)."""
+        def move(conn):
+            leases.require_running(conn, task.task_id, CLOUD_NODE, lease_id)
+            return hierarchy.step(conn, leases.get_task(conn, task.task_id), reason,
+                                  app.state.limits.cooling(), wait)
+        return await asyncio.to_thread(_step, database, move)
 
     review = task.payload.get("review") is True
     try:
@@ -161,28 +140,39 @@ async def _execute(app, task, lease, provider) -> None:
         await asyncio.to_thread(_step, database, actions.resolve_where, Trigger.REENTER_KEY,
                                 None, provider["provider_id"])
         # A provider or prompt could make the model repeat the key; never keep it.
-        response = response.replace(key, "[redacted]")
+        truncated, response = response.truncated, response.replace(key, "[redacted]")
         await _store(app, task, lease_id, prompt, response)
-        value, reason = judge(response, review)
+        value, reason = judge(response, review, truncated)
+        # An empty answer, or a review cut off before its verdict, says nothing about the work:
+        # another model may answer, and otherwise the same task is tried again.
+        unusable = not response.strip() or (value == Verdict.FAIL and "cut off" in reason)
+        if unusable and await next_model(reason):
+            return
         await advance(Stage.GOVERN)
         rejected = value in (Verdict.FAIL, Verdict.BLOCK)
-        await verdict(value, reason, response[:8000] if review and rejected else "")
+        await verdict(value, reason, response[:8000] if review and rejected and not unusable else "")
         if not rejected:
             await advance(Stage.TRACE)
             await advance(Stage.REACH)
     except providers.MasterKeyError as exc:
         log.error("task %s: held (%s)", task.task_id, exc)
-        await asyncio.to_thread(_step, database, _hold, task.task_id, lease_id)
+        if not await next_model("provider key unavailable"):
+            await asyncio.to_thread(_step, database, _hold, task.task_id, lease_id)
     except ProviderRateLimited as exc:
         until = app.state.limits.rate_limited(provider["provider_id"], exc.retry_after)
         log.warning("task %s: rate limited, provider paused", task.task_id)
-        await asyncio.to_thread(_step, database, _rate_limited, task.task_id, lease_id, until)
+        if not await next_model("rate limited (HTTP 429)", wait=False):
+            await asyncio.to_thread(_step, database, _rate_limited, task.task_id, lease_id, until)
     except ProviderUnavailable as exc:
+        if not isinstance(exc, ParentUnavailable) and await next_model(str(exc), wait=False):
+            return
         log.warning("task %s: deferred (%s)", task.task_id, exc)
         await asyncio.to_thread(_step, database, _defer, task.task_id, lease_id, str(exc))
     except (ProviderRejected, artifacts.TooLarge) as exc:
         # ProviderRejected may carry an already-sanitized upstream snippet (HTTP 400/404/422).
         reason = runtime_keys.snippet(str(exc), 300)
+        if isinstance(exc, ProviderRejected) and await next_model(reason):
+            return
         log.warning("task %s: blocked (%s)", task.task_id, reason)
         await verdict(Verdict.BLOCK, reason)
     except leases.LeaseError:

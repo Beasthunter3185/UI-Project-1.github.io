@@ -45,7 +45,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `provider_id` / `preferred_backend` on a run or task (top level or in `payload`) picks a provider; neither means local Ollama. Cloud tasks need a `run_id` and `payload.prompt`.
 - Creation rejects a disabled provider or a role outside `allowed_roles`. If that changes later, the task stays queued.
 - `provider_runner` executes cloud tasks on the coordinator under the reserved node `coordinator-cloud`; workers only claim tasks with no `provider_id`. Keys never go to a worker.
-- 429/5xx/timeouts back off, then cool down; only the third outage in a row costs a retry. Other 4xx block the run.
+- 429/5xx/timeouts back off, then cool down; only the third outage in a row costs a retry. Other 4xx block the run. If the role has a model list, the next entry is tried first (`hierarchy.py`).
 - Never persist or log provider response bodies from errors, request headers or keys. One exception: on HTTP 400/404/422 only, `provider_client.error_detail` keeps the upstream `error.message` as a redacted (`runtime_keys.snippet`), single-line, <=200-char snippet in the task's failure reason and log line, so retired model IDs are obvious.
 
 ## Token Usage (`usage.py`, `usage_store.py`, schema v12)
@@ -101,6 +101,15 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `limits.py` (pure): pool caps in the claim SQL (`db.next_claimable_task`, `routing.next_cloud_task`) and an in-memory per-provider rpm window + cooldown. A 429 is not retried in-call (`ProviderRateLimited`); the runner pauses the whole provider (`Retry-After`, else 30 s doubling, cap 15 min), requeues with `not_before`, and never touches `tasks.outages`. 5xx/transport errors keep their bounded in-call retries and outage rounds.
 - `providers.free_only` (openrouter) restricts models to `:free` / `openrouter/free` at creation and again in `provider_runner`.
 
+## Model Lists, Settings, Schematics (`docs/schematics-and-model-lists.md`, schema v14)
+- `hierarchy.py` is the only code that may move a task to another provider, and only down a list the operator wrote (`role_models` on the sub-loop, else the run, else saved in `app_config` and copied at run creation). It moves when a model cannot answer, never because of a verdict, and costs no retry. A task with its own route is never moved.
+- Lists refuse disabled providers and every non-free OpenRouter model, on saving and again on use. Never add a list key to a task payload: older workers reject unknown keys.
+- `run_create.create` is the only way to create a run (`POST /runs` and the schematic hand-off).
+- `app_config.Settings` holds non-secret fields only; `GET /config` never returns a key, hint or URL. `allowed_checks` can only narrow `gate_models.CheckName`.
+- A schematic never creates a task: hand-off makes a run with a pending loop schema, approved in Alerts as usual. `schematic_planner` calls a model only after `generate`, checks repo privacy again right before the call, and its output is only text or a new draft version.
+- `schematic_messages` (once finished) and `schematic_drafts` are append-only. Text goes through `schematics.scrub` before it is stored.
+- A review cut off by the output limit is a `FAIL` of the review itself, not of the developer's work (`prompting.judge(..., truncated)`).
+
 ## Repo Runs & stop_hook Gate (`docs/loop-schema-and-checkpoints.md`, schema v13)
 - The coordinator never runs git or opens a repo path: `repos.root_path` is one folder name that a worker resolves under its own `WORKER_REPOS_ROOT`. A repo task is claimable only by a worker that lists that folder, and a run stays on the PC that first claimed it.
 - `gates.require_passed` guards PASS/WARN and TRACE/REACH. Never add a path around it. `gate_results` is append-only.
@@ -121,7 +130,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v13 once this build is deployed).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v14 once this build is deployed).
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
 - **Never commit:** `dashboard/dashboard_config.json` (must stay gitignored).
@@ -145,7 +154,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - *Status: Loop Schema, gate, fan-out, checkpoints and action items exist (`fanout.py`). Everything below marked Target is not yet implemented; see `docs/loop-schema-and-checkpoints.md`.*
 - **Handshake (implemented, no Scoper runner yet; the operator submits the schema):** `scope` → optional `plan_review` gate (`schema_needs_approval`) before fan-out.
 - **Sub-loops (implemented):** Support `sub_loop_id` and `depends_on` DAG chaining.
-- **Shared critics/planners (implemented, `limits.py`):** Cap concurrent `planner` and `contrarian` leases across runs and nodes (`POOL_PLANNER_SLOTS`, default 1; `POOL_CONTRARIAN_SLOTS`, default 2) with per-provider RPM (`providers.rpm`, null = per-kind default) and 429 backoff (no 429 retry storms). A full pool or a cooling provider leaves tasks queued: no retry cost, never rerouted to another provider. `GET /limits` shows it.
+- **Shared critics/planners (implemented, `limits.py`):** Cap concurrent `planner` and `contrarian` leases across runs and nodes (`POOL_PLANNER_SLOTS`, default 1; `POOL_CONTRARIAN_SLOTS`, default 2) with per-provider RPM (`providers.rpm`, null = per-kind default) and 429 backoff (no 429 retry storms). A full pool or a cooling provider leaves tasks queued: no retry cost, never rerouted to another provider unless the role has a model list (`hierarchy.py`). `GET /limits` shows it.
 - **Handoff packet (artifact, not raw transcript):** `run_id`, `sub_loop_id`, `attempt`, `last_completed_stage`, `verdict`, `artifact_refs`, `open_blockers`, `next_action`, `branch`, `base_sha`.
 - **Presets (implemented, dashboard only; `dashboard/presets.js`):** `local-heavy` (all Ollama, chain on, 2 retries), `local-light` (all Ollama, no reviews, 1 retry), `free-cloud` (one enabled gemini/groq/openrouter provider that can run every role, preferring `free_only`; never openai_compat or a disabled row; refuses if none). They fill the run form; no coordinator state.
 - **GitHub repo binding (Target, not yet implemented):** Surface `repo_setup_suggested` as a user-approved action; never auto-create repos silently.

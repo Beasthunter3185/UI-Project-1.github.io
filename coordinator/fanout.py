@@ -12,11 +12,12 @@ creates nothing and does not BLOCK the run: a revised schema may be submitted.
 import json
 import time
 
-from . import actions, db, leases
+from . import actions, db, hierarchy, leases
 from .loop_schema import LoopSchema, Trigger
+from .role_models import dump
 
 KEY = "loop_schema"
-HIDDEN_FROM_TASKS = ("orchestration", KEY)
+HIDDEN_FROM_TASKS = ("orchestration", KEY, hierarchy.KEY)
 
 
 def _spec(run) -> dict:
@@ -56,16 +57,40 @@ def _order(schema: LoopSchema) -> list:
     return ordered
 
 
+def brief_text(brief: dict | None) -> str:
+    """A sub-loop's brief as prompt text, or "" if it has none."""
+    parts = [(title, (brief or {}).get(key)) for title, key in (
+        ("Files to work in", "files"), ("Must stay true", "invariants"), ("Risks", "risks"))]
+    return "".join(f"\n\n{title}:\n" + "\n".join(f"- {line}" for line in lines)
+                   for title, lines in parts if lines)
+
+
+def brief_of(conn, task) -> str:
+    """The brief of the sub-loop a task belongs to, for its reviewers."""
+    held = stored(conn, task.run_id) or {}
+    wanted = task.payload.get("sub_loop_id")
+    return next((brief_text(s.get("brief")) for s in held.get("schema", {}).get("sub_loops", [])
+                 if wanted and s["sub_loop_id"] == wanted), "")
+
+
+def task_spec(topic: str, sub) -> dict:
+    """The developer task a sub-loop becomes. Also shown before hand-off (schematics.py)."""
+    brief = brief_text(sub.brief.model_dump() if sub.brief else None)
+    return {"topic": f"{sub.sub_loop_id}: {sub.goal}"[:200],
+            "prompt": f"{topic}\n\nSub-loop {sub.sub_loop_id}: {sub.goal}{brief}"}
+
+
 def _fan_out(conn, run, spec: dict, schema: LoopSchema, master_key: str | None) -> None:
     base = {k: v for k, v in spec.items() if k not in HIDDEN_FROM_TASKS}
     for sub in _order(schema):
-        payload = {**base, "prompt": f"{run['topic']}\n\nSub-loop {sub.sub_loop_id}: {sub.goal}",
+        task = task_spec(run["topic"], sub)
+        payload = {**base, "prompt": task["prompt"],
                    "goal": sub.goal, "sub_loop_id": sub.sub_loop_id,
                    "chain_roles": list(sub.roles)}
         if sub.depends_on:
             payload["depends_on"] = list(sub.depends_on)
-        # Each task inherits the run's provider; nothing here picks or falls back to another.
-        leases.create_task(conn, f"{sub.sub_loop_id}: {sub.goal}"[:200], payload,
+        # The developer's model list decides, else the run's provider.
+        leases.create_task(conn, task["topic"], payload,
                            run_id=run["run_id"], role="developer", master_key=master_key)
 
 
@@ -82,12 +107,14 @@ def submit(conn, run_id: str, schema: LoopSchema, master_key: str | None) -> str
     if run["repo_id"] and any(len(s.depends_on) > 1 for s in schema.sub_loops):
         raise leases.LeaseError("in a repo run a sub-loop can depend on only one other; "
                                 "nothing merges their branches yet")
+    for sub in schema.sub_loops:
+        hierarchy.validate(conn, dump(sub.role_models), hierarchy.repo_of(conn, run))
     spec = _spec(run)
     if spec.get(KEY, {}).get("status") in ("pending", "approved"):
         raise leases.LeaseError("run already has a pending or approved loop schema")
     if db.task_rows_for_run(conn, run_id):
         raise leases.LeaseError("run already has tasks; submit the schema before fan-out")
-    spec[KEY] = {"schema": schema.model_dump(mode="json"), "status": "pending",
+    spec[KEY] = {"schema": schema.model_dump(mode="json", exclude_none=True), "status": "pending",
                  "decided_at": None}
     spec.setdefault("orchestration", {"chain_reviews": True, "role_routing": {}})
     _save(conn, run_id, spec)

@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request
 
-from .. import leases, outcomes, repos
+from .. import hierarchy, leases, outcomes, repos, runtime_keys
 from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, Task,
                       TaskCreate, UploadLease, UploadLeaseRequest, Verdict, VerdictRequest)
 from .common import ANY_ROLE, DASHBOARD, WORKER, tx
@@ -47,7 +47,11 @@ def verdict(task_id: str, body: VerdictRequest, request: Request):
 
 @router.post("/tasks/{task_id}/fail", response_model=Task, dependencies=WORKER)
 def fail(task_id: str, body: FailRequest, request: Request):
+    """The model could not be run (for example it is not installed), so no answer was judged."""
     with tx(request) as conn:
+        leases.require_running(conn, task_id, body.node_id, body.lease_id)
+        if hierarchy.step(conn, leases.get_task(conn, task_id), runtime_keys.snippet(body.reason)):
+            return leases.get_task(conn, task_id)
         return outcomes.record_verdict(conn, task_id, verdict=Verdict.FAIL,
                                        **body.model_dump())
 

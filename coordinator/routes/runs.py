@@ -4,14 +4,10 @@ Uploads send the file as the raw request body (no multipart dependency). A worke
 must also prove a live lease with X-Task-Id, X-Node-Id and X-Lease-Id.
 """
 
-import shutil
-import time
-import uuid
-
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 
-from .. import artifacts, chain, db, ingest, leases, outcomes, repos, routing
+from .. import artifacts, db, ingest, leases, outcomes, routing, run_create
 from ..auth import require_any
 from ..models import Artifact, Run, RunCreate, RunDetail, UnblockRequest
 from .common import DASHBOARD, tx
@@ -21,45 +17,7 @@ router = APIRouter()
 
 @router.post("/runs", response_model=Run, status_code=201, dependencies=DASHBOARD)
 def create_run(body: RunCreate, request: Request):
-    run_id, now = uuid.uuid4().hex[:12], time.time()
-    slug, relative = artifacts.run_relative_path(body.topic, run_id, now)
-    with tx(request) as conn:
-        route = routing.resolve(conn, body.provider_id, body.preferred_backend,
-                                check_role=False)
-        repos.check_run(conn, body, route)
-        chain.validate_routes(conn, body.role_routing, request.app.state.settings.master_key)
-    if route["provider_id"]:
-        route["model"] = None  # Each task takes its provider's model.
-    spec = body.spec
-    if body.auto_fan_out and body.chain_reviews:
-        # Read back by chain.on_done; never sent to workers (the task payload omits it).
-        spec = {**spec, "orchestration": {"chain_reviews": True, "role_routing": {
-            role: r.model_dump(exclude_none=True) for role, r in body.role_routing.items()}}}
-    run = Run(run_id=run_id, topic_slug=slug, run_dir=relative, created_at=now,
-              updated_at=now, **route, spec=spec,
-              **body.model_dump(exclude={"provider_id", "preferred_backend", "auto_fan_out",
-                                         "chain_reviews", "role_routing", "spec"}))
-    root = request.app.state.runs_root
-    artifacts.create_run_dir(root, relative, run.model_dump(mode="json"))
-    try:
-        with tx(request) as conn:
-            db.insert_run(conn, run.model_dump(mode="json", exclude={"slug", "path", "work_branch"}))
-            db.add_event(conn, "run.created", run_id=run_id, topic=body.topic)
-            if body.auto_fan_out:
-                # Same transaction: if routing rejects the role, the run row rolls
-                # back and the directory is removed below. create_task syncs the run.
-                seed = chain.developer_route(body, route)
-                payload = {"prompt": body.topic, **body.spec}
-                if seed.pop("model"):
-                    payload["model"] = body.role_routing["developer"].model
-                leases.create_task(
-                    conn, body.topic, payload, run_id=run_id, role="developer", **seed,
-                    master_key=request.app.state.settings.master_key)
-    except BaseException:
-        # No index row, so do not leave an orphan directory behind.
-        shutil.rmtree(artifacts.resolve_inside(root, relative), ignore_errors=True)
-        raise
-    return run
+    return run_create.create(request.app.state, body)
 
 
 @router.get("/runs", response_model=list[Run], dependencies=DASHBOARD)

@@ -19,7 +19,9 @@ MAX_MODELS = 1000
 DEFAULT_LIMIT = 200
 
 # Whole-id word-ish matches: these ids are not usable for chat / review.
-_GEMINI_SKIP = re.compile(r"embedding|imagen|veo|aqa|tts|live", re.I)
+_GEMINI_SKIP = re.compile(r"embedding|imagen|veo|aqa|tts|live"
+                          # Listed as generateContent, but refuse or misuse a plain text prompt.
+                          r"|image|deep-research|computer-use|robotics|antigravity|lyria", re.I)
 _GROQ_SKIP = re.compile(r"guard|moderation|whisper|tts|orpheus|embed", re.I)
 
 

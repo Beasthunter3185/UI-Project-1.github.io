@@ -19,6 +19,9 @@ BACKOFF_SECONDS = 1.0
 MAX_WAIT_SECONDS = 30.0
 TIMEOUT = httpx.Timeout(120, connect=10)
 MAX_TOKENS = 4096  # Bounds what one task can spend.
+# Models that think first count it against the same limit, so 4096 could end a review
+# mid-sentence. Groq stays low: its free tier refuses prompt + limit over a per-minute budget.
+OUTPUT_LIMITS = {Kind.GEMINI: 16384, Kind.OPENROUTER: 8192}
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 DIAGNOSTIC_STATUSES = (400, 404, 422)  # Usually a bad or retired model id.
 MAX_ERROR_BYTES = 4096
@@ -41,22 +44,27 @@ class ProviderRejected(Exception):
 
 
 def _request(row, model: str, prompt: str, key: str) -> tuple[str, dict, dict]:
+    limit = OUTPUT_LIMITS.get(row["kind"], MAX_TOKENS)
     if row["kind"] == Kind.GEMINI:
         return (f"{row['base_url']}/models/{model.removeprefix('models/')}:generateContent",
                 {"x-goog-api-key": key},
                 {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                 "generationConfig": {"maxOutputTokens": MAX_TOKENS}})
+                 "generationConfig": {"maxOutputTokens": limit}})
     return (f"{row['base_url']}/chat/completions", {"Authorization": f"Bearer {key}"},
             {"model": model, "messages": [{"role": "user", "content": prompt}],
-             "max_tokens": MAX_TOKENS})
+             "max_tokens": limit})
 
 
-def _text(kind: str, data: dict) -> str:
+def _text(kind: str, data: dict) -> tuple[str, bool]:
+    """The answer, and whether the output limit cut it off."""
     try:
         if kind == Kind.GEMINI:
-            parts = data["candidates"][0].get("content", {}).get("parts", [])
-            return "".join(part.get("text", "") for part in parts)
-        return data["choices"][0]["message"]["content"] or ""
+            found = data["candidates"][0]
+            parts = found.get("content", {}).get("parts", [])
+            return ("".join(p.get("text", "") for p in parts if not p.get("thought")),
+                    found.get("finishReason") == "MAX_TOKENS")
+        found = data["choices"][0]
+        return found["message"]["content"] or "", found.get("finish_reason") == "length"
     except (KeyError, IndexError, TypeError, AttributeError):
         raise ProviderRejected("unexpected response shape") from None
 
@@ -70,6 +78,19 @@ def error_detail(raw: bytes) -> str:
     except (ValueError, AttributeError):
         pass  # Not JSON: use the raw text.
     return runtime_keys.snippet(text)
+
+
+def _hidden_error(data) -> int | None:
+    """The status OpenRouter puts inside an HTTP 200 when the model behind it failed."""
+    if not isinstance(data, dict):
+        return None
+    choices = data.get("choices")
+    first = choices[0] if isinstance(choices, list) and choices else None
+    error = data.get("error") or (first.get("error") if isinstance(first, dict) else None)
+    if not error:
+        return None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, int) and 400 <= code <= 599 else 502
 
 
 async def _once(client: httpx.AsyncClient, url: str, headers: dict, body: dict):
@@ -89,7 +110,12 @@ async def _once(client: httpx.AsyncClient, url: str, headers: dict, body: dict):
             data += chunk
             if len(data) > MAX_RESPONSE_BYTES:
                 raise ProviderRejected("response exceeds the size limit")
-    return response.status_code, httpx.Response(200, content=bytes(data)).json(), "", ""
+    parsed = httpx.Response(200, content=bytes(data)).json()
+    hidden = _hidden_error(parsed)
+    if hidden:
+        detail = error_detail(bytes(data)) if hidden in DIAGNOSTIC_STATUSES else ""
+        return hidden, None, "", detail
+    return response.status_code, parsed, "", ""
 
 
 async def complete(row, model: str, prompt: str, key: str,
@@ -111,11 +137,12 @@ async def complete(row, model: str, prompt: str, key: str,
                 status, data, retry_after, detail = await _once(client, url, headers, body)
                 if data is not None:
                     elapsed = time.monotonic() - started
-                    return usage.Completion(_text(row["kind"], data),
-                                            usage.from_cloud(row["kind"], data, elapsed))
+                    text, truncated = _text(row["kind"], data)
+                    return usage.Completion(
+                        text, usage.from_cloud(row["kind"], data, elapsed), truncated)
                 if status == 429:  # A retry storm starts here: let the runner back off.
                     raise ProviderRateLimited(float(retry_after) if retry_after.isdigit() else None)
-                if status < 500:
+                if status < 500 and status != 408:  # 408: the model took too long.
                     raise ProviderRejected(
                         f"provider returned HTTP {status}" + (f": {detail}" if detail else ""))
                 problem = f"HTTP {status}"

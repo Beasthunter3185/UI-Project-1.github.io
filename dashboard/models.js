@@ -80,6 +80,14 @@ function onModelChoice(role) {
   if (sel.value === "__custom__") input.focus(); else input.value = "";
 }
 
+// Back to the default. Used whenever a role changes provider: a model id belongs to one provider,
+// but "Recent" would keep offering it, and a cloud id would be sent to Ollama.
+function resetModel(role) {
+  const sel = document.getElementById("modelsel_" + role);
+  sel.value = ""; sel.dataset.custom = "0";
+  document.getElementById("model_" + role).value = "";
+}
+
 function refreshModelSelects() { for (const role of ROLES) fillModelSelect(role); showModelStatus(); }
 
 // Fetch the live catalog for a provider; on failure keep Recent / Custom... usable.
@@ -154,7 +162,7 @@ function buildRouteTable() {
     const sel = backendSelect(role);
     if (keep[role]) sel.value = keep[role].backend;
     if (sel.selectedIndex < 0) sel.value = "ollama";
-    sel.onchange = () => { fillModelSelect(role); loadProviderModels(sel.value); };
+    sel.onchange = () => { resetModel(role); fillModelSelect(role); loadProviderModels(sel.value); };
     const msel = document.createElement("select");
     msel.id = "modelsel_" + role; msel.onchange = () => onModelChoice(role);
     const input = document.createElement("input");
@@ -176,6 +184,7 @@ function buildRouteTable() {
     if (id !== "ollama" && !liveModels[id]) loadProviderModels(id);
   }
   showModelStatus();
+  renderFallbacks();   // hierarchy.js
 }
 function onModelVisibility(role) {
   const sel = document.getElementById("modelsel_" + role);

@@ -7,7 +7,10 @@ the `leases` table inside the claim transaction, so two claimers cannot take the
 Providers: an in-memory sliding one-minute request window (rpm) plus a cooldown after a
 429. State is lost on restart, which is fine for cooldowns this short. A cooling or full
 provider is skipped as a whole, so one 429 pauses every queued task of that provider instead
-of each one probing it in turn. Nothing here ever moves a task to another provider.
+of each one probing it in turn. Nothing here ever moves a task to another provider;
+only a model list the operator wrote can (hierarchy.py).
+
+A schematic reply being generated (schematic_planner.py) fills a planner slot like a lease does.
 """
 
 import threading
@@ -27,18 +30,26 @@ def configure(planner: int = 1, contrarian: int = 2) -> None:
     POOL_CAPS.update({"planner": max(1, int(planner)), "contrarian": max(1, int(contrarian))})
 
 
+def _in_use_sql(role: str) -> str:
+    """Slots of a role's pool in use. `role` is one of POOL_ROLES, never input."""
+    leased = ("(SELECT COUNT(*) FROM leases l JOIN tasks lt ON lt.task_id = l.task_id "
+              f"WHERE lt.role = '{role}' AND lt.status = 'leased')")
+    if role != "planner":
+        return leased
+    return (f"({leased} + (SELECT COUNT(*) FROM schematic_messages "
+            "WHERE status = 'pending' AND started_at IS NOT NULL))")
+
+
 def pool_full_sql(alias: str = "t") -> str:
     """SQL true for a task whose role's pool has no free slot. Roles and caps are internal."""
-    parts = [f"({alias}.role = '{role}' AND (SELECT COUNT(*) FROM leases l JOIN tasks lt "
-             f"ON lt.task_id = l.task_id WHERE lt.role = '{role}' AND lt.status = 'leased') "
-             f">= {int(cap)})" for role, cap in POOL_CAPS.items() if role in POOL_ROLES]
+    parts = [f"({alias}.role = '{role}' AND {_in_use_sql(role)} >= {int(cap)})"
+             for role, cap in POOL_CAPS.items() if role in POOL_ROLES]
     return "(" + " OR ".join(parts) + ")" if parts else "(0)"
 
 
 def pool_usage(conn) -> dict:
     return {role: {"cap": cap, "in_use": conn.execute(
-        "SELECT COUNT(*) FROM leases l JOIN tasks t ON t.task_id = l.task_id "
-        "WHERE t.role = ? AND t.status = 'leased'", (role,)).fetchone()[0]}
+        f"SELECT {_in_use_sql(role)}").fetchone()[0]}
         for role, cap in POOL_CAPS.items()}
 
 
@@ -97,6 +108,12 @@ class ProviderLimits:
                 if entry["until"] > now or len(entry["calls"]) >= rpm_of(row):
                     out.append(row["provider_id"])
             return out
+
+    def cooling(self, now: float | None = None) -> set[str]:
+        """Providers in a 429 cooldown. Being at the rpm limit does not count."""
+        now = now if now is not None else time.time()
+        with self._lock:
+            return {pid for pid, entry in self._state.items() if entry["until"] > now}
 
     def snapshot(self, conn, now: float | None = None) -> list[dict]:
         now = now if now is not None else time.time()

@@ -30,10 +30,11 @@
   function applyRunPreset(name) {
     const plan = presetPlan(name, providers);
     if (plan.error) { showErr(plan.error); return; }
-    for (const role of ROLES) document.getElementById("backend_" + role).value = plan.backends[role];
+    for (const role of ROLES) { document.getElementById("backend_" + role).value = plan.backends[role]; resetModel(role); }
     document.getElementById("autoFanOut").checked = true;
     document.getElementById("chainReviews").checked = plan.chain_reviews;
     document.getElementById("maxRetries").value = plan.max_retries;
+    clearFallbacks();  // "All local" must not quietly keep a cloud fallback.
     refreshModelSelects();
     if (plan.provider_id) loadProviderModels(plan.provider_id);
     showErr("");

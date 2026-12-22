@@ -2,6 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
+Version 14 adds the schematic tables and app_config (schema_schematics.sql, new tables only).
 Version 13 adds repos and gate_results (schema_repos.sql) and nullable columns on runs and
 tasks. Version 12 adds the token_usage table (new table only). Version 11 adds the notifications table (new table only). Version 10 adds providers.rpm (a plain ADD COLUMN). Version 9: action_items.trigger also accepts repo_setup_suggested (a CHECK cannot be
 altered, so that table is rebuilt). Each step checks the actual columns,
@@ -13,7 +14,8 @@ from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 REPOS_PATH = Path(__file__).with_name("schema_repos.sql")
-SCHEMA_VERSION = 13
+SCHEMATICS_PATH = Path(__file__).with_name("schema_schematics.sql")
+SCHEMA_VERSION = 14
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -122,7 +124,7 @@ def _upgrade(conn: sqlite3.Connection) -> None:
         # Indexes follow a renamed table under their old names; schema.sql must recreate them.
         conn.execute("DROP INDEX IF EXISTS idx_actions_open")
         conn.execute("DROP INDEX IF EXISTS idx_actions_status")
-    for path in (SCHEMA_PATH, REPOS_PATH):
+    for path in (SCHEMA_PATH, REPOS_PATH, SCHEMATICS_PATH):
         for statement in _statements(path.read_text(encoding="utf-8")):
             conn.execute(statement)
     if rebuild:

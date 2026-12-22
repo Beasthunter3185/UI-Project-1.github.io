@@ -7,6 +7,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 from .entities import Backend, Lease, Stage, Task, Verdict, WorkerNodeId
 from .gate_models import CheckResult, FolderName, FullSha, RepoAssignment, StopHookPolicy
 from .names import BranchName, CommitSha, RepoRef, RoleName, Roles
+from .role_models import RunModels
 
 
 class Request(BaseModel):
@@ -59,11 +60,16 @@ class RunCreate(Request):
     chain_reviews: bool = True
     role_routing: dict[Literal["developer", "tester", "contrarian"], RoleRoute] = Field(
         default_factory=dict)
+    # Ordered models per role, tried from the top (hierarchy.py). Also used by the run's
+    # sub-loops. A role left out here and in the routing above uses the saved list, if any.
+    role_models: RunModels = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def work_is_not_base(self):
-        if "orchestration" in self.spec or "loop_schema" in self.spec:
-            raise ValueError("spec.orchestration and spec.loop_schema are reserved")
+        if {"orchestration", "loop_schema", "role_models"} & set(self.spec):
+            raise ValueError("spec.orchestration, spec.loop_schema and spec.role_models are reserved")
+        if set(self.role_models) & set(self.role_routing):
+            raise ValueError("a role can be in role_models or role_routing, not both")
         if self.branch is not None and self.branch == self.base_branch:
             raise ValueError("work branch must differ from base_branch")
         if self.repo_id is None and (self.base_ref or self.max_rounds or self.stop_hook_policy):

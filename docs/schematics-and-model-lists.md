@@ -1,0 +1,78 @@
+# Schematics, model lists and settings (schema v14)
+
+## Model lists (`hierarchy.py`, `role_models.py`)
+
+A list holds up to 5 entries `{provider_id, model?}`, best first. `provider_id: "ollama"` is the
+PC. Without `model` the provider's (or worker's) default is used.
+
+Where a task's list comes from, first match wins:
+
+1. The task's own route (`provider_id`, `preferred_backend` or `payload.model`): no list, never moved.
+2. `role_models` of its sub-loop in the loop schema.
+3. `role_models` of the run (`POST /runs`). A role may be in `role_models` or `role_routing`, not both.
+4. The saved list (`PATCH /config`), copied onto the run when it is created, and only if the request
+   names no provider or backend. Changing the settings later does not change existing runs.
+
+A new task starts at the first entry that can run now. An `ollama` entry counts as ready when a
+worker is online, switched on and approved for the role. If none is ready, the first one that
+could run later is used and the task waits.
+
+| What happened | With a list | At the end of the list, or without one |
+|---|---|---|
+| HTTP 4xx (retired model, bad request) | next entry | the run blocks |
+| HTTP 429, or the provider is cooling down | next entry that is ready | waits for the cooldown |
+| 5xx or timeout after 3 tries | next entry that is ready | deferred; every third round costs a retry |
+| Empty answer, or a review cut off before its verdict | next entry | counts as a failed attempt |
+| Key lost, provider disabled, role removed | next entry | the task is held |
+| Worker reports `POST /tasks/{id}/fail` | next entry | counts as a failed attempt |
+| At the per-minute request limit | waits | waits |
+| Reviewer says FAIL | same list, from the top, on the next attempt | rework |
+
+Moving costs no retry. It is recorded as a `task.model_changed` event with models and a short reason.
+A task already queued for the PC stays there if the PC goes offline.
+
+Lists refuse disabled providers, roles outside `allowed_roles`, and any OpenRouter model that is not
+free, even on a provider without `free_only`. Repo rules hold per entry: developer work stays on the
+PC, and cloud reviewers need `allow_cloud_review`.
+
+## Cloud answers (`provider_client.py`, `prompting.py`)
+
+- Output limits: Gemini 16384, OpenRouter 8192, others 4096 tokens. Thinking counts against them.
+  Groq stays at 4096 because its free tier counts the limit against a per-minute token budget.
+- A review cut off before its verdict fails and is tried again. A cut-off developer answer is `WARN`.
+- The verdict is read from the last line and may be decorated (`**Verdict:** FAIL.`, or just `FAIL`).
+  A complete review with no verdict is still `WARN`.
+- OpenRouter can report an error inside an HTTP 200. Its code is treated like the HTTP status.
+
+## Settings (`app_config.py`, `GET/PATCH /config`, dashboard token)
+
+- `settings`: `role_models` (developer, tester, contrarian, planner, critic), `default_max_rounds`,
+  `allowed_checks`, `default_checks`, `dot_hold_seconds`, `dot_decay_seconds` (stored; the Stage does
+  not read them yet). PATCH changes only the fields sent; an empty list clears a role.
+- `facts` are read-only and say where a thing is set, for example `WORKER_ALLOW_CHECKS=1` on the PC.
+- `providers` shows a key's source, never the key, a hint or a URL. Error replies do not quote input.
+- `allowed_checks` can only narrow the built-in checks, for every new repo run.
+
+## Schematics (`schematics.py`, `schematic_planner.py`, `/schematics`, dashboard token)
+
+`open -> frozen -> handed_off`; `archive` works from any state.
+
+| Call | Effect |
+|---|---|
+| `POST /schematics` | `{title, repo_id?, allow_cloud?}` |
+| `POST .../messages` | stores a turn; nothing is sent to a model |
+| `PUT .../draft` | `{base_version, draft}`; 409 if someone saved in between |
+| `POST .../generate` | `{mode: chat, draft or critique}`; 202, then poll the session |
+| `POST .../freeze` | `{version, accept_open_questions?}`; returns the task specs |
+| `POST .../hand-off` | creates a run that holds the plan as `schema_needs_approval` |
+| `POST .../reopen` | a frozen plan, or one rejected in Alerts, can be edited again |
+
+- A part has `id, goal, files, invariants, risks, checks, depends_on, roles, role_models`. Files,
+  invariants and risks become the sub-loop's `brief`, which is added to the developer's and the
+  reviewers' prompts. The file list is advice; nothing blocks other edits yet.
+- No task, lease or worktree exists until the plan is approved in Alerts. The stop_hook gate applies as usual.
+- Planning runs on cloud providers only, from the saved `planner` list (`critic` for critiques, else
+  `planner`). It sees the chat and the draft, not the repo. Planning on Ollama needs a worker change.
+- If the repo does not allow cloud reviewers, `generate` needs `allow_cloud` on the session.
+- Replies fill a planner slot, one at a time. A restart fails the reply that was being written.
+- Known keys and key-shaped text are redacted before anything is stored. Messages and drafts are append-only.

@@ -59,6 +59,9 @@ button.pick:hover b { color: var(--hub); }
   #routeTable thead { display: none; } #routeTable tr { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } #routeTable td { padding: 4px 0; }
   #routeTable td:first-child { grid-column: 1 / -1; font-size: 12px; color: var(--muted); padding: 8px 0 0; } #routeTable select { padding: 8px 4px; }
 }
+#order { margin-top: 8px; } .order { padding: 8px 0; } .order > button { margin-top: 4px; }
+.rung { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) auto auto; align-items: center; gap: 8px; margin: 6px 0; }
+@media (max-width: 599px) { .rung { grid-template-columns: 20px minmax(0, 1fr) auto; } .rung input { grid-column: 2; grid-row: 2; } .rung button:nth-of-type(1) { grid-column: 3; grid-row: 1; } .rung button:nth-of-type(2) { grid-column: 3; grid-row: 2; } }
 details { margin-top: 24px; border-top: 1px solid var(--line); } summary { min-height: 44px; padding: 12px 0; cursor: pointer; font-weight: 600; }
 .card { border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; margin: 10px 0; background: var(--panel); }
 .card.prior { border-style: dashed; } .card header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; } .card header button { margin-left: auto; }

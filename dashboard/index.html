@@ -77,6 +77,16 @@
         <thead><tr><th>Role</th><th>Runs on</th><th>Model</th></tr></thead>
         <tbody></tbody>
       </table>
+      <details id="order">
+        <summary>Fallback models <span id="orderCount" class="muted"></span></summary>
+        <p class="muted">If a model cannot answer (retired, rate limited, empty reply), or your PC is off when the task starts, the task moves to the next one in its list. A bad review never changes the model. Sub-loops use the same lists unless their plan sets its own.</p>
+        <div id="orderRoles"></div>
+        <div class="row">
+          <button id="saveOrder" onclick="saveOrder()">Save as default</button>
+          <button id="useOrder" onclick="useSavedOrder()">Use saved order</button>
+        </div>
+        <div id="orderMsg" class="muted" role="status"></div>
+      </details>
       <label class="check"><input type="checkbox" id="autoFanOut" checked /> Start the developer task right away</label>
       <label class="check"><input type="checkbox" id="chainReviews" checked /> Review with tester, then contrarian</label>
       <label class="check">Retries <input type="number" id="maxRetries" min="0" max="10" value="2" /></label>
@@ -151,6 +161,7 @@
   <script src="/models.js"></script>
   <script src="/providers.js"></script>
   <script src="/presets.js"></script>
+  <script src="/hierarchy.js"></script>
   <script src="/deploy.js"></script>
   <script src="/nodes.js"></script>
   <script src="/timeline.js"></script>
