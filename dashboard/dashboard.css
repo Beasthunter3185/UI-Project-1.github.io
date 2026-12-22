@@ -20,11 +20,16 @@ p { margin: 8px 0; }
 .state.RUNNING::before { background: var(--active); } .state.GATED::before { background: var(--gated); } .state.BLOCKED::before { background: var(--blocked); border-radius: 0; }
 #barActions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #bar.blocked #newRun { display: none; }
+@media (max-width: 899px) { /* Blocked: two buttons, or three compact ones while PC work can be stopped. */
+  #bar.blocked #barActions { grid-template-columns: 1fr 1fr auto; } #bar.blocked button { padding: 0 8px; white-space: nowrap; }
+  #bar.blocked.idle #barActions { grid-template-columns: 1fr 1fr; } #bar.blocked.idle #stop { display: none; }
+}
 
 button, select, input, textarea { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 button { min-height: 44px; padding: 0 12px; cursor: pointer; }
 button:hover { border-color: var(--hub); } button:disabled { color: var(--muted); cursor: default; border-color: var(--line); }
 button.primary { background: var(--hub); color: var(--bg); border-color: var(--hub); font-weight: 600; }
+#removed { margin-top: 16px; }
 #unblock { border-color: var(--blocked); font-weight: 600; }
 select, input, textarea { min-height: 44px; padding: 8px; width: 100%; min-width: 0; font-size: 16px; } /* 16px stops iOS zooming in. */
 input[type=checkbox] { width: 18px; min-height: 18px; height: 18px; margin: 0; accent-color: var(--hub); }

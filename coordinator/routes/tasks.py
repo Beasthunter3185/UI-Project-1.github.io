@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request
 
-from .. import hierarchy, leases, outcomes, repos, runtime_keys
+from .. import hierarchy, leases, outcomes, removal, repos, runtime_keys
 from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, Task,
                       TaskCreate, UploadLease, UploadLeaseRequest, Verdict, VerdictRequest)
 from .common import ANY_ROLE, DASHBOARD, WORKER, tx
@@ -13,6 +13,7 @@ router = APIRouter()
 @router.post("/tasks", response_model=Task, status_code=201, dependencies=DASHBOARD)
 def create_task(body: TaskCreate, request: Request):
     with tx(request) as conn:
+        removal.require_present(conn, body.run_id)
         return leases.create_task(conn, **body.model_dump(),
                                   master_key=request.app.state.settings.master_key)
 

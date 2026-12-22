@@ -73,7 +73,7 @@ def next_cloud_task(conn, now: float, skip_providers=()):
     return conn.execute(
         "SELECT t.task_id FROM tasks t JOIN providers p ON p.provider_id = t.provider_id "
         "LEFT JOIN runs r ON r.run_id = t.run_id WHERE t.status = 'queued' "
-        "AND p.enabled = 1 AND IFNULL(r.stage, '') != 'BLOCKED' "
+        "AND p.enabled = 1 AND IFNULL(r.stage, '') != 'BLOCKED' AND r.removed_at IS NULL "
         "AND IFNULL(t.not_before, 0) <= ? AND (json_array_length(p.allowed_roles) = 0 "
         "OR t.role IN (SELECT value FROM json_each(p.allowed_roles))) "
         f"AND NOT ({db.REVIEW_WAITS}) AND NOT {limits.pool_full_sql('t')} {skipped}"

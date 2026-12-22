@@ -1,6 +1,7 @@
 // Tabs, the sticky run bar and polling. The first part is pure (tested under node).
 (function (root) {
-  // What the bar offers. At most two buttons at once on a phone: Unblock takes New run's place.
+  // What the bar offers. A blocked run offers Unblock and Remove in New run's place;
+  // on a phone Stop then shows only while there is PC work to stop.
   function barModel(run, hubState, nodes) {
     const on = nodes.filter((n) => n.compute_enabled).map((n) => n.node_id);
     return {
@@ -22,8 +23,9 @@
       $("barTopic").textContent = m.topic; $("barTopic").title = m.topic;
       $("barState").textContent = App.staleSince ? `Not connected since ${App.staleSince}. Showing old data.` : m.state;
       $("barState").className = App.staleSince ? "err" : "state " + m.hub;
-      $("unblock").hidden = !m.unblock;
+      $("unblock").hidden = $("removeRun").hidden = !m.unblock;
       $("bar").classList.toggle("blocked", m.unblock);
+      $("bar").classList.toggle("idle", !m.stop.length);
       $("stop").disabled = !m.stop.length;
       $("stop").textContent = m.stop.length || !App.nodes.length ? "Stop PC work" : "PC work is off";
     });
@@ -69,12 +71,15 @@
   }
 
   async function load() {
-    const [nodes, list, limits, items, runs] = await Promise.all(
-      ["/nodes", "/providers", "/limits", "/action-items", "/runs?limit=15"].map((path) => api(path)));
+    const [nodes, list, limits, items, runs, blocked] = await Promise.all(
+      ["/nodes", "/providers", "/limits", "/action-items", "/runs?limit=15",
+       "/runs?stage=BLOCKED&limit=200"].map((path) => api(path)));
     const limitsAt = performance.now(), id = Stage.chooseRun(runs, App.pinned ? App.runId : null);
     const [run, held] = id ? await Promise.all([api(`/runs/${encodeURIComponent(id)}`),
       api(`/runs/${encodeURIComponent(id)}/loop-schema`).catch(() => null)]) : [null, null];
-    Object.assign(App, { nodes, limits, limitsAt, items, runs, run, runId: id, schema: held && held.schema, loaded: true, staleSince: null });
+    Object.assign(App, { nodes, limits, limitsAt, items, runs, run, runId: id,
+      blocked: blocked.filter((r) => r.stage === "BLOCKED"),  // An older coordinator ignores the filter.
+      schema: held && held.schema, loaded: true, staleSince: null });
     syncProviders(list);
     noteNodeModels(nodes);
   }
@@ -86,6 +91,7 @@
     }
     renderStage(); renderBar(); renderNodes();
     if (App.staleSince) return;
+    renderBlocked();
     await Promise.all([renderRuns(), loadNeeds(App.items), loadNotes()]).catch(() => {});
   }
 
@@ -107,7 +113,7 @@
       if (step) { e.preventDefault(); openTab(tabs[(i + step + tabs.length) % tabs.length].id.slice(2), true); }
     };
   });
-  $("unblock").onclick = unblock; $("stop").onclick = stopWork; $("newRun").onclick = () => { openTab("deploy"); $("topic").focus(); };
+  $("unblock").onclick = unblock; $("removeRun").onclick = () => removeRuns([App.run]); $("stop").onclick = stopWork; $("newRun").onclick = () => { openTab("deploy"); $("topic").focus(); };
 
   (async () => {
     initStage();

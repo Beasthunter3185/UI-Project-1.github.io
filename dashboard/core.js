@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 const short = (id) => (id ? String(id).slice(0, 8) : "");
 
 // Latest replies. runId is the run on show; pinned means the operator picked it.
-const App = { nodes: [], limits: null, limitsAt: 0, items: [], runs: [], run: null, schema: null,
+const App = { nodes: [], limits: null, limitsAt: 0, items: [], runs: [], blocked: [], run: null, schema: null,
               runId: null, pinned: false, scene: null, loaded: false, staleSince: null };
 
 async function api(path, opts = {}) {

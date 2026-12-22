@@ -220,7 +220,7 @@ def test_v12_database_upgrades_and_keeps_its_rows(tmp_path):
     for _ in range(2):  # Safe to repeat.
         store = db.Database(path)
     with store.transaction() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 14
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 15
         run, task = db.run_row(conn, "r1"), db.task_row(conn, "t1")
         assert run["topic"] == "t" and run["repo_id"] is None and task["base_sha"] is None
         assert conn.execute("SELECT COUNT(*) FROM repos").fetchone()[0] == 0

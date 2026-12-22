@@ -143,6 +143,7 @@ class Run(Routing):
     max_rounds: int | None = None
     stop_hook_policy: dict[str, Any] | None = None
     repo_node_id: str | None = None  # The PC that holds the run's branches.
+    removed_at: float | None = None  # Hidden and stopped (removal.py).
     created_at: float
     updated_at: float
 

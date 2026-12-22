@@ -45,8 +45,8 @@ def _flag_held(conn) -> None:
     hierarchy.unstick(conn)  # A list may still name the PC.
     rows = conn.execute(
         "SELECT DISTINCT t.run_id, t.provider_id FROM tasks t JOIN providers p "
-        "ON p.provider_id = t.provider_id WHERE t.status = 'queued' AND p.enabled = 1 "
-        "AND t.run_id IS NOT NULL").fetchall()
+        "ON p.provider_id = t.provider_id JOIN runs r ON r.run_id = t.run_id "
+        "WHERE t.status = 'queued' AND p.enabled = 1 AND r.removed_at IS NULL").fetchall()
     for row in rows:
         actions.open_item(conn, Trigger.REENTER_KEY, row["run_id"], row["provider_id"],
                           "provider key unavailable; tasks are held")

@@ -84,6 +84,10 @@ class UnblockRequest(Request):
     add_retries: int = Field(default=0, ge=0, le=10)
 
 
+class RunIds(Request):
+    run_ids: list[str] = Field(min_length=1, max_length=200)
+
+
 class UploadLeaseRequest(Request):
     node_id: WorkerNodeId
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")

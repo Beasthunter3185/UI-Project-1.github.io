@@ -2,6 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
+Version 15 adds runs.removed_at (a plain ADD COLUMN).
 Version 14 adds the schematic tables and app_config (schema_schematics.sql, new tables only).
 Version 13 adds repos and gate_results (schema_repos.sql) and nullable columns on runs and
 tasks. Version 12 adds the token_usage table (new table only). Version 11 adds the notifications table (new table only). Version 10 adds providers.rpm (a plain ADD COLUMN). Version 9: action_items.trigger also accepts repo_setup_suggested (a CHECK cannot be
@@ -15,7 +16,7 @@ from pathlib import Path
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 REPOS_PATH = Path(__file__).with_name("schema_repos.sql")
 SCHEMATICS_PATH = Path(__file__).with_name("schema_schematics.sql")
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -31,7 +32,7 @@ ADDED_COLUMNS = {
              "base_branch": "TEXT", "commit_sha": "TEXT", "provider_id": "TEXT",
              "kind": "TEXT", "model": "TEXT", "backend": "TEXT NOT NULL DEFAULT 'ollama'",
              "repo_id": "TEXT REFERENCES repos(repo_id)", "base_ref": "TEXT",
-             "max_rounds": "INTEGER", "stop_hook_policy": "TEXT", "repo_node_id": "TEXT"},
+             "max_rounds": "INTEGER", "stop_hook_policy": "TEXT", "repo_node_id": "TEXT", "removed_at": "REAL"},
     "tasks": {"run_id": "TEXT REFERENCES runs(run_id)", "role": "TEXT",
               "parent_task_id": "TEXT REFERENCES tasks(task_id)",
               "attempt": "INTEGER NOT NULL DEFAULT 0", "verdict": "TEXT",

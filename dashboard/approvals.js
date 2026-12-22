@@ -76,7 +76,10 @@
         row.appendChild(button(doc, "Reject", () => handlers.reject(m)));
       }
       if (m.canDismiss) row.appendChild(button(doc, "Dismiss", () => handlers.dismiss(m)));
-      if (m.runId) row.appendChild(button(doc, "Open run", () => handlers.openRun(m)));
+      if (m.runId) {
+        row.appendChild(button(doc, "Open run", () => handlers.openRun(m)));
+        row.appendChild(button(doc, "Remove run", () => handlers.removeRun(m)));
+      }
       card.appendChild(row);
       host.appendChild(card);
     }
@@ -92,6 +95,7 @@
                       n.read_at ? "muted" : "");
       row.appendChild(line);
       if (!n.read_at) row.appendChild(button(doc, "Read", () => handlers.read(n)));
+      if ((notes.blocked || []).includes(n.run_id)) row.appendChild(button(doc, "Remove run", () => handlers.remove(n)));
       host.appendChild(row);
     }
   }
@@ -100,7 +104,8 @@
 
   // --- glue (browser only): uses the globals from core.js, runs.js and shell.js ------------
   async function loadNeeds(items) {
-    const tab = document.getElementById("t-alerts"), label = items.length ? items.length + " open" : "";
+    const tab = document.getElementById("t-alerts"), blocked = App.blocked.length,
+      label = items.length ? items.length + " open" : blocked ? blocked + " blocked" : "";
     renderIf("alertsTab", label, () => {
       tab.replaceChildren("Alerts");
       if (label) tab.append(document.createElement("br"), label);
@@ -126,6 +131,7 @@
         await refreshAll();
       },
       openRun: (m) => selectRun(m.runId),
+      removeRun: (m) => removeById(m.runId),
     }));
   }
 
@@ -138,9 +144,10 @@
   }
 
   async function loadNotes() {
-    const notes = await api("/notifications?limit=50");
+    const notes = { ...await api("/notifications?limit=50"), blocked: App.blocked.map((r) => r.run_id) };
     renderIf("notes", notes, () => renderNotes(document, document.getElementById("notes"), notes, {
       read: async (n) => { await api("/notifications/" + n.notification_id + "/read", { method: "POST" }); await loadNotes(); },
+      remove: (n) => removeById(n.run_id),
       readAll: async () => { await post("/notifications/read-all", {}); await loadNotes(); },
     }));
   }

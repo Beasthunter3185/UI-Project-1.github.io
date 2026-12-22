@@ -188,5 +188,5 @@ def test_v9_database_gains_rpm_and_keeps_its_providers(tmp_path):
     with Database(path).transaction() as conn:
         row = conn.execute("SELECT * FROM providers").fetchone()
         assert (row["provider_id"], row["enabled"], row["rpm"]) == ("p1", 0, None)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 14
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == migrate.SCHEMA_VERSION == 15
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []

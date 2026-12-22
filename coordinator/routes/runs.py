@@ -4,12 +4,12 @@ Uploads send the file as the raw request body (no multipart dependency). A worke
 must also prove a live lease with X-Task-Id, X-Node-Id and X-Lease-Id.
 """
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 
-from .. import artifacts, db, ingest, leases, outcomes, routing, run_create
+from .. import artifacts, db, ingest, leases, outcomes, removal, routing, run_create
 from ..auth import require_any
-from ..models import Artifact, Run, RunCreate, RunDetail, UnblockRequest
+from ..models import Artifact, Run, RunCreate, RunDetail, RunIds, RunStage, UnblockRequest
 from .common import DASHBOARD, tx
 
 router = APIRouter()
@@ -22,9 +22,28 @@ def create_run(body: RunCreate, request: Request):
 
 @router.get("/runs", response_model=list[Run], dependencies=DASHBOARD)
 def list_runs(request: Request, limit: int = Query(50, ge=1, le=200),
-              offset: int = Query(0, ge=0)):
+              offset: int = Query(0, ge=0), stage: RunStage | None = None,
+              removed: bool = False):
+    """Newest first. Removed runs are listed only with removed=true."""
     with tx(request) as conn:
-        return [Run.from_row(row) for row in db.run_rows(conn, limit, offset)]
+        return [Run.from_row(row) for row in db.run_rows(conn, limit, offset, stage, removed)]
+
+
+@router.post("/runs/remove", status_code=204, dependencies=DASHBOARD)
+def remove_runs(body: RunIds, request: Request):
+    """Stop and hide these runs. All or none: an unknown id changes nothing."""
+    with tx(request) as conn:
+        for run_id in body.run_ids:
+            removal.remove(conn, run_id)
+    return Response(status_code=204)
+
+
+@router.post("/runs/restore", status_code=204, dependencies=DASHBOARD)
+def restore_runs(body: RunIds, request: Request):
+    with tx(request) as conn:
+        for run_id in body.run_ids:
+            removal.restore(conn, run_id)
+    return Response(status_code=204)
 
 
 @router.get("/runs/{run_id}", response_model=RunDetail, dependencies=DASHBOARD)
@@ -40,6 +59,7 @@ def read_run(run_id: str, request: Request):
 @router.post("/runs/{run_id}/unblock", response_model=Run, dependencies=DASHBOARD)
 def unblock_run(run_id: str, body: UnblockRequest, request: Request):
     with tx(request) as conn:
+        removal.require_present(conn, run_id)
         outcomes.unblock(conn, run_id, body.note, body.add_retries)
         return ingest.get_run(conn, run_id)
 

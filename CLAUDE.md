@@ -125,12 +125,13 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Server text goes in with `textContent`, never `innerHTML`. Colours in `dashboard.css` must equal `OrbitalRender.T` (tested).
 - `stage.js` (pure: API to mapper input), `stage-view.js` (canvas, frame loop, focus), `inspector.js`. Motion lives in `docs/orbital/` on top of the unchanged mapper: `orbital-orbit.js` (uneven faux-Z slots), `orbital-motion.js`, `orbital-chain.js` and `orbital-cloud.js`; reduced motion or Motion off means no frame loop. Anything that moves with a rate stands still when it is null, except the dot cloud: it holds the highest rate of the last 30 s, then fades in number and speed. The cloud is decoration; never derive a label from it.
 - A null or missing `tokens_per_sec` is shown as "tok/s n/a", never 0. Cooldowns count from `now` in `GET /limits`.
-- Run bar: on phones at most two buttons (Unblock replaces New run while BLOCKED). "Stop PC work" turns compute off on every node; it does not stop cloud calls. There is no per-run cancel endpoint.
+- Run bar: on phones two buttons; while BLOCKED, Unblock and Remove replace New run, and Stop joins them only while there is PC work to stop. "Stop PC work" turns compute off on every node; it does not stop cloud calls. To cancel one run, remove it.
+- **Removing runs** (`removal.py`, `dashboard/cleanup.js`, schema v15): `POST /runs/remove` and `/runs/restore` take `{run_ids}`. Removing sets `runs.removed_at`, releases leases and closes action items; it never deletes rows or files and never changes the stage. `GET /runs` hides removed runs unless `removed=true` (also `stage=`). Any new claim query must skip `removed_at`, and any new route that changes a run must call `removal.require_present`.
 
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v14 once this build is deployed).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v15 once this build is deployed).
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
 - **Never commit:** `dashboard/dashboard_config.json` (must stay gitignored).

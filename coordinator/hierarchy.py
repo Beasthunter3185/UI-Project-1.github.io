@@ -164,6 +164,7 @@ def unstick(conn, cooling=()) -> int:
     for row in conn.execute(
             "SELECT t.* FROM tasks t JOIN runs r ON r.run_id = t.run_id "
             "WHERE t.status = 'queued' AND t.provider_id IS NOT NULL AND r.stage != 'BLOCKED' "
+            "AND r.removed_at IS NULL "
             f"AND instr(r.spec, '\"{KEY}\"') > 0").fetchall():
         task = leases.to_task(row)
         run = db.run_row(conn, task.run_id)

@@ -171,9 +171,10 @@ def run_row(conn, run_id: str):
     return _one(conn, "SELECT * FROM runs WHERE run_id = ?", run_id)
 
 
-def run_rows(conn, limit: int, offset: int):
-    return _all(conn, "SELECT * FROM runs ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                limit, offset)
+def run_rows(conn, limit: int, offset: int, stage: str | None = None, removed: bool = False):
+    return _all(conn, "SELECT * FROM runs WHERE (removed_at IS NOT NULL) = ? AND stage = "
+                "IFNULL(?, stage) ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                removed, stage, limit, offset)
 
 
 def touch_run(conn, run_id: str, now: float) -> None:
@@ -200,6 +201,7 @@ def next_claimable_task(conn, node_id: str, status: str, folders=()):
         conn,
         "SELECT t.task_id FROM tasks t LEFT JOIN runs r ON r.run_id = t.run_id "
         "WHERE t.status = ? AND t.provider_id IS NULL AND IFNULL(r.stage, '') != 'BLOCKED' "
+        "AND r.removed_at IS NULL "
         "AND (t.role IS NULL "
         "OR t.role IN (SELECT role FROM node_roles WHERE node_id = ? AND approved = 1)) "
         f"AND NOT ({REVIEW_WAITS}) AND NOT {limits.pool_full_sql('t')} "

@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS runs (
     base_ref    TEXT,                     -- NULL: the repo's default branch
     max_rounds  INTEGER,                  -- caps max_retries (outcomes._retry_cap)
     stop_hook_policy TEXT,                -- JSON, gate_models.StopHookPolicy
-    repo_node_id TEXT                     -- the PC holding this run's branches
+    repo_node_id TEXT,                    -- the PC holding this run's branches
+    removed_at  REAL                      -- hidden and stopped by the operator (removal.py)
 );
 
 CREATE TABLE IF NOT EXISTS tasks (

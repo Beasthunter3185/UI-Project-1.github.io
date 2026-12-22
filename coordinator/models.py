@@ -7,5 +7,5 @@ from .entities import (  # noqa: F401
 from .requests import (  # noqa: F401
     AdvanceRequest, ClaimRequest, ClaimResponse, ComputeRequest, FailRequest, GateReport,
     HeartbeatRequest, HeartbeatResponse, LeaseProof, NodeMetadata, RegisterRequest,
-    Request, ReviewInput, RoleRoute, RolesUpdate, RunCreate, TaskCreate, UnblockRequest,
+    Request, ReviewInput, RoleRoute, RolesUpdate, RunCreate, RunIds, TaskCreate, UnblockRequest,
     UploadLease, UploadLeaseRequest, VerdictRequest)

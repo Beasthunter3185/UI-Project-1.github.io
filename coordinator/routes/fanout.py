@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from .. import fanout
+from .. import fanout, removal
 from ..loop_schema import LoopSchema
 from .common import DASHBOARD, tx
 
@@ -30,6 +30,7 @@ def _key(request: Request):
 @router.post("", response_model=SchemaStatus, status_code=201)
 def submit(run_id: str, body: LoopSchema, request: Request):
     with tx(request) as conn:
+        removal.require_present(conn, run_id)
         return SchemaStatus(run_id=run_id, status=fanout.submit(conn, run_id, body, _key(request)))
 
 
@@ -44,6 +45,7 @@ def read_status(run_id: str, request: Request):
 @router.post("/approve", response_model=SchemaStatus)
 def approve(run_id: str, request: Request):
     with tx(request) as conn:
+        removal.require_present(conn, run_id)
         return SchemaStatus(run_id=run_id, status=fanout.approve(conn, run_id, _key(request)))
 
 
