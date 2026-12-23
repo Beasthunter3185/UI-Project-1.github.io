@@ -117,6 +117,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 ## Publishing to GitHub (`docs/github-publishing.md`, schema v19)
 - `publisher/` is a separate program and the only holder of the GitHub token. The coordinator (`publish.py`, `publish_jobs`) stores requests and results; never let a token, or a git call, into the coordinator, a worker or the dashboard.
 - Every job starts with an operator's click on a completed run whose checks passed. Nothing may queue one automatically. Requests expire after 10 minutes.
+- `apps/publisher/` is its window (C# 5). Tokens reach `python -m publisher --app` only as one JSON line on stdin; the end of stdin means finish the request, then stop. The GitHub token is saved (DPAPI) only if the operator ticks it.
 - Third Bearer token, `PUBLISHER_AUTH_TOKEN` (optional; unset means off). It opens only `/publisher/*`.
 - `bare.py` pushes only `agent/` branches, never forced, from its own bare copy. `inspect` refuses commits that are not the agents' and any change under `.github/`. Never add a path around it.
 

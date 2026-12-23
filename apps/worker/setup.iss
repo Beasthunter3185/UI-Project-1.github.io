@@ -27,13 +27,15 @@ CloseApplications=no
 
 [Types]
 Name: "both"; Description: "Worker and dashboard"
+Name: "all"; Description: "Worker, dashboard and publisher"
 Name: "worker"; Description: "Worker only"
 Name: "dashboard"; Description: "Dashboard only"
 Name: "custom"; Description: "Choose"; Flags: iscustom
 
 [Components]
-Name: "worker"; Description: "Worker: this PC does work for the agents"; Types: both worker custom
-Name: "dashboard"; Description: "Dashboard: see and control everything"; Types: both dashboard custom
+Name: "worker"; Description: "Worker: this PC does work for the agents"; Types: both all worker custom
+Name: "dashboard"; Description: "Dashboard: see and control everything"; Types: both all dashboard custom
+Name: "publisher"; Description: "Publisher: sends finished work to GitHub (needs a GitHub token on this PC)"; Types: all custom
 
 [Tasks]
 Name: "desktop"; Description: "Icons on the desktop"
@@ -46,27 +48,32 @@ Type: filesandordirs; Name: "{app}\runtime"
 
 [Files]
 Source: "app.ico"; DestDir: "{app}"
-Source: "..\..\build\worker\runtime\*"; DestDir: "{app}\runtime"; Flags: recursesubdirs ignoreversion; Components: worker
-Source: "..\..\build\worker\packages\*"; DestDir: "{app}\packages"; Flags: recursesubdirs ignoreversion; Components: worker
-Source: "..\..\build\worker\app\*"; DestDir: "{app}\app"; Flags: recursesubdirs ignoreversion; Components: worker
+Source: "..\..\build\worker\runtime\*"; DestDir: "{app}\runtime"; Flags: recursesubdirs ignoreversion; Components: worker publisher
+Source: "..\..\build\worker\packages\*"; DestDir: "{app}\packages"; Flags: recursesubdirs ignoreversion; Components: worker publisher
+Source: "..\..\build\worker\app\*"; DestDir: "{app}\app"; Flags: recursesubdirs ignoreversion; Components: worker publisher
 Source: "..\..\build\worker\Worker.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: worker
+Source: "..\..\build\worker\Publisher.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: publisher
 Source: "..\..\dist\CommandCenter.exe"; DestDir: "{app}"; Flags: ignoreversion; Components: dashboard
 
 [Icons]
 Name: "{autoprograms}\Agent Worker"; Filename: "{app}\Worker.exe"; IconFilename: "{app}\app.ico"; Components: worker
 Name: "{autoprograms}\Agent Command Center"; Filename: "{app}\CommandCenter.exe"; Components: dashboard
+Name: "{autoprograms}\Agent Publisher"; Filename: "{app}\Publisher.exe"; Components: publisher
+Name: "{autodesktop}\Agent Publisher"; Filename: "{app}\Publisher.exe"; Components: publisher; Tasks: desktop
 Name: "{autodesktop}\Agent Worker"; Filename: "{app}\Worker.exe"; IconFilename: "{app}\app.ico"; Components: worker; Tasks: desktop
 Name: "{autodesktop}\Agent Command Center"; Filename: "{app}\CommandCenter.exe"; Components: dashboard; Tasks: desktop
 
 [Run]
 Filename: "{app}\Worker.exe"; Description: "Set up the worker now"; Flags: postinstall nowait skipifsilent runasoriginaluser; Components: worker
+Filename: "{app}\Publisher.exe"; Description: "Set up the publisher now"; Flags: postinstall nowait skipifsilent runasoriginaluser; Components: publisher
 Filename: "{app}\CommandCenter.exe"; Description: "Open the dashboard"; Flags: postinstall nowait skipifsilent unchecked runasoriginaluser; Components: dashboard
 
 [UninstallRun]
 Filename: "{app}\Worker.exe"; Parameters: "--remove"; RunOnceId: "RemoveWorker"; Flags: runhidden skipifdoesntexist; Components: worker
+Filename: "{app}\Publisher.exe"; Parameters: "--remove"; RunOnceId: "RemovePublisher"; Flags: runhidden skipifdoesntexist; Components: publisher
 
 [Code]
-{ An update first asks a running worker to stop, so its task goes back in the queue. }
+{ An update first asks both programs to stop: the worker hands its task back, the publisher finishes. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
@@ -74,6 +81,9 @@ var
 begin
   Result := '';
   Old := ExpandConstant('{app}\Worker.exe');
+  if FileExists(Old) then
+    ExecAsOriginalUser(Old, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Old := ExpandConstant('{app}\Publisher.exe');
   if FileExists(Old) then
     ExecAsOriginalUser(Old, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;

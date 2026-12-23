@@ -7,7 +7,7 @@ click, and you merge it yourself on GitHub.
 |---|---|---|
 | Dashboard, **Deploy > GitHub** | You register repos and press Publish | no GitHub token |
 | Coordinator | Stores the request and the result | no GitHub token |
-| Publisher (`python -m publisher`, on the PC with the repo) | Pushes the branch, opens the pull request | the GitHub token |
+| Publisher (**Agent Publisher**, on the PC with the repo) | Pushes the branch, opens the pull request | the GitHub token |
 
 ## Set up once
 
@@ -23,6 +23,17 @@ click, and you merge it yourself on GitHub.
    request. The publisher never pushes to it, but the token itself could.
 
 ## Start the publisher
+
+Install it with `CommandCenterSetup.exe` (`docs/worker-app.md`): choose the type with the publisher. Open
+**Agent Publisher**, fill in the coordinator address, the publisher token, the repo folder and the GitHub
+token, and press **Start**. Leave the window open or minimized; closing it stops publishing, after the
+request at hand is finished.
+
+The address, the folder and the publisher token are saved, both tokens only encrypted for your Windows
+account. The GitHub token is saved only if you tick **Remember**. Leave that off on a PC where agents run
+tests: those run under the same account and could read it.
+
+### Without the setup
 
 Use its own PowerShell window. Do not load the worker's settings there, and do not put the GitHub token
 in the worker's settings file.

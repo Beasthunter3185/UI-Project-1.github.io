@@ -4,6 +4,7 @@ host closes its input, which also happens if the host itself ends."""
 import asyncio
 import json
 import logging
+import os
 import sys
 import threading
 
@@ -35,7 +36,8 @@ async def _main() -> None:
     loop, work = asyncio.get_running_loop(), asyncio.create_task(agent.run())
 
     def wait_for_host():
-        sys.stdin.read()
+        while os.read(0, 1024):  # Not sys.stdin: Python crashes if it exits during such a read.
+            pass
         loop.call_soon_threadsafe(work.cancel)
 
     threading.Thread(target=wait_for_host, daemon=True).start()

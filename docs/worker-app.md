@@ -16,13 +16,15 @@ Once, on a Windows PC with Python and Inno Setup 6 (`winget install --id JRSoftw
 python apps/worker/build.py
 ```
 
-Copy `dist\CommandCenterSetup.exe` to the stick. Build it again after changes to `worker_node/`,
-`worker_app/` or `coordinator/`. It contains your project's code, which is private for now.
+Copy `dist\CommandCenterSetup.exe` to the stick; it needs nothing else. Build it again after changes to `worker_node/`,
+`worker_app/`, `publisher/`, `apps/` or `coordinator/`. It contains your project's code, which is private for now.
 
 ## On each PC
 
 1. Run `CommandCenterSetup.exe` from the stick. Windows warns that the publisher is unknown, because
-   the file is not signed: choose **More info**, **Run anyway**. Choose worker, dashboard or both.
+   the file is not signed: choose **More info**, **Run anyway**. Choose the worker, the
+   dashboard, or both. Add the publisher on the one PC that sends work to GitHub
+   (`docs/github-publishing.md`); it needs Git.
 2. The control panel opens. Install what is missing with its buttons, and sign in to Tailscale.
 3. Choose a model. The suggested one is the largest that fits the graphics memory.
 4. **Find it for me**, then **Ask to join**. Both screens show a code.

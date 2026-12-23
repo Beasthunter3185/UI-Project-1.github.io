@@ -2,12 +2,15 @@
 
 Settings: COORDINATOR_URL, PUBLISHER_AUTH_TOKEN and PUBLISHER_REPOS_ROOT (or WORKER_REPOS_ROOT).
 The GitHub token is GITHUB_PUBLISH_TOKEN, or typed in at the start and then kept only in memory.
+--app: started by Publisher.exe (apps/publisher), which sends the same settings through the input.
 """
 
 import getpass
+import json
 import logging
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -92,34 +95,59 @@ def poll(http: httpx.Client, publisher: Publisher) -> bool:
     return True
 
 
-def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+def _settings() -> dict:
     url, own = (os.environ.get(n, "").strip() for n in ("COORDINATOR_URL", "PUBLISHER_AUTH_TOKEN"))
     root = (os.environ.get("PUBLISHER_REPOS_ROOT") or os.environ.get("WORKER_REPOS_ROOT") or "").strip()
     if not (url and own and root and Path(root).is_dir()):
         sys.exit("Set COORDINATOR_URL, PUBLISHER_AUTH_TOKEN and PUBLISHER_REPOS_ROOT (an existing folder).")
     token = os.environ.get("GITHUB_PUBLISH_TOKEN", "").strip() or getpass.getpass("GitHub token (not shown): ").strip()
-    if not token:
+    return {"url": url, "own": own, "root": root, "token": token, "state": STATE}
+
+
+def _app_settings(stop: threading.Event) -> dict:
+    """One JSON line from Publisher.exe, so no token is in a command line or the environment.
+    When its window closes, this input ends: finish the request at hand, then stop."""
+    settings = json.loads(sys.stdin.buffer.readline().decode("utf-8-sig"))
+
+    def wait_for_window():
+        while os.read(0, 1024):  # Not sys.stdin: Python crashes if it exits during such a read.
+            pass
+        stop.set()
+
+    threading.Thread(target=wait_for_window, daemon=True).start()
+    return settings
+
+
+def serve(settings: dict, stop: threading.Event) -> None:
+    if not settings["token"]:
         sys.exit("No GitHub token given.")
-    publisher = Publisher(Path(root).resolve(), token, GitHub(token))
-    log.info("Ready. Repos: %s. Stop with Ctrl+C.", ", ".join(repo_folders(publisher.root)) or "none found")
-    with httpx.Client(base_url=url, headers={"Authorization": f"Bearer {own}"}, timeout=15, trust_env=False) as http:
-        while True:
+    publisher = Publisher(Path(settings["root"]).resolve(), settings["token"], GitHub(settings["token"]),
+                          Path(settings["state"]))
+    log.info("Ready. Repos: %s.", ", ".join(repo_folders(publisher.root)) or "none found")
+    with httpx.Client(base_url=settings["url"], headers={"Authorization": f"Bearer {settings['own']}"},
+                      timeout=15, trust_env=False) as http:
+        while not stop.is_set():
             try:
                 if poll(http, publisher):
                     continue
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code in (401, 403):
-                    sys.exit("The coordinator rejected PUBLISHER_AUTH_TOKEN.")
+                    sys.exit("The coordinator rejected the publisher token (PUBLISHER_AUTH_TOKEN).")
                 log.warning("coordinator answered %s", exc.response.status_code)
             except httpx.HTTPError as exc:
                 log.warning("cannot reach the coordinator (%s), trying again", type(exc).__name__)
-            time.sleep(POLL_SECONDS)
+            stop.wait(POLL_SECONDS)
+
+
+def main(args: list[str]) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    stop = threading.Event()
+    serve(_app_settings(stop) if args == ["--app"] else _settings(), stop)
 
 
 if __name__ == "__main__":
     try:
-        main()
+        main(sys.argv[1:])
     except KeyboardInterrupt:
         pass

@@ -1,7 +1,7 @@
 """Builds dist/CommandCenterSetup.exe: python apps/worker/build.py
 
 Needs Windows, Inno Setup 6 and the internet once. The setup contains Python, the worker, its
-packages and both small apps. It contains no token, key or address.
+packages and the three small apps. It contains no token, key or address.
 """
 
 import hashlib
@@ -52,7 +52,7 @@ def packages() -> None:
 def app() -> None:
     """Only files that git tracks, so nothing private from this folder can slip in."""
     listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "coordinator",
-                             "worker_node", "worker_app"], cwd=ROOT, capture_output=True, check=True).stdout
+                             "worker_node", "worker_app", "publisher"], cwd=ROOT, capture_output=True, check=True).stdout
     for name in filter(None, listed.decode().split("\0")):
         if Path(name).suffix in (".py", ".html", ".css", ".js", ".sql"):
             target = BUILD / "app" / name
@@ -72,8 +72,10 @@ def main() -> None:
     runtime()
     packages()
     app()
-    run(CSC, "/nologo", "/target:winexe", "/optimize+", "/warnaserror+", f"/out:{BUILD / 'Worker.exe'}",
-        f"/win32icon:{HERE / 'app.ico'}", "/r:System.dll", "/r:System.Windows.Forms.dll", HERE / "Worker.cs")
+    for name, source in (("Worker", HERE), ("Publisher", ROOT / "apps" / "publisher")):
+        run(CSC, "/nologo", "/target:winexe", "/optimize+", "/warnaserror+", f"/out:{BUILD / name}.exe",
+            f"/win32icon:{HERE / 'app.ico'}", "/r:System.dll", "/r:System.Drawing.dll", "/r:System.Security.dll",
+            "/r:System.Windows.Forms.dll", *sorted(source.glob("*.cs")))
     run("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ROOT / "apps/dashboard/build.ps1")
     from importlib.util import module_from_spec, spec_from_file_location
     spec = spec_from_file_location("worker_app", ROOT / "worker_app" / "__init__.py")
