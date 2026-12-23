@@ -113,6 +113,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - New heartbeat fields go out only if the reply's `accepts` names them (`agent.py`), so older coordinators keep working. `nodes.load` is for display; the PC itself skips claiming (`worker_node/load.py`).
 - `worker_app/`: one host process per Windows session, the worker as its child (closing its stdin stops it cleanly), and a panel on `127.0.0.1` behind a one-time link, a cookie, and Host and Origin checks. It never turns compute on. Programs it installs are a fixed list.
 - `apps/worker/build.py` builds `dist/CommandCenterSetup.exe`. Never put a token, key or address in it. Pinned packages are in `apps/worker/requirements.txt`.
+- Daily use of the three apps is in `docs/using-the-apps.md`; keep its button names equal to the apps'.
 
 ## Publishing to GitHub (`docs/github-publishing.md`, schema v19)
 - `publisher/` is a separate program and the only holder of the GitHub token. The coordinator (`publish.py`, `publish_jobs`) stores requests and results; never let a token, or a git call, into the coordinator, a worker or the dashboard.
@@ -171,7 +172,8 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (Schema v20 once this build is deployed).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v20).
+- **Dashboard:** also on that machine (`agent-dashboard.service`), on `127.0.0.1` behind Tailscale Serve with sign-in. Devices open its `https` name; a local copy on a PC is only a fallback.
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
 - **Never commit:** `dashboard/dashboard_config.json` (must stay gitignored).
@@ -199,6 +201,32 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - **Handoff packet (artifact, not raw transcript):** `run_id`, `sub_loop_id`, `attempt`, `last_completed_stage`, `verdict`, `artifact_refs`, `open_blockers`, `next_action`, `branch`, `base_sha`.
 - **Presets (implemented, dashboard only; `dashboard/presets.js`):** `local-heavy` (all Ollama, chain on, 2 retries), `local-light` (all Ollama, no reviews, 1 retry), `free-cloud` (one enabled gemini/groq/openrouter provider that can run every role, preferring `free_only`; never openai_compat or a disabled row; refuses if none). They fill the run form; no coordinator state.
 - **GitHub repo binding (Target, not yet implemented):** Surface `repo_setup_suggested` as a user-approved action; never auto-create repos silently.
+
+## Next Objectives (Target, not yet implemented)
+Asked for by the operator on 2026-12-23. Propose a plan and wait for the go-ahead before building any of them.
+
+**1. Remove a PC from the coordinator**
+- For PCs that are out of service. The operator needs a passkey, so never add the route to `_FREE` in `dashboard/signin.py`.
+- Hide, never delete: `tasks.claimed_by`, `leases` and `events` refer to `nodes`, and history must keep its names. Same pattern as `runs.removed_at`, with a "Removed PCs" list and restore.
+- Refuse while the PC is online, holds a lease, or holds the branches of an unfinished run (`runs.repo_node_id`); say which one.
+- Removing also withdraws access, for shared-token PCs too, so an old worker cannot put itself back. Only a newly approved pairing (or restore plus pairing) brings the name back.
+- A removed PC appears nowhere else: Stage, Nodes, pickers, "Needs you", capacity. Every new query that lists or counts PCs must skip it.
+
+**2. Less clutter**
+- Limits are for display only. They never delete rows; the server keeps its own pruning.
+- Never hide what needs the operator: BLOCKED or running runs, open action items, unread notifications, failed publish requests with no later success. Every shortened list says how many more there are and can show them.
+- Starting values, kept in `app_config`: notifications unread plus 7 days, at most 20; finished runs 14 days, at most 10; publish requests 5; removed runs in pages of 20; PCs offline for 7 days folded; Stage shows only PCs seen in the last 24 h or holding work.
+- A run that is `open` but has had no activity for 3 days is marked stale with a Remove button, not hidden: a PC could still pick it up.
+
+**3. Plan tab that explains itself**
+- Show the steps (describe, parts, check, approve) and one main button for the next one. When a button is disabled, say why.
+- A new plan starts with one empty part, file names are read by themselves, and `pytest` or the saved default checks are ticked for a repo.
+- Parts: add, duplicate, move, remove with undo. Plans: rename, copy as a new plan, archive with an "Archived" list and restore (archiving is final today). Any version can be opened and brought back as a new one; drafts stay append-only.
+- Unsaved edits survive a reload of the page. Freezing and handing off may become one button, but approval stays in Alerts with its digest.
+
+**4. Reviews that block over a guess** (goes with permissions and decision levels)
+- Say in `prompting.py` what each verdict means: WARN for doubts, FAIL for a fixable bug, BLOCK only for a concrete problem that a person must decide. First live case: a contrarian blocked a correct one-line fix because `add` might have been meant to subtract.
+- "Accept anyway" for a blocked review: passkey, written reason, shown in the history and in the pull request. It overrules a reviewer only, never `gates.require_passed`. `unblock` keeps its meaning: it runs the failed task again.
 
 ## Verification Commands
 - OpenAPI check: `curl -s -H "Authorization: Bearer $DASHBOARD_AUTH_TOKEN" http://127.0.0.1:8000/openapi.json`
