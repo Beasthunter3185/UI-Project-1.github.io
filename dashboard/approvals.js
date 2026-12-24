@@ -97,6 +97,12 @@
       tab.replaceChildren("Alerts");
       if (label) tab.append(document.createElement("br"), label);
     });
+    const models = await needModels(items);
+    renderIf("needs", models, () => renderNeeds(document, document.getElementById("needs"), models, handlers()));
+  }
+
+  // Also used by the Stage map, so both places offer the same cards and buttons.
+  async function needModels(items) {
     const models = [];
     for (const item of items) {
       let held = null;
@@ -105,7 +111,11 @@
       }
       models.push(itemModel(item, held));
     }
-    renderIf("needs", models, () => renderNeeds(document, document.getElementById("needs"), models, {
+    return models;
+  }
+
+  function handlers() {
+    return {
       // The digest makes the server refuse if the plan is no longer the one on this card.
       approve: (m) => decide(m, "approve", m.plan && m.plan.digest ? { digest: m.plan.digest } : undefined),
       reject: (m) => {
@@ -120,7 +130,7 @@
       },
       openRun: (m) => selectRun(m.runId),
       removeRun: (m) => removeById(m.runId),
-    }));
+    };
   }
 
   async function decide(m, verb, body) {
@@ -141,5 +151,5 @@
   }
 
   if (typeof module !== "undefined" && module.exports) module.exports = api_;
-  else Object.assign(root, { Approvals: api_, loadNeeds, loadNotes });
+  else Object.assign(root, { Approvals: { ...api_, needModels, handlers }, loadNeeds, loadNotes });
 })(typeof window !== "undefined" ? window : globalThis);

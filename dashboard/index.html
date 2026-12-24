@@ -21,6 +21,7 @@
   <main>
     <section role="tabpanel" id="p-stage" aria-labelledby="t-stage">
       <div id="stageBox">
+        <canvas id="map" role="img" aria-label="Map of the coordinator and its nodes." hidden></canvas><section id="mapSheet" aria-labelledby="mapName" hidden><header><h2 id="mapName"></h2><button id="mapClose">Close</button></header><dl id="mapFacts"></dl><div id="mapNeeds"></div></section>
         <canvas id="stage" role="img" aria-label="Orbital view. The buttons below list the same nodes as text and zoom to them."></canvas>
         <section id="inspector" aria-labelledby="inspectorName" hidden>
           <header><h2 id="inspectorName"></h2><button id="inspectorBack">Back</button></header>
@@ -28,10 +29,11 @@
         </section>
       </div>
       <div class="list">
+        <div id="mapTools" hidden><button id="mapFit">Fit all</button><button id="mapIn" aria-label="Zoom in">+</button><button id="mapOut" aria-label="Zoom out">−</button><button id="mapRestore">Restore default layout</button></div>
         <div class="toggles muted">
           <label class="check"><input type="checkbox" id="motion" /> <span id="motionLabel">Motion</span></label>
           <label class="check"><input type="checkbox" id="dust" /> Dust</label>
-          <label class="check"><input type="checkbox" id="shrouds" /> Shrouds</label>
+          <label class="check" id="shroudsLabel"><input type="checkbox" id="shrouds" /> Shrouds</label><label class="check"><input type="checkbox" id="classic" /> Classic view</label>
         </div>
         <div id="readout"></div>
       </div>
@@ -242,6 +244,7 @@
   <script src="/plan-sources.js"></script>
   <script src="/plan-draft.js"></script>
   <script src="/plan-chat.js"></script>
+  <script src="/map-model.js"></script><script src="/map-physics.js"></script><script src="/map-light.js"></script><script src="/map-draw.js"></script><script src="/map-sheet.js"></script><script src="/map-view.js"></script>
   <script src="/shell.js"></script>
 </body>
 </html>

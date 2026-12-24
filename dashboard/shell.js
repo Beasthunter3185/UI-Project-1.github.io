@@ -78,6 +78,10 @@
     const limitsAt = performance.now(), id = Stage.chooseRun(runs, App.pinned ? App.runId : null);
     const [run, held] = id ? await Promise.all([api(`/runs/${encodeURIComponent(id)}`),
       api(`/runs/${encodeURIComponent(id)}/loop-schema`).catch(() => null)]) : [null, null];
+    // A PC can be busy on a run that is not on show, so the map also reads the other running ones.
+    const busy = MapView.on() ? runs.filter((r) => r.status === "running" && r.run_id !== id).slice(0, 3) : [];
+    App.others = (await Promise.all(busy.map((r) => api(`/runs/${encodeURIComponent(r.run_id)}`).catch(() => null))))
+      .flatMap((r) => (r ? r.tasks : []));
     Object.assign(App, { nodes, waiting, limits, limitsAt, items, runs, run, runId: id,
       blocked: blocked.filter((r) => r.stage === "BLOCKED"),  // An older coordinator ignores the filter.
       schema: held && held.schema, loaded: true, staleSince: null });
@@ -108,6 +112,7 @@
     return chain;
   }
 
+  const initMap = () => MapView.initMap();
   Object.assign(root, { openTab, refreshAll });
 
   tabs.forEach((t, i) => {
@@ -120,6 +125,7 @@
   $("unblock").onclick = unblock; $("removeRun").onclick = () => removeRuns([App.run]); $("stop").onclick = stopWork; $("newRun").onclick = () => { openTab("deploy"); $("topic").focus(); };
 
   (async () => {
+    initMap();
     initStage();
     const wanted = location.hash.slice(1);
     openTab(tabs.some((t) => t.id === "t-" + wanted) ? wanted : "stage");

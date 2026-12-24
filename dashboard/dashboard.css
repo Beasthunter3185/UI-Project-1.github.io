@@ -42,6 +42,14 @@ main { flex: 1; min-height: 0; }
 .list { padding: 0 16px 24px; max-width: 860px; }
 #stageBox { position: relative; height: 66%; min-height: 420px; overflow: hidden; }
 #stage { display: block; width: 100%; height: 100%; }
+#stage[hidden], #map[hidden], #mapSheet[hidden], #mapTools[hidden], #shroudsLabel[hidden] { display: none; }
+#map { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; cursor: grab; }
+#mapSheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 80%; overflow: auto; padding: 8px 16px 12px; background: var(--panel); border-top: 1px solid var(--hub); font-size: 13px; }
+#mapSheet header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#mapSheet h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mapSheet dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 0 0 8px; }
+#mapSheet dt { color: var(--muted); } #mapSheet dd { margin: 0; overflow-wrap: anywhere; }
+#mapTools { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 #inspector { position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 16px 10px; background: var(--panel); border-top: 1px solid var(--line); font-size: 13px; }
 #inspector header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 #inspector h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -98,5 +106,6 @@ nav button[aria-selected=true] { color: var(--ink); font-weight: 600; border-top
   nav button { display: block; width: 100%; min-height: 44px; padding: 0 16px; text-align: left; font-size: 14px; border-top: 0; border-left: 2px solid transparent; }
   nav button[aria-selected=true] { border-left-color: var(--hub); }
   #stageBox { height: 78%; }
+  #mapSheet { left: auto; right: 16px; top: 16px; bottom: auto; width: 320px; max-height: calc(100% - 32px); border: 1px solid var(--line); border-radius: 4px; }
   #inspector { left: auto; right: 16px; top: 16px; bottom: auto; width: 288px; padding: 10px 14px 14px; border: 1px solid var(--line); border-radius: 4px; }
 }

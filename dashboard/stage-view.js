@@ -19,7 +19,7 @@
 
   function draw(dt = 0) {
     const canvas = $("stage"), box = canvas.getBoundingClientRect();
-    if (!box.width || !App.loaded) return;
+    if (!box.width || !App.loaded || MapView.on()) return;
     const dpr = Math.min(devicePixelRatio || 1, 3), w = Math.round(box.width * dpr), h = Math.round(box.height * dpr);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const still = isStill(), placed = OrbitalOrbit.arrange(orbit, map(box.width, box.height), { dt, still, hold: OrbitalMotion.depth(st) });
@@ -47,11 +47,11 @@
 
   // No frames at all for reduced motion, Motion off, old data, or a hidden page or tab.
   function schedule() {
-    const run = App.loaded && !isStill() && !document.hidden && !$("p-stage").hidden;
+    const run = App.loaded && !MapView.on() && !isStill() && !document.hidden && !$("p-stage").hidden;
     if (run && !raf) raf = requestAnimationFrame(frame);
     if (!run) { cancelAnimationFrame(raf); raf = 0; last = null; }
   }
-  const redraw = () => { draw(); schedule(); };
+  const redraw = () => { draw(); schedule(); MapView.schedule(); };
 
   function inspect() {
     const sat = App.scene && App.scene.satellites.find((s) => s.id === focusId);
@@ -61,6 +61,7 @@
   }
 
   function setFocus(id) {
+    if (MapView.on()) { if (id) MapView.open(id); return; }
     const from = focusId, inside = $("inspector").contains(document.activeElement);
     focusId = id;
     inspect(); redraw();
@@ -69,8 +70,8 @@
   }
 
   function readout(scene) {
-    const lines = scene.satellites.map((s) => [s.id, s.label, s.tier, s.text, s.all.map((l) => l.id).join(", ") || "no sub-loops"]);
-    const { satellites, loops } = scene.hidden, more = [];
+    const lines = MapView.on() ? MapView.lines() : scene.satellites.map((s) => [s.id, s.label, s.tier, s.text, s.all.map((l) => l.id).join(", ") || "no sub-loops"]);
+    const { satellites, loops } = MapView.on() ? {} : scene.hidden, more = [];   // The map draws them all.
     if (satellites) more.push(`${satellites} more node(s) or provider(s)`);
     if (loops) more.push(`${loops} more sub-loop(s)`);
     renderIf("readout", { lines, more }, () => {
@@ -92,7 +93,10 @@
   function renderStage() {
     // A fixed-size scene for the text views, so they work while the canvas is hidden.
     App.scene = map(390, 540);
-    readout(App.scene); inspect(); redraw();
+    if (MapView.on()) MapView.update();
+    readout(App.scene);
+    if (!MapView.on()) inspect();
+    redraw();
   }
 
   function motionChanged() {  // Follows the system setting live.
