@@ -129,6 +129,9 @@ class Executor:
                                           work.allowed, work.tree.base_sha)
             self.jobs.check(job)
             await self._report_usage(job, response)
+            if getattr(response, "truncated", False):  # Its last file may be missing without a trace.
+                raise NotVerified("your answer was cut off at the length limit, so nothing "
+                                  "was applied; change fewer files or keep them shorter")
             head = await work.write(response)
             await self._advance(job, Stage.GOVERN)
             results = await work.verify(head)

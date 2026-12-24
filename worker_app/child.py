@@ -32,7 +32,7 @@ async def _report(agent: Agent) -> None:
 
 async def _main() -> None:
     settings = load_settings()
-    agent = Agent(settings, OllamaRunner(str(settings.ollama_url)))
+    agent = Agent(settings, OllamaRunner(str(settings.ollama_url), settings.context_tokens))
     loop, work = asyncio.get_running_loop(), asyncio.create_task(agent.run())
 
     def wait_for_host():

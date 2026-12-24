@@ -19,6 +19,7 @@ worker cannot connect.
 | `NODE_ID` | yes | | Unique per PC: letters, digits, `.`, `_`, `-` |
 | `OLLAMA_URL` | no | `http://127.0.0.1:11434` | Local Ollama server |
 | `OLLAMA_MODEL` | no | `llama3.2` | Used when a task names no model |
+| `WORKER_CONTEXT_TOKENS` | no | Ollama's setting | How much the model can hold, prompt and answer together, e.g. `32768`. See "Context size" |
 | `WORKER_BACKEND` | no | `ollama` | Backend name reported to the coordinator |
 | `HEARTBEAT_SECONDS` | no | `20` | Must be shorter than the lease TTL |
 | `LEASE_TTL_SECONDS` | no | `60` | At most 60 |
@@ -64,6 +65,18 @@ itself. `BLOCK` does the same only with `rework_on_block`.
 Model connection errors, timeouts and HTTP 5xx are retried with backoff, then the
 lease is released without counting a failure. The third release of one task
 counts as a `FAIL`.
+
+## Context size
+
+A model holds a limited number of tokens (a token is roughly 3 to 4 characters), shared by the
+prompt and its answer. With less than 24 GB of graphics memory Ollama picks only about 4096. Set
+`WORKER_CONTEXT_TOKENS` to change it for this PC. More context needs more graphics memory: run
+`ollama ps` while a model is loaded, and lower the number if it does not say `100% GPU`.
+
+Nothing is dropped silently. The worker tells Ollama to refuse a prompt that does not fit
+(`truncate: false`), and the task then moves to the next entry of its model list, or fails with
+`PromptTooLong`. An answer that runs out of room ends there (`shift: false`); in a repo task it is
+not applied. Keep Ollama up to date: old versions ignore both settings.
 
 ## Stopping
 

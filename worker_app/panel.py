@@ -19,7 +19,8 @@ from . import VERSION, pairing, setup_steps, windows
 
 PAGES = {"/": ("panel.html", "text/html"), "/panel.css": ("panel.css", "text/css"),
          "/panel.js": ("panel.js", "application/javascript")}
-_FIELDS = {"node_id", "default_model", "repos_root", "allow_checks", "hours", "pause_on_battery", "yield_gpu"}
+_FIELDS = {"node_id", "default_model", "context_tokens", "repos_root", "allow_checks", "hours",
+           "pause_on_battery", "yield_gpu"}
 
 
 class Panel:

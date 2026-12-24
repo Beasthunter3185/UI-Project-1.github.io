@@ -184,6 +184,18 @@ def test_environment_and_models(store, ollama):
     assert windows.unprotect(windows.protect(b"x")) == b"x"
 
 
+def test_the_context_size_is_checked_and_passed_on(store):
+    store.save(coordinator_url="http://127.0.0.1:9", context_tokens="32768")
+    store.new_token()
+    assert store.environment()["WORKER_CONTEXT_TOKENS"] == "32768"
+    for bad in ("lots", "100"):
+        with pytest.raises(ValueError, match="context tokens"):
+            store.save(context_tokens=bad)
+    assert Store(store.folder).choices.context_tokens == "32768"  # A bad value was not stored.
+    store.save(context_tokens="")
+    assert "WORKER_CONTEXT_TOKENS" not in store.environment()
+
+
 class Rules:
     hours, pause_on_battery, yield_gpu = None, True, True
 

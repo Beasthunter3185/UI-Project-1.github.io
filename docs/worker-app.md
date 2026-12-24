@@ -27,6 +27,7 @@ Copy `dist\CommandCenterSetup.exe` to the stick; it needs nothing else. Build it
    (`docs/github-publishing.md`); it needs Git.
 2. The control panel opens. Install what is missing with its buttons, and sign in to Tailscale.
 3. Choose a model. The suggested one is the largest that fits the graphics memory.
+   **Context** is how much the model can hold; see "Context size" in `worker_node/README.md`.
 4. **Find it for me**, then **Ask to join**. Both screens show a code.
 5. In the dashboard, tab **Nodes**: compare the code, choose the PC's roles, let it join.
 6. Turn compute on for the PC in the dashboard.

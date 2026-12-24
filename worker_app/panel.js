@@ -16,7 +16,7 @@
   if (typeof module !== "undefined" && module.exports) { module.exports = { summary, pairingText }; return; }
 
   const $ = (id) => document.getElementById(id);
-  const CHECKS = ["pause_on_battery", "yield_gpu", "allow_checks"], TEXTS = ["hours", "repos_root"];
+  const CHECKS = ["pause_on_battery", "yield_gpu", "allow_checks"], TEXTS = ["hours", "repos_root", "context_tokens"];
   let state = null, filled = false, dirty = false;
 
   async function send(path, body) {

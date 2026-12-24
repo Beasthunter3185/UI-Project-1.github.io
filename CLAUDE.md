@@ -63,6 +63,10 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `GET /nodes` and `GET /providers` return `tokens_per_sec` and `last_usage`; `GET /limits` providers return `tokens_per_sec`. `null` means nothing measured in the last 30 s; never replace it with 0 or an estimate. Usage arrives only when a generation finishes.
 - `tokens_per_sec` is a 30 s average. `last_usage.generation_tps` is one call's own speed, only from Ollama's `eval_duration` (`timing_kind: generation`); a `request` timing never fills it. `prompt_seconds` is kept apart.
 
+## Context Size (`worker_node/README.md`)
+- `WORKER_CONTEXT_TOKENS` (per PC, optional) goes to Ollama as `num_ctx`. Every generation sends `truncate: false` and `shift: false`: never let Ollama drop text silently. A prompt that does not fit is `PromptTooLong`, not an outage.
+- A repo answer that was cut off (`Completion.truncated`) is never applied: its last file may be missing.
+
 ## Provider Keys
 - `COORDINATOR_MASTER_KEY` (a Fernet key) is required to add, rotate or test a provider key; without it those return 503. Never generate one at runtime, commit it or log it.
 - Create one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and keep a copy: losing it makes stored keys unreadable.
