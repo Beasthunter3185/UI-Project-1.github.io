@@ -12,7 +12,7 @@ from . import (actions, artifacts, hierarchy, leases, outcomes, providers, repor
 from .cloud_io import ParentUnavailable, parent_output as _parent_output, store as _store
 from .loop_schema import Trigger
 from .models import HEARTBEAT_SECONDS, Stage, Verdict
-from .prompting import build_prompt, judge
+from .prompting import NO_VERDICT, build_prompt, judge, verdict_question
 from .provider_client import (ProviderBusy, ProviderRateLimited, ProviderRejected, ProviderUnavailable,
                               complete)
 from .routing import CLOUD_NODE
@@ -143,9 +143,17 @@ async def _execute(app, task, lease, provider) -> None:
         truncated, response = response.truncated, response.replace(key, "[redacted]")
         await _store(app, task, lease_id, prompt, response)
         value, reason = judge(response, review, truncated)
+        if reason == NO_VERDICT:  # Ask once for the missing line before giving up on this model.
+            line = await complete(runtime_keys.effective(provider), task.model,
+                                  verdict_question(response), key, app.state.provider_transport,
+                                  on_attempt=lambda: limiter.reserve(provider))
+            response = f"{response}\n\n{line.replace(key, '[redacted]')}"
+            await _store(app, task, lease_id, prompt, response)
+            value, reason = judge(response, review)
         # An empty answer, or a review cut off before its verdict, says nothing about the work:
         # another model may answer, and otherwise the same task is tried again.
-        unusable = not response.strip() or (value == Verdict.FAIL and "cut off" in reason)
+        unusable = (not response.strip() or reason == NO_VERDICT
+                    or (value == Verdict.FAIL and "cut off" in reason))
         if unusable and await next_model(reason):
             return
         await advance(Stage.GOVERN)

@@ -7,8 +7,9 @@ from pathlib import Path
 
 from coordinator.gate_models import RepoAssignment
 from coordinator.models import ListingJob, ReviewInput, Stage, Task, Verdict
-from coordinator.prompting import build_prompt, judge
+from coordinator.prompting import NO_VERDICT, build_prompt, judge, verdict_question
 from coordinator.role_models import is_cloud_model
+from coordinator.usage import Completion
 
 from . import listing, replies
 from .client import CoordinatorClient, CoordinatorError
@@ -172,14 +173,23 @@ class Executor:
 
         self.jobs.check(job)
         await self._report_usage(job, response)  # Now, so the rate is fresh.
+        truncated = getattr(response, "truncated", False)
+        judged = judge(response, payload.review, truncated)
+        if judged[1] == NO_VERDICT:  # Ask once for the missing line before stopping the run.
+            line = await self._answer(job, task, verdict_question(response), model,
+                                      verdict_question(response))
+            response = Completion(f"{response}\n\n{line}", getattr(response, "usage", None))
+            judged = judge(response, True)
+        # A review that was cut off or never gave a verdict says nothing about the work.
+        unusable = judged[1] == NO_VERDICT or (truncated and "cut off" in judged[1])
         self.jobs.check(job)
-        verdict, reason = await self._deliver(job, task, model, payload.prompt, response,
-                                              *judge(response, payload.review))
+        verdict, reason = await self._deliver(job, task, model, payload.prompt, response, *judged)
 
         await self._advance(job, Stage.GOVERN)
         self.jobs.check(job)
         # Only a real review answer can send the parent back.
-        critique = response if payload.review and verdict in (Verdict.FAIL, Verdict.BLOCK) else ""
+        critique = response if (payload.review and not unusable
+                                and verdict in (Verdict.FAIL, Verdict.BLOCK)) else ""
         await self.client.verdict(job.task_id, job.lease_id, verdict, reason, critique)
         if verdict in (Verdict.FAIL, Verdict.BLOCK):
             return  # The coordinator has ended this attempt.

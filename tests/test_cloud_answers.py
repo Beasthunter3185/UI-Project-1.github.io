@@ -22,7 +22,7 @@ def test_decorated_verdicts_count(last, verdict):
     "VERDICT: PASS, WARN, FAIL or BLOCK.", "VERDICT: not PASS", "It should not PASS",
     "Verdict: FAILURE", "It could pass", "VERDICT:"])
 def test_other_text_is_no_verdict(last):
-    assert judge(last, True) == ("WARN", "review gave no verdict line")
+    assert judge(last, True) == ("BLOCK", "review gave no verdict line")
 
 
 def test_long_decoration_is_parsed_quickly():

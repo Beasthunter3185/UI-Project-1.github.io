@@ -185,7 +185,7 @@ def test_judge():
     assert judge("  ", False)[0] == Verdict.FAIL
     assert judge("VERDICT: BLOCK", False)[0] == Verdict.PASS
     assert judge("ok\nverdict: fail.", True)[0] == Verdict.FAIL
-    assert judge("VERDICT: PASS\nbut then more", True)[0] == Verdict.WARN
+    assert judge("VERDICT: PASS\nbut then more", True)[0] == Verdict.BLOCK
 
 
 def test_retry_exhaustion_blocks_run(client, runs_root):

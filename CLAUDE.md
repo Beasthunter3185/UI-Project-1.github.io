@@ -22,6 +22,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `schema.sql` is idempotent and is the target shape. A new column on an existing table also goes in `migrate.ADDED_COLUMNS`; bump `SCHEMA_VERSION`. Upgrades run at startup in one transaction.
 - The `leases` table decides whether a lease is live. `tasks.lease_id` mirrors it and is never returned by the API.
 - Role-restricted tasks are claimable only with an approved role (`node_roles.approved`). Revoking a role releases its leases. Tasks in a `BLOCKED` run are not claimable.
+- A review with no readable verdict is asked once for the line, then `BLOCK`s; it never passes and never sends its parent back.
 - Verdicts are `PASS`/`WARN`/`BLOCK`/`FAIL`. Only `FAIL` counts against `runs.max_retries` (`tasks.failures`); lease expiry and toggle-off do not.
 - A review (`payload.review`, `parent_task_id`) is claimable only once its parent is done. Its `FAIL` requeues the parent with `payload.critique`; the parent's `failures` is the shared rework budget.
 - Only `POST /runs/{run_id}/unblock` leaves `BLOCKED`.

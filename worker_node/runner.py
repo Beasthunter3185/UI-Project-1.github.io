@@ -67,7 +67,10 @@ class OllamaRunner:
             known = (await self._http.get("/api/tags", timeout=3)).json().get("models") or []
             sizes = {m["name"]: m["size"] for m in known}
             size = sizes.get(model) or sizes.get(f"{model}:latest")
-            return sum(m.get("size_vram") or 0 for m in loaded) // 1024**2, size and size // 1024**2
+            # On Windows Ollama can report far less than a loaded model really takes, which
+            # made the model look like another program's memory. Count at least its file size.
+            used = sum(max(m.get("size_vram") or 0, sizes.get(m.get("name")) or 0) for m in loaded)
+            return used // 1024**2, size and size // 1024**2
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             return 0, None
 
