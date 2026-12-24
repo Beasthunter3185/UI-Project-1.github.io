@@ -70,7 +70,11 @@ button.pick:hover b { color: var(--hub); }
 @media (max-width: 599px) { .rung { grid-template-columns: 20px minmax(0, 1fr) auto; } .rung input { grid-column: 2; grid-row: 2; } .rung button:nth-of-type(1) { grid-column: 3; grid-row: 1; } .rung button:nth-of-type(2) { grid-column: 3; grid-row: 2; } }
 details { margin-top: 24px; border-top: 1px solid var(--line); } summary { min-height: 44px; padding: 12px 0; cursor: pointer; font-weight: 600; }
 .card { border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; margin: 10px 0; background: var(--panel); }
-.card.prior { border-style: dashed; } .card header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; } .card header button { margin-left: auto; }
+.card.prior { border-style: dashed; }
+details.part, details.earlier { margin-top: 12px; } details.earlier { padding-left: 12px; }
+details.step { margin: 6px 0; } .step > summary, .part > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.step > summary { padding: 0; font-weight: 400; font-size: 13px; } .step > summary::before, .part > summary::before { content: "\25B8"; color: var(--muted); }
+.step[open] > summary::before, .part[open] > summary::before { content: "\25BE"; } .card header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; } .card header button { margin-left: auto; }
 .cycle { margin-top: 18px; font-weight: 600; } .body { margin-top: 8px; font-size: 13px; overflow-wrap: anywhere; } .body p { white-space: pre-wrap; } .body h4 { margin: 8px 0 2px; }
 .body pre { overflow-x: auto; padding: 10px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; } .body code.inline { background: var(--bg); padding: 0 4px; }
 .cmp { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 10px; } .cmp > div { min-width: 0; }

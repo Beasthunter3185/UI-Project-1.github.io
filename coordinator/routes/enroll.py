@@ -53,3 +53,10 @@ def withdraw(node_id: str, request: Request):
     with tx(request) as conn:
         enroll.withdraw(conn, _external(node_id))
     return Response(status_code=204)
+
+
+@router.post("/nodes/{node_id}/remove", status_code=204, dependencies=DASHBOARD)
+def remove(node_id: str, request: Request):
+    with tx(request) as conn:
+        enroll.remove(conn, _external(node_id))
+    return Response(status_code=204)

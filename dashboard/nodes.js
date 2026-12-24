@@ -40,7 +40,7 @@ async function setCompute(nodeId, enabled) {
 const loads = [];  // One line per worker, same order as App.nodes.
 function renderNodes() {
   const nodes = App.nodes.map((n) => ({
-    id: n.node_id, on: !!n.compute_enabled,
+    id: n.node_id, on: !!n.compute_enabled, online: !!n.online,
     note: [n.online ? "online" : "offline", n.compute_enabled ? "compute on" : "compute off", Pairing.accessText(n.access),
            n.active_model || n.backend || "no model reported"].join(", "),
     until: n.resume_until && n.resume_until * 1000 > Date.now() ? n.resume_until : null,

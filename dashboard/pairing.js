@@ -74,6 +74,13 @@
       if (confirm(`Shut out ${n.id}? Its work goes back in the queue. To return, it must ask to join again.`)) act(out, () => api(`${path}/withdraw`, { method: "POST" }));
     };
     buttons.append(save); if (n.access !== "withdrawn") buttons.append(out);
+    if (!n.online || n.access === "withdrawn") {
+      const gone = el("button", "Remove");
+      gone.onclick = () => {
+        if (confirm(`Remove ${n.id} from the list? It is also shut out. Its history is kept, and it can ask to join again.`)) act(gone, () => api(`${path}/remove`, { method: "POST" }));
+      };
+      buttons.append(gone);
+    }
     box.append(el("summary", "Roles and access"), roles, buttons);
     return box;
   }

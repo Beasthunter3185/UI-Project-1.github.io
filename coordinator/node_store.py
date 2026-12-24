@@ -32,7 +32,8 @@ def list_nodes(conn: sqlite3.Connection) -> list[NodeStatus]:
     return [NodeStatus(**_node(conn, row).model_dump(), online=row["last_seen"] > cutoff,
                        access=tokens.get(row["node_id"], "shared"),
                        load=node_load.read(row["load"]) if row["last_seen"] > cutoff else None)
-            for row in db.node_rows(conn) if row["node_id"] != routing.CLOUD_NODE]
+            for row in db.node_rows(conn) if row["node_id"] != routing.CLOUD_NODE
+            and tokens.get(row["node_id"]) != "removed"]
 
 
 def gpu_vram(hardware: dict) -> int | None:

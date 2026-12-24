@@ -44,6 +44,12 @@ class Agent:
             self.load = await asyncio.to_thread(load.measure, self._capabilities()["vram_mb"], used,
                                                 self.settings.output_dir)
             self.load.waiting = load.waiting(self.load, self.settings, size)
+            check = getattr(self.runner, "list_models", None)
+            try:  # A PC whose Ollama is closed must say so, not look ready.
+                if check:
+                    await check()
+            except RunnerError:
+                self.load.waiting = "Ollama isn't running"
         except Exception as exc:
             log.debug("load not measured: %s", type(exc).__name__)
 
