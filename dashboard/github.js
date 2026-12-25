@@ -8,7 +8,7 @@
   function partState(part, jobs) {
     const last = jobs.find((j) => j.task_id === part.task_id);
     const busy = !!last && (last.status === "queued" || last.status === "running");
-    return { busy, done: !!last && last.status === "done", canPublish: !busy && !!part.github };
+    return { busy, canPublish: !busy && !!part.github };
   }
   // Before a request is even made: is the saved folder one the running publisher can see?
   function folderNote(repo, folders) {
@@ -101,7 +101,7 @@
   }
 
   function partCard(part, jobs) {
-    const s = partState(part, jobs), card = el("div", null, "card"), button = el("button", s.busy ? "Publishing" : s.done ? "Publish again" : "Publish");
+    const s = partState(part, jobs), card = el("div", null, "card"), button = el("button", s.busy ? "Publishing" : "Publish");
     button.disabled = !s.canPublish;
     button.onclick = () => publish(part, button);
     card.append(row(part.topic, `${part.repo_name}, part ${part.part}, commit ${short(part.head_sha)}`, part.github || "no GitHub address", part.branch), button);
@@ -116,6 +116,11 @@
       a.href = link(j.pr_url); a.target = "_blank"; a.rel = "noopener";
       line.firstChild.append(a);
     }
+    if (j.status === "queued") {
+      const stop = el("button", "Cancel");
+      stop.onclick = () => act(stop, async () => { await post(`/publish/jobs/${encodeURIComponent(j.job_id)}/cancel`, {}); say("Request cancelled."); });
+      line.lastChild.append(stop);
+    }
     return line;
   }
 
@@ -127,7 +132,8 @@
       fillRepos(list);
       $("ghState").textContent = badge(view);
       renderIf("ghReady", [view.ready, view.jobs.map((j) => [j.task_id, j.status])], () => $("ghReady").replaceChildren(
-        ...(view.ready.length ? view.ready.map((p) => partCard(p, view.jobs)) : [el("p", "No finished repo work yet. Make a plan for a repo in the Plan tab.", "muted")])));
+        ...(view.ready.length ? view.ready.map((p) => partCard(p, view.jobs)) : [el("p", "Nothing new to publish. Finished work on a repo appears here once.", "muted")])));
+      $("ghClear").hidden = !view.jobs.some((j) => j.status === "failed" || (j.status === "done" && j.kind === "check"));
       renderIf("ghJobs", view.jobs, () => $("ghJobs").replaceChildren(
         ...(view.jobs.length ? view.jobs.map(jobRow) : [el("p", "No requests yet.", "muted")])));
     } catch (err) {
@@ -137,6 +143,7 @@
 
   $("ghPick").onclick = () => pickFolder().catch((err) => say(err.message, true)); $("ghPick").disabled = !Folders.supported; $("ghPick").title = Folders.supported ? "" : Folders.WHY_NOT;
   $("ghRepo").onchange = pickRepo; $("ghSave").onclick = saveRepo; $("ghCheck").onclick = checkRepo; $("ghRemove").onclick = removeRepo;
+  $("ghClear").onclick = () => act($("ghClear"), async () => { await post("/publish/clear", {}); say("List tidied. Published work stays in it."); });
   $("github").ontoggle = loadGithub;
   root.loadGithub = loadGithub;
 })(typeof window !== "undefined" ? window : globalThis);

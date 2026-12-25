@@ -57,6 +57,9 @@ It asks for the GitHub token and keeps it in memory only.
 3. Under **Ready to publish**, press **Publish**. The result and the pull request link appear under
    **Requests**.
 
+Work leaves **Ready to publish** once it is on GitHub; a failed try stays. **Cancel** takes back a request the
+publisher has not started.
+
 A plan with several parts gives one branch per part. Nothing merges them yet.
 
 ## What it refuses

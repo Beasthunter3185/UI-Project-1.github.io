@@ -2,6 +2,7 @@
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import httpx
@@ -13,7 +14,7 @@ from repo_helpers import GOOD, Runner, enable, make_repo, register, repo_run, sh
 from coordinator import publish
 from coordinator.config import Settings, load_settings
 from coordinator.main import create_app
-from coordinator.publish_models import github_name
+from coordinator.publish_models import PublisherJob, github_name
 from publisher import bare
 from publisher.__main__ import Publisher, poll
 from publisher.github import GitHub
@@ -99,9 +100,17 @@ def test_click_to_draft_pull_request(client, world):
     assert sh(world["remote"], "rev-parse", part["branch"]) == part["head_sha"]
     pr = world["hub"].prs[0]
     assert pr["draft"] is True and pr["base"] == "main" and pr["head"] == part["branch"]
-    # Again: same branch, same pull request.
-    assert ask(client).status_code == 201 and poll(world["http"], world["publisher"])
-    assert view(client)["jobs"][0]["status"] == "done" and len(world["hub"].prs) == 1
+    # Published once: no longer offered, also not to a page that still shows the button.
+    assert view(client)["ready"] == []
+    assert client.post("/publish", json={"task_id": part["task_id"]}, headers=DASH).status_code == 409
+    # Doing the same job twice, after a lost answer, still makes no second pull request.
+    again = PublisherJob(job_id="x", kind="publish", github=part["github"], root_path="demo", default_branch="main",
+                         source_branch=f"ckpt/{world['run_id']}/main-a1", head_sha=part["head_sha"],
+                         branch=part["branch"], open_pr=True, title="t")
+    assert world["publisher"].run(again)["ok"] and len(world["hub"].prs) == 1
+    # Another GitHub address is another place, so it is offered again.
+    client.patch(f"/repos/{world['repo_id']}", json={"url": "https://github.com/octo/other"}, headers=DASH)
+    assert len(view(client)["ready"]) == 1
 
 
 def test_check_connection_sends_nothing(client, world):
@@ -117,6 +126,35 @@ def test_failed_pull_request_says_that_the_branch_is_up(client, world):
     ask(client), poll(world["http"], world["publisher"])
     job = view(client)["jobs"][0]
     assert job["status"] == "failed" and "Pushed 1 commit" in job["message"] and "Draft" in job["message"]
+    assert len(view(client)["ready"]) == 1  # Still offered, to try again.
+
+
+def test_only_a_waiting_request_can_be_cancelled(client, world):
+    job_id = ask(client).json()["job_id"]
+    path = f"/publish/jobs/{job_id}/cancel"
+    assert client.post(path, headers=PUB).status_code in (401, 403)
+    assert client.post(path, headers=DASH).status_code == 204
+    assert view(client)["jobs"] == [] and not poll(world["http"], world["publisher"])
+    assert client.post(path, headers=DASH).status_code == 404
+    job_id = ask(client).json()["job_id"]  # Nothing is left in the way of a new one.
+    assert world["http"].post("/publisher/claim", json={"folders": ["demo"]}).json()["job"]
+    assert client.post(f"/publish/jobs/{job_id}/cancel", headers=DASH).status_code == 409
+
+
+def test_tidying_up_keeps_what_was_published(client, world, app):
+    ask(client), poll(world["http"], world["publisher"])
+    client.post("/publish/check", json={"repo_id": world["repo_id"]}, headers=DASH)
+    poll(world["http"], world["publisher"])
+    with app.state.db.transaction() as conn:
+        for number, message in enumerate(("no folder", publish.NO_ANSWER)):
+            conn.execute("INSERT INTO publish_jobs (job_id, kind, repo_id, repo_name, github, status, message, "
+                         "created_at, claimed_at, finished_at) VALUES (?, 'check', 'r', 'n', 'o/n', 'failed', ?, 1, 1, ?)",
+                         (f"old{number}", message, time.time()))
+    assert client.post("/publish/clear", headers=DASH).status_code == 204
+    left = view(client)
+    assert [(j["kind"], j["status"]) for j in left["jobs"]] == [("publish", "done"), ("check", "failed")]
+    assert left["jobs"][1]["message"] == publish.NO_ANSWER  # Its answer may still arrive.
+    assert left["ready"] == []
 
 
 def _agent_commit(path: Path, name: str, text="x\n"):
@@ -247,7 +285,7 @@ def test_dashboard_logic_under_node():
 const G = require(process.argv[1]), assert = require("assert");
 const part = { task_id: "t", github: "a/b" }, job = (status) => [{ task_id: "t", status }];
 assert(G.partState(part, []).canPublish && !G.partState({ task_id: "t", github: null }, []).canPublish);
-assert(!G.partState(part, job("running")).canPublish && G.partState(part, job("done")).done);
+assert(!G.partState(part, job("running")).canPublish);
 assert(G.partState(part, job("failed")).canPublish);
 assert(G.link("https://github.com/a/b/pull/7") && !G.link("javascript:alert(1)") && !G.link("https://github.com.evil/a/pull/7"));
 assert(G.badge({ configured: false }).includes("PUBLISHER_AUTH_TOKEN") && G.badge({ configured: true, online: true }) === "Publisher is running.");

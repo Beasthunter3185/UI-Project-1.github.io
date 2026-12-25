@@ -40,6 +40,21 @@ def publish_part(body: PublishRequest, request: Request):
         return publish.request_publish(conn, body.task_id, body.open_pr)
 
 
+@router.post("/publish/jobs/{job_id}/cancel", status_code=204, dependencies=DASHBOARD)
+def cancel(job_id: str, request: Request):
+    with tx(request) as conn:
+        publish.cancel(conn, job_id)
+    return Response(status_code=204)
+
+
+@router.post("/publish/clear", status_code=204, dependencies=DASHBOARD)
+def clear(request: Request):
+    with tx(request) as conn:
+        publish.expire(conn)
+        publish.clear(conn)
+    return Response(status_code=204)
+
+
 @router.post("/publisher/claim", response_model=PublisherReply, dependencies=PUBLISHER)
 def claim(body: PublisherClaim, request: Request):
     request.app.state.publisher_seen, request.app.state.publisher_folders = time.time(), body.folders
