@@ -22,7 +22,7 @@
     dot(g, x + side * r * .8, y - r * .9, 9, "#ff6b5e"); text(g, String(count), x + side * r * .8, y - r * .9 + 4, 11, "#0c0a09");
   }
 
-  // The dots keep their path while the orb swells; they only ripple. No measured rate: they hold still.
+  // Around a cloud model: three dots that keep their path while the orb swells. No measured rate: they hold still.
   function orbit(g, n, front, scene) {
     for (let i = 0; i < 3; i++) {
       const a = n.orbit + i * TAU / 3, depth = Math.sin(a);
@@ -33,18 +33,42 @@
     }
   }
 
+  // Around a PC: the dots of orbital-cloud.js, so their number and speed follow its writing speed.
+  function particles(g, n, front, color) {
+    for (const p of n.dots) if ((p.z > 0) === front) dot(g, n.x + p.x, n.y + p.y, p.r * 1.5, rgb(color, p.op));
+  }
+
+  // A cloud model finished: its average speed in particles leaves as one ring, hangs, then fades.
+  const BURST = { grow: 2, hang: 1.2, fade: 1.4 };
+  function burst(g, n, age) {
+    if (age < 0 || age >= BURST.hang + BURST.fade) return;
+    const out = 1 - Math.pow(1 - Math.min(1, age / BURST.grow), 3), R = ORB_R + 6 + 84 * out;
+    const fade = age < BURST.hang ? 1 : Math.pow(1 - (age - BURST.hang) / BURST.fade, 1.4), flash = 1 - age / .6;
+    if (flash > 0) glow(g, n.x, n.y, ORB_R * 3.2, [255, 226, 180], .45 * flash);
+    g.lineWidth = 1 + 2.5 * (1 - out); g.strokeStyle = rgb([255, 214, 160], .7 * fade);
+    g.beginPath(); g.ellipse(n.x, n.y, R, R * .82, 0, 0, TAU); g.stroke();
+    for (let i = 0; i < n.burstCount; i++) {
+      const t = i / n.burstCount * TAU + (i % 3) * .05, reach = R * (1 + ((i * 7) % 5 - 2) * .035), tail = 4 + 14 * (1 - out);
+      const c = Math.cos(t), s = Math.sin(t) * .82;
+      g.strokeStyle = rgb([255, 222, 176], .5 * fade); g.lineWidth = 1.2; g.beginPath();
+      g.moveTo(n.x + c * (reach - tail), n.y + s * (reach - tail)); g.lineTo(n.x + c * reach, n.y + s * reach); g.stroke();
+      dot(g, n.x + c * reach, n.y + s * reach, 1 + 1.8 * fade, rgb([255, 236, 208], fade));
+    }
+  }
+
   function node(g, n, scene) {
     const age = scene.time - n.hit, knock = !scene.still && age < .5 ? Math.sin(age * TAU * 2) * .07 * (1 - age / .5) : 0;
     const breath = scene.still ? 0 : Math.sin(scene.time * 2.4) * n.glow, r = ORB_R * (1 + .09 * breath - knock);
     const color = mix(n.dim ? [96, 88, 78] : [150, 132, 112], n.hue, n.glow * .8);
-    orbit(g, n, false, scene);
-    for (const [dx, dy, size] of n.cloud) dot(g, n.x + dx, n.y + dy, size * .7, rgb(color, .22 + .2 * n.glow));
+    const cloud = n.row.kind === "cloud", bright = mix([205, 192, 170], n.hue, .55);
+    if (cloud) orbit(g, n, false, scene); else particles(g, n, false, bright);
     if (n.glow > .02) glow(g, n.x, n.y, r * 2.4, color, .14 * n.glow);
     dot(g, n.x, n.y, r, rgb(mix([22, 19, 15], n.hue, n.glow * .22)));
     g.strokeStyle = rgb(color); g.lineWidth = 2.5; g.setLineDash(n.dim ? [3, 4] : []);
     g.beginPath(); g.arc(n.x, n.y, r, 0, TAU); g.stroke(); g.setLineDash([]);
     if (!scene.still) L.impact(g, n, r, age, n.sending);
-    orbit(g, n, true, scene);
+    if (cloud) orbit(g, n, true, scene); else particles(g, n, true, bright);
+    if (!scene.still) burst(g, n, scene.time - n.done);
     callout(g, n.x, n.y, r, n.side, n.name, n.note, n.glow > .3 ? rgb(n.hue) : "#b5a996");
     badge(g, n.x, n.y, ORB_R, -n.side, n.badge);
   }

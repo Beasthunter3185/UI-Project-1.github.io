@@ -12,7 +12,7 @@
     sphere: seeded(260, () => { const u = rnd(-1, 1), t = rnd(0, TAU), k = Math.sqrt(1 - u * u); return [k * Math.cos(t), u, k * Math.sin(t)]; }),
     strands: seeded(280, () => ({ a: rnd(0, TAU), len: 14 + Math.pow(Math.random(), 2.4) * 190, off: 0, grow: 0, op: rnd(.14, .5), w: rnd(.5, 1.1), spin: rnd(-.025, .025) })),
   };
-  let model = null, auto = true, drag = null, raf = 0, last = null, lamps = "";
+  let model = null, auto = true, drag = null, raf = 0, last = null, lamps = "", cloud = OrbitalCloud.initial(), ratesAt = 0;
 
   const on = () => !$("classic").checked;
   const isStill = () => reduced.matches || !$("motion").checked || !!App.staleSince;
@@ -25,8 +25,7 @@
   }
 
   function makeOrb(row, i) {
-    const n = Object.assign(P.orb(row.id), { glow: 0, pull: 0, orbit: i * 1.7, hit: -99, sending: false, hue: HUES[i % HUES.length],
-      cloud: seeded(300, () => { const d = Math.abs(rnd(-1, 1) * rnd(0, 1)), t = rnd(0, TAU); return [Math.cos(t) * d * 52, Math.sin(t) * d * 42, rnd(.5, 1.5)]; }) });
+    const n = Object.assign(P.orb(row.id), { glow: 0, pull: 0, orbit: i * 1.7, hit: -99, done: -99, burstCount: 0, dots: [], sending: false, hue: HUES[i % HUES.length] });
     const place = stored()[row.id];
     if (place) Object.assign(n, { hx: place[0], hy: place[1], pinned: true });
     return n;
@@ -45,7 +44,7 @@
   function update() {
     if (!App.loaded) return;
     const next = M.build(App, providers), events = M.packets(model, next);
-    model = next;
+    model = next; ratesAt = App.limitsAt / 1000;
     const known = new Map(scene.nodes.map((n) => [n.id, n])), count = scene.nodes.length;
     scene.nodes = next.nodes.map((row, i) => known.get(row.id) || makeOrb(row, i));
     const fresh = scene.nodes.filter((n) => !known.has(n.id));
@@ -59,6 +58,10 @@
     if (fresh.length || count !== scene.nodes.length) auto = true;
     for (const e of events) {
       const n = scene.nodes.find((o) => o.id === e.id);
+      if (e.type === "burst") {   // Leaves with the result, one second after the orb starts to gather it.
+        n.burstCount = clamp(Math.round(n.row.average || 0), 8, 48); n.done = scene.time + MapLight.GATHER;
+        continue;
+      }
       n.sending = e.type === "send";
       n.hit = scene.time + (n.sending ? 0 : MapLight.GATHER);       // A packet in lands one second later.
       if (n.sending) scene.hub.until = scene.time + 3.5;
@@ -72,6 +75,16 @@
     redraw();
   }
 
+  // Particles around the PCs, with the same rule as the classic view: about one per piece a second while
+  // it writes, held for 30 s, then fewer and slower. Decoration only.
+  function particles(dt, still) {
+    const pcs = scene.nodes.filter((n) => n.row.kind === "pc"), states = { working: "active", offline: "offline" };
+    const satellites = pcs.map((n) => ({ id: n.id, r: P.ORB_R, state: states[n.row.status] || "idle",
+      tps: n.row.live ? n.row.live.pieces_per_sec : n.row.tps }));
+    cloud = OrbitalCloud.step(cloud, { width: scene.w, satellites }, { now: performance.now() / 1000, at: ratesAt, dt, still });
+    pcs.forEach((n, i) => { n.dots = still ? [] : OrbitalCloud.dots(cloud, satellites[i], 1.2); });
+  }
+
   function step(dt, still) {
     scene.still = still;
     if (!still) scene.time += dt;
@@ -81,9 +94,9 @@
       n.note = note(n, n.row, now);
       n.glow = still ? +working : ease(n.glow, working && !(age < 0 && !n.sending) ? 1 : 0, dt, 4);
       n.pull = still ? +working : ease(n.pull, working || inFlight ? 1 : 0, dt, 3);
-      const speed = n.row.live ? n.row.live.pieces_per_sec : n.row.tps;   // Live while writing, else measured.
-      if (!still) n.orbit += Orbital.omega(speed) * dt * 2;            // Unknown rate: no movement.
+      if (!still) n.orbit += Orbital.omega(n.row.tps) * dt * 2;   // Unknown rate: no movement.
     }
+    particles(dt, still);
     const hub = scene.hub;
     hub.glow = ease(hub.glow, !still && scene.time < hub.until && scene.time > hub.until - 1.6 ? 1 : 0, dt, 4);
     hub.turn = still ? hub.step * TAU / 6 : ease(hub.turn, hub.step * TAU / 6, dt, 2.6);
@@ -138,6 +151,7 @@
   async function livePoll() {
     if (!visible() || !model || !model.nodes.some((n) => n.kind === "pc" && n.status === "working")) return;
     const found = await api("/nodes").catch(() => null);
+    if (found) ratesAt = performance.now() / 1000;
     for (const node of found || []) {
       const orbNow = scene.nodes.find((n) => n.id === node.node_id);
       if (orbNow) orbNow.row.live = node.live || null;

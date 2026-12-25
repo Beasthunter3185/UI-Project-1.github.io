@@ -3,6 +3,12 @@
   const STAGES = ["FAN_OUT", "ISOLATE", "RUN", "GOVERN", "TRACE", "REACH"];
   const rate = (row) => (typeof row.tokens_per_sec === "number" ? row.tokens_per_sec : null);
 
+  // A finished call's own average speed. Only what was measured; else null.
+  function callSpeed(usage) {
+    const { output_tokens: tokens, duration_seconds: seconds } = usage || {};
+    return tokens > 0 && seconds > 0 ? tokens / seconds : null;
+  }
+
   // Which orb an action item belongs to. Anything that is about a run goes to the coordinator.
   function ownerOf(item) {
     if (item.trigger === "reenter_key") return item.ref || "hub";
@@ -38,7 +44,8 @@
       const tasks = leased.filter((t) => (t.provider_id || t.claimed_by) === r.id).map((t) => ({
         id: t.task_id, role: t.role || "task", loop: (t.payload && t.payload.sub_loop_id) || null,
         stage: t.stage, claimedAt: t.claimed_at }));
-      return { ...r, tasks, status: statusOf(r, tasks), tps: rate(r.source), live: r.source.live || null };
+      return { ...r, tasks, status: statusOf(r, tasks), tps: rate(r.source), live: r.source.live || null,
+        average: callSpeed(r.source.last_usage) };
     });
     // Up to three lamps: the stages of the tasks running now, else the run's own stage.
     let lamps = [...new Set(leased.map((t) => STAGES.indexOf(t.stage)).filter((i) => i >= 0))].slice(0, 3);
@@ -46,9 +53,10 @@
       lamps = [STAGES.indexOf(state.run.stage)];
     }
     // Finished tasks and who ran them, so a task quicker than one poll still sends its packet.
-    const done = new Map(all.filter((t) => t.status === "done" || t.status === "failed")
+    const ended = (...states) => new Map(all.filter((t) => states.includes(t.status))
       .map((t) => [t.task_id, t.provider_id || t.claimed_by]));
-    return { runId: state.run ? state.run.run_id : null, nodes, items, lamps, done };
+    return { runId: state.run ? state.run.run_id : null, nodes, items, lamps,
+      done: ended("done", "failed"), finished: ended("done") };
   }
 
   // What changed between two polls: a task picked up is a packet in, a task let go is a packet out.
@@ -62,11 +70,13 @@
       const has = new Set(n.tasks.map((t) => t.id));
       const quick = [...after.done].some(([id, owner]) => owner === n.id && !before.done.has(id) && !had.has(id));
       if (quick || [...had].some((id) => !has.has(id))) out.push({ id: n.id, type: "send" });
+      // Only a cloud model's completed task ends in a burst, never a released or failed one.
+      if (n.kind === "cloud" && [...after.finished].some(([id, owner]) => owner === n.id && !before.finished.has(id))) out.push({ id: n.id, type: "burst" });
       if ([...has].some((id) => !had.has(id))) out.push({ id: n.id, type: "receive" });
     }
     return out;
   }
 
-  const api = { build, packets, ownerOf, STAGES };
+  const api = { callSpeed, build, packets, ownerOf, STAGES };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.MapModel = api;
 })(typeof window !== "undefined" ? window : globalThis);

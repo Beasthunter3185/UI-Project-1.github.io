@@ -29,6 +29,13 @@ const done = M.build(state([task("a", "done", "pc")]), providers);
 assert.deepStrictEqual(M.packets(busy, done), [{ id: "pc", type: "send" }]);
 assert.deepStrictEqual(M.packets(idle, done), [{ id: "pc", type: "send" }]);   // Quicker than one poll.
 assert.deepStrictEqual(M.packets(done, done), []);
+// Only a cloud model bursts, and only for a completed task.
+const cloudTask = (status) => M.build(state([task("c", status, "coordinator-cloud", { provider_id: "g" })]), providers);
+assert.deepStrictEqual(M.packets(cloudTask("leased"), cloudTask("done")), [{ id: "g", type: "send" }, { id: "g", type: "burst" }]);
+assert.deepStrictEqual(M.packets(cloudTask("leased"), cloudTask("failed")), [{ id: "g", type: "send" }]);
+assert.deepStrictEqual(M.packets(cloudTask("leased"), cloudTask("queued")), [{ id: "g", type: "send" }]);
+assert.strictEqual(M.callSpeed({ output_tokens: 90, duration_seconds: 3 }), 30);
+assert.strictEqual(M.callSpeed({ output_tokens: 90, duration_seconds: null }), null);
 const elsewhere = M.build({ ...state([]), others: [task("z", "leased", "pc")] }, providers);
 assert.strictEqual(elsewhere.nodes[0].status, "working");                       // A run that is not on show.
 
