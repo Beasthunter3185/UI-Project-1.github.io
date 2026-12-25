@@ -10,12 +10,18 @@
     const busy = !!last && (last.status === "queued" || last.status === "running");
     return { busy, done: !!last && last.status === "done", canPublish: !busy && !!part.github };
   }
+  // Before a request is even made: is the saved folder one the running publisher can see?
+  function folderNote(repo, folders) {
+    if (!repo || !folders) return "";
+    return folders.includes(repo.root_path) ? `The publisher sees the folder ${repo.root_path}.`
+      : `The publisher does not see a git repo called ${repo.root_path}. It sees: ${folders.join(", ") || "none"}.`;
+  }
   const link = (url) => (/^https:\/\/github\.com\/[\w./-]+\/pull\/\d+$/.test(url || "") ? url : null);
-  const pure = { badge, partState, link };
+  const pure = { badge, partState, folderNote, link };
   if (typeof module !== "undefined" && module.exports) { module.exports = pure; return; }
 
   // --- browser only ------------------------------------------------------------
-  let repos = [];
+  let repos = [], folders = null;
   const say = (text, bad) => { $("ghMsg").textContent = text; $("ghMsg").className = bad ? "err" : "muted"; };
   const chosen = () => repos.find((r) => r.repo_id === $("ghRepo").value);
 
@@ -25,8 +31,18 @@
     $("ghUrl").value = (r && r.url) || ""; $("ghBranch").value = r ? r.default_branch : "main";
     for (const id of ["ghName", "ghFolder", "ghBranch"]) $(id).disabled = !!r;  // Fixed once saved.
     $("ghCheck").disabled = !r || !r.url;
-    say("");
+    $("ghRemove").disabled = !r;
+    say(folderNote(r, folders));
   }
+
+  // Only the entry in the list: no folder and nothing on GitHub is touched.
+  const removeRepo = () => act($("ghRemove"), async () => {
+    const r = chosen();
+    if (!confirm(`Remove ${r.name} from this list? The folder on the PC and the repo on GitHub stay as they are.`)) return;
+    await api(`/repos/${encodeURIComponent(r.repo_id)}`, { method: "DELETE" });
+    fillRepos(await api("/repos"));
+    say(`Removed ${r.name}. You can add it again with the right folder.`);
+  });
 
   function fillRepos(list) {
     repos = list;
@@ -55,7 +71,7 @@
   async function act(button, work) {
     button.disabled = true;
     try { await work(); } catch (err) { say(err.message, true); }
-    button.disabled = false;
+    button.disabled = button.id === "ghRemove" ? !chosen() : false;
     await loadGithub();
   }
 
@@ -107,6 +123,7 @@
     if (!$("github").open) return;
     try {
       const [view, list] = await Promise.all([api("/publish"), api("/repos")]);
+      folders = view.folders || null;
       fillRepos(list);
       $("ghState").textContent = badge(view);
       renderIf("ghReady", [view.ready, view.jobs.map((j) => [j.task_id, j.status])], () => $("ghReady").replaceChildren(
@@ -119,7 +136,7 @@
   }
 
   $("ghPick").onclick = () => pickFolder().catch((err) => say(err.message, true)); $("ghPick").disabled = !Folders.supported; $("ghPick").title = Folders.supported ? "" : Folders.WHY_NOT;
-  $("ghRepo").onchange = pickRepo; $("ghSave").onclick = saveRepo; $("ghCheck").onclick = checkRepo;
+  $("ghRepo").onchange = pickRepo; $("ghSave").onclick = saveRepo; $("ghCheck").onclick = checkRepo; $("ghRemove").onclick = removeRepo;
   $("github").ontoggle = loadGithub;
   root.loadGithub = loadGithub;
 })(typeof window !== "undefined" ? window : globalThis);

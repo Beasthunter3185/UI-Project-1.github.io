@@ -63,6 +63,25 @@ def jobs(conn, limit: int = 20) -> list[Job]:
         "SELECT * FROM publish_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,))]
 
 
+def explain(conn, found: list[Job], folders: list[str] | None) -> list[Job]:
+    """Says why a queued request waits. folders: what the running publisher offers, None if none runs."""
+    wanted = dict(conn.execute("SELECT j.job_id, r.root_path FROM publish_jobs j JOIN repos r USING (repo_id) "
+                               "WHERE j.status = 'queued'").fetchall())
+    for job in found:
+        if job.status != "queued":
+            continue
+        folder = wanted.get(job.job_id)
+        if folder is None:
+            job.message = "Its repo was removed, so nothing will come of it."
+        elif folders is None:
+            job.message = "Waiting: Agent Publisher is not running. Open it and press Start."
+        elif folder not in folders:
+            seen = ", ".join(folders[:12]) or "no repos at all"
+            job.message = (f"Waiting: the publisher is running but finds no git repo called '{folder}' in its "
+                           f"repo folder. It sees: {seen}.")
+    return found
+
+
 def _add(conn, kind: str, repo, **extra) -> Job:
     github = github_name(repo["url"])
     if github is None:

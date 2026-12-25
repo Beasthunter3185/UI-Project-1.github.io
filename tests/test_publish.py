@@ -255,3 +255,28 @@ assert(G.badge({ configured: false }).includes("PUBLISHER_AUTH_TOKEN") && G.badg
     asset = Path(__file__).resolve().parents[1] / "dashboard" / "github.js"
     done = subprocess.run(["node", "-e", script, str(asset)], capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr
+
+
+def test_a_waiting_request_says_why(client, app):
+    wrong = register(client, "wrong-folder", url=URL)
+    client.post("/publish/check", json={"repo_id": wrong}, headers=DASH).raise_for_status()
+
+    def message():
+        return client.get("/publish", headers=DASH).json()["jobs"][0]["message"]
+
+    assert "not running" in message()
+    claim = lambda *names: client.post("/publisher/claim", json={"folders": list(names)}, headers=PUB).json()["job"]
+    assert claim("demo", "other") is None
+    assert "no git repo called 'wrong-folder'" in message() and "demo, other" in message()
+    assert client.get("/publish", headers=DASH).json()["folders"] == ["demo", "other"]
+    app.state.publisher_seen -= 60  # It stopped: what it saw then says nothing now.
+    assert client.get("/publish", headers=DASH).json()["folders"] is None and "not running" in message()
+    # Fixing the folder afterwards is enough: the same request is then taken.
+    assert claim("wrong-folder")["kind"] == "check"
+
+
+def test_a_removed_repo_leaves_no_puzzle(client):
+    repo_id = register(client, "gone", url=URL)
+    client.post("/publish/check", json={"repo_id": repo_id}, headers=DASH).raise_for_status()
+    assert client.delete(f"/repos/{repo_id}", headers=DASH).status_code == 204
+    assert "removed" in client.get("/publish", headers=DASH).json()["jobs"][0]["message"]
