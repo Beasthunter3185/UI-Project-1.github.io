@@ -7,7 +7,7 @@ import asyncio
 import logging
 import time
 
-from . import (actions, artifacts, hierarchy, leases, outcomes, providers, reports, routing,
+from . import (handoff_notes, actions, artifacts, hierarchy, leases, outcomes, providers, reports, routing,
                runtime_keys, usage_store)
 from .cloud_io import ParentUnavailable, parent_output as _parent_output, store as _store
 from .loop_schema import Trigger
@@ -116,13 +116,18 @@ async def _execute(app, task, lease, provider) -> None:
         return await asyncio.to_thread(_step, database, move)
 
     review = task.payload.get("review") is True
+
+    def prepare():
+        with database.transaction() as conn:
+            return handoff_notes.prepare(conn, app.state.runs_root, task)
+
     try:
         await advance(Stage.ISOLATE)
         work = ""
         if review and task.parent_task_id:
             work = await asyncio.to_thread(_parent_output, app, task)
-        prompt = build_prompt(task.payload["prompt"], task.payload.get("critique"),
-                              review, work)
+        sent = (await asyncio.to_thread(prepare)).payload
+        prompt = build_prompt(sent["prompt"], sent.get("critique"), review, work)
         await advance(Stage.RUN)
         try:  # Re-checked at execution: the policy or the task's model may have changed.
             providers.check_free_only(provider["free_only"], provider["kind"], task.model)

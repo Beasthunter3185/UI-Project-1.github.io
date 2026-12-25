@@ -9,7 +9,7 @@ from coordinator.gate_models import CheckResult, RepoAssignment
 from coordinator.loop_schema import DEFAULT_SUB_LOOP, ProgressReport
 from coordinator.models import Stage, Task
 
-from . import checks, edits
+from . import checks, edits, notes
 from .paths import UnsafePath, inside
 from .schemas import TaskPayload
 from .worktrees import Worktree
@@ -52,6 +52,9 @@ class RepoTask:
         """The file list, plus the content of files the task names or this branch changed."""
         files, tree = self.tree.tracked(), self.tree
         self.base_files = tree.tracked(tree.base_sha)
+        sections = [*(self.payload.depends_on or []), self.payload.sub_loop_id]
+        noted = [text for s in sections if s and (text := notes.read(tree.path, s))]
+        known = {f for text in noted for f in notes.listed(text)}
         asked = f"{self.payload.prompt}\n{self.payload.critique or ''}".lower()
         changed = set(re.findall(r"^\+\+\+ b/(.+?)\t?$", tree.diff("HEAD"), re.M))
 
@@ -61,7 +64,7 @@ class RepoTask:
 
         out, left = "", MAX_CONTEXT
         for path in sorted(files, key=lambda p: (p not in changed, p not in self.allowed)):
-            if path not in changed and path not in self.allowed and not named(path):
+            if path not in changed and path not in self.allowed and path not in known and not named(path):
                 continue
             try:
                 text = inside(tree.path, path).read_text(encoding="utf-8")
@@ -74,7 +77,10 @@ class RepoTask:
             out += f"\n\n=== FILE: {path} ===\n{text.rstrip()}\n=== END FILE ==="
         listed = "\n".join(files[:MAX_LISTED])
         more = f"\n(and {len(files) - MAX_LISTED} more)" if len(files) > MAX_LISTED else ""
-        return f"\n\nFiles in the repository:\n{listed}{more}{out}"
+        about = "".join(f"\n\n{text.strip()}" for text in noted)
+        if about:
+            about = "\n\nNotes on the sections you build on:" + about
+        return f"{about}\n\nFiles in the repository:\n{listed}{more}{out}"
 
     async def prompt(self) -> str:
         scope = ""
@@ -100,6 +106,7 @@ class RepoTask:
         staged = self.tree.staged()
         self._check_scope(staged)  # What git would really commit, whatever the answer said.
         self.changed = staged if self.allowed else None
+        notes.write(self.tree.path, self.payload.sub_loop_id, self.payload.goal or self.task.topic, staged)
         head = self.tree.commit(f"{self.task.topic[:60]} (attempt {self.task.attempt})")
         if head is None:
             raise NotVerified("your answer did not change anything")
