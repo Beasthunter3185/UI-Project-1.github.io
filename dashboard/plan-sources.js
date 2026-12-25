@@ -19,7 +19,7 @@
     if (l.status === "failed") return ["Could not read file names: " + l.reason, true];
     const hours = Math.floor((now / 1000 - l.finished_at) / 3600);
     const age = hours < 1 ? "just now" : hours < 48 ? hours + " h ago" : Math.floor(hours / 24) + " days ago";
-    return [`Starts from ${from} at ${l.sha.slice(0, 10)}, ${l.total} files, read ${age}.`
+    return [`Starts from the newest commit of ${from}, read again when you freeze. Last read ${age}: ${l.sha.slice(0, 10)}, ${l.total} files.`
       + (l.complete ? "" : " Only some of the names were kept."), false];
   }
 

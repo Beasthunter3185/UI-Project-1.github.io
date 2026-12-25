@@ -56,7 +56,7 @@ def _names(row) -> dict | None:
         return None
     paths = json.loads(row["paths"])
     return {"sha": row["sha"], "paths": paths, "complete": len(paths) == row["total"],
-            "total": row["total"]}
+            "total": row["total"], "finished_at": row["finished_at"]}
 
 
 def names(conn, repo_id: str, ref: str) -> dict | None:

@@ -99,8 +99,10 @@ PC, and cloud reviewers need `allow_cloud_review`.
   off). The approval card names new files too. Names use at most a quarter of a prompt and only spare room.
 - When a plan is written, the model gets codes (`m1`, `m2`) for models that pass `hierarchy.check` for that role in
   every repo of the plan. Other codes are dropped. `suggestions` on the message does nothing until you press Use it.
-- Hand-off creates one run per repo, each with its own approval. A run starts from the commit whose names were
-  read, else from `base_ref`. If one run is refused, the others stay, and handing off again makes only the missing
+- Hand-off creates one run per repo, each with its own approval. Adding a
+  repo and freezing the plan ask for its file names by themselves. A run starts from the commit of a reading made
+  after the freeze and at most 10 minutes old, so new commits count; without one the PC takes the newest commit of
+  `base_ref` as it starts. If one run is refused, the others stay, and handing off again makes only the missing
   ones. The plan can be edited again only when every run of it was rejected.
 
 ### The Plan tab (`dashboard/plan-chat.js`, `plan-draft.js`, `plan-models.js`)
