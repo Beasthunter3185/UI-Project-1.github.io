@@ -53,9 +53,12 @@ def packages() -> None:
 def check_packages() -> None:
     """The setup's own Python loads what the tools need. mcp uses pywin32, whose files lie apart."""
     run(BUILD / "runtime" / "python.exe", "-c",
-        "import pydantic, httpx, cryptography, httpx2, win32api\n"
+        "import pydantic, httpx, cryptography, httpx2\n"
         "from mcp import Client\nfrom mcp.client.stdio import stdio_client\n"
-        "from mcp.client.streamable_http import streamable_http_client")
+        "from mcp.client.streamable_http import streamable_http_client\n"
+        # mcp only sets these to None if they do not load. It imports pywintypes first, which finds
+        # the DLL that win32api needs; importing win32api first always fails in this folder layout.
+        "import pywintypes, win32api, win32con, win32job")
 
 
 def app() -> None:
