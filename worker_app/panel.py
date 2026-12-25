@@ -18,9 +18,10 @@ from worker_node.paths import repo_folders
 from worker_node.profiler import _hardware
 
 from . import VERSION, pairing, setup_steps, windows
+from .tool_setup import ToolSetup
 
 PAGES = {"/": ("panel.html", "text/html"), "/panel.css": ("panel.css", "text/css"),
-         "/panel.js": ("panel.js", "application/javascript")}
+         "/panel.js": ("panel.js", "application/javascript"), "/tools.js": ("tools.js", "application/javascript")}
 _FIELDS = {"node_id", "default_model", "context_tokens", "repos_root", "allow_checks", "hours",
            "pause_on_battery", "yield_gpu"}
 
@@ -28,6 +29,7 @@ _FIELDS = {"node_id", "default_model", "context_tokens", "repos_root", "allow_ch
 class Panel:
     def __init__(self, store, supervisor):
         self.store, self.supervisor, self.work = store, supervisor, setup_steps.Work()
+        self.tools = ToolSetup(store, lambda: supervisor.update(restart=True))
         self.secret, self._cookie, self._links = secrets.token_urlsafe(32), secrets.token_urlsafe(32), {}
         self.hardware = _hardware().model_dump(mode="json")
         self.pairing, self._slow, self._slow_at, self._picking = "", {}, 0.0, threading.Lock()
@@ -134,7 +136,8 @@ class Panel:
                 "code": pairing.code(self.store), "pairing": self.pairing,
                 "running": self.supervisor.running, "refused": self.supervisor.refused,
                 "worker": self.supervisor.state, "work": {"text": self.work.text, "running": self.work.running},
-                "autostart": windows.autostart(), "installed": windows.launcher() is not None}
+                "autostart": windows.autostart(), "installed": windows.launcher() is not None,
+                "tools": self.tools.state()}
 
     # --- what the page can do ---
     def actions(self) -> dict:
@@ -143,7 +146,7 @@ class Panel:
                 "/autostart": lambda v: windows.set_autostart(v.get("on") is True),
                 "/install": lambda v: self.work.install(str(v.get("program"))),
                 "/pull": lambda v: self.work.pull(self.store.choices.ollama_url, str(v.get("model"))),
-                "/choose-folder": self._choose_folder,
+                "/choose-folder": self._choose_folder, **self.tools.actions(),
                 "/log": lambda v: {"lines": self.supervisor.log_tail()}}
 
     def _ask(self, values: dict) -> None:

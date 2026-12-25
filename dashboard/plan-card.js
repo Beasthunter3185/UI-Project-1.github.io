@@ -21,6 +21,7 @@
       about.push("Repo " + repo.name + ", starting from " + (/^[0-9a-f]{40,}$/.test(repo.base_ref) ? "commit " + repo.base_ref.slice(0, 10) : repo.base_ref));
       about.push("Checks: " + repo.checks.map((c) => c.name + (c.required ? "" : " (optional)")).join(", ")
         + ". They run code a model wrote, on your PC.");
+      if ((repo.tools || []).length) about.push("Tools: " + repo.tools.map((t) => t.name + (t.sends_out ? " (questions go to " + (t.where || "an unknown place") + ")" : "")).join(", ") + ".");
       if (repo.allow_test_edits) about.push("Existing tests and check settings may be changed.");
     } else if (known) about.push("No repo: the agents write text only and run no checks.");
     else about.push("This coordinator does not report the repo, checks and models. Open the run to see them.");

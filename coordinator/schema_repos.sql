@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS repos (
     url                TEXT,                        -- where the publisher may push agent/ branches
     default_branch     TEXT NOT NULL,
     allow_cloud_review INTEGER NOT NULL DEFAULT 0,  -- 1: diffs may be sent to a cloud reviewer
-    created_at         REAL NOT NULL
+    created_at         REAL NOT NULL,
+    tools              TEXT NOT NULL DEFAULT '[]'   -- JSON list of tool ids that are switched on
 );
 
 -- One row per check of a task attempt. output is shortened and redacted before it gets here.

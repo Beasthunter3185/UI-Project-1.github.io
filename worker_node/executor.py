@@ -11,7 +11,7 @@ from coordinator.prompting import NO_VERDICT, build_prompt, judge, verdict_quest
 from coordinator.role_models import is_cloud_model
 from coordinator.usage import Completion
 
-from . import listing, live_report, lookups, replies
+from . import listing, live_report, lookups, replies, tools
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .jobs import Job, Jobs
@@ -48,6 +48,7 @@ class Executor:
         self.answers = Answers(jobs, settings.output_dir / "answers")
         self._outages: dict[str, int] = {}
         self.looks = lookups.Kept()
+        self.tools = tools.load(settings.tools_file)
 
     def choose_model(self, payload: TaskPayload) -> str:
         """The task's model, else this PC's default, which the coordinator cannot check."""
@@ -132,14 +133,17 @@ class Executor:
             prompt = build_prompt(await work.prompt(), payload.critique, False, "")
             # Not the whole prompt: it shows this branch, which the same answer may have changed.
             question = [payload.prompt, payload.critique, work.allowed, work.tree.base_sha]
+            box = tools.ToolBox(self.tools, self.settings.tool_keys_by_id(), repo.tools)
             looks = self.looks.get(key(task.task_id, task.failures, model, *question),
-                                   self.settings.context_tokens, prompt)
+                                   self.settings.context_tokens, prompt + box.offer())
+            looks.offer = box.offer()
 
             async def ask(extra: str, asked: list) -> str:
                 self.jobs.check(job)  # Lease and compute, before every round.
                 return await self._answer(job, task, prompt + extra, model, *question,
                                           *([asked] if asked else []))
-            response = await lookups.converse(looks, work.tree, ask, PromptTooLong)
+            response = await lookups.converse(looks, work.tree, ask, PromptTooLong, box,
+                                              lambda: self.jobs.check(job))
             work.shown |= looks.shown
             self.jobs.check(job)
             await self._report_usage(job, response)

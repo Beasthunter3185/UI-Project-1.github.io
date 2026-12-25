@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from .names import BranchName, RepoRef, is_reserved_name
+from .tool_ids import StoredTools, ToolId
 
 CheckName = Literal["pytest", "node-check", "ruff", "svg-build"]
 CheckStatus = Literal["passed", "failed", "timeout", "error"]
@@ -51,11 +52,13 @@ class RepoUpdate(_Strict):
 
     allow_cloud_review: bool | None = None
     url: RepoUrl | None = None
+    tools: list[ToolId] | None = Field(default=None, max_length=20)
 
 
 class Repo(RepoCreate):
     repo_id: str
     created_at: float
+    tools: StoredTools = Field(default_factory=list)  # Switched on for new runs.
 
 
 class CheckSpec(_Strict):
@@ -88,6 +91,7 @@ class RepoAssignment(BaseModel):
     worktree_path: str  # Relative to the worker's worktrees root.
     policy: StopHookPolicy
     allowed_files: list[str] | None = None  # None: no limit (file_scope.py).
+    tools: list[str] = Field(default_factory=list)  # Ids it may use, if installed there (tools.py).
 
 
 class CheckResult(_Strict):

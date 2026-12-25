@@ -24,6 +24,7 @@ worker cannot connect.
 | `HEARTBEAT_SECONDS` | no | `20` | Must be shorter than the lease TTL |
 | `LEASE_TTL_SECONDS` | no | `60` | At most 60 |
 | `WORKER_REPOS_ROOT` | for repo tasks | | Full path of a folder whose subfolders are git repositories |
+| `WORKER_TOOLS_FILE`, `WORKER_TOOL_KEYS` | no | | Tools for repo tasks (`docs/tools.md`); the Worker app sets both |
 | `WORKER_ALLOW_CHECKS` | for repo tasks | `0` | `1` lets the stop_hook checks run on this PC. Read "Repo tasks" first |
 
 Use plain HTTP only over Tailscale, which encrypts the traffic.
@@ -117,6 +118,7 @@ separate Windows user that can only reach the repositories.
   times. It sees only files git tracks in that repo, and it cannot run or change anything this way.
   Results use the model's context: set `WORKER_CONTEXT_TOKENS`, because without it the worker offers
   this only when the prompt is short.
+- Tools you installed and switched on for the repo are asked in the same way (`docs/tools.md`).
 - A model that answers without the required file blocks is asked once more. An answer that still
   cannot be used stays in `output/rejected/` on this PC.
 - `pytest` and `ruff` must be installed for the Python that runs the worker, along with whatever

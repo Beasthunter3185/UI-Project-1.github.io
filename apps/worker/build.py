@@ -39,7 +39,8 @@ def runtime() -> None:
     zipfile.ZipFile(file).extractall(BUILD / "runtime")
     short = "python" + "".join(PYTHON.split(".")[:2])
     # With this file, Python looks nowhere else: no user packages, no environment variables.
-    (BUILD / "runtime" / f"{short}._pth").write_text(f"{short}.zip\n.\n..\\app\n..\\packages\n")
+    (BUILD / "runtime" / f"{short}._pth").write_text(
+        f"{short}.zip\n.\n..\\app\n..\\packages\n..\\packages\\win32\n..\\packages\\win32\\lib\n")
 
 
 def packages() -> None:
@@ -47,6 +48,14 @@ def packages() -> None:
     run(sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--no-compile",
         "--target", BUILD / "packages", "--only-binary=:all:", "--python-version", version,
         "--platform", "win_amd64", "-r", HERE / "requirements.txt")
+
+
+def check_packages() -> None:
+    """The setup's own Python loads what the tools need. mcp uses pywin32, whose files lie apart."""
+    run(BUILD / "runtime" / "python.exe", "-c",
+        "import pydantic, httpx, cryptography, httpx2, win32api\n"
+        "from mcp import Client\nfrom mcp.client.stdio import stdio_client\n"
+        "from mcp.client.streamable_http import streamable_http_client")
 
 
 def app() -> None:
@@ -71,6 +80,7 @@ def main() -> None:
     DIST.mkdir(exist_ok=True)
     runtime()
     packages()
+    check_packages()
     app()
     for name, source in (("Worker", HERE), ("Publisher", ROOT / "apps" / "publisher")):
         run(CSC, "/nologo", "/target:winexe", "/optimize+", "/warnaserror+", f"/out:{BUILD / name}.exe",

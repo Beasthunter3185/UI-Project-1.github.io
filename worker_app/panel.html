@@ -59,8 +59,29 @@
   </section>
 
   <div class="row"><button id="save" class="primary">Save</button> <span id="saved" class="muted" role="status"></span></div>
+
+  <section>
+    <h2>6. Tools (optional)</h2>
+    <p class="muted">Things an agent may look up while it works on a repo. They are stored at once, and used only after you switch them on for a repo in the dashboard.</p>
+    <div id="tools"></div>
+    <details id="docs"><summary>Add documentation lookup</summary>
+      <p class="muted">Finds current documentation of public libraries through Context7, a free online service. The library's name and a short question leave this PC. It works without a key; a free key from context7.com allows more questions.</p>
+      <label>Key (optional) <input id="docsKey" type="password" autocomplete="off" maxlength="400" /></label>
+      <button id="docsAdd">Add documentation lookup</button>
+    </details>
+    <details><summary>Add another tool</summary>
+      <p class="muted">Any MCP server. A program runs under your Windows account and can do what you can do, so add only ones you trust.</p>
+      <label>Name <input id="toolName" maxlength="30" /></label>
+      <label>Web address, or the program with its arguments <input id="toolTarget" maxlength="500" placeholder="https://example.com/mcp" /></label>
+      <label>Key (optional) <input id="toolKey" type="password" autocomplete="off" maxlength="400" /></label>
+      <label>Name of the key, only if the tool's instructions give one <input id="toolKeyName" maxlength="60" placeholder="Authorization" /></label>
+      <button id="toolLook">See what it can do</button>
+      <div id="toolFound" hidden><div id="toolList"></div><button id="toolAdd" class="primary">Add with the ticked functions</button></div>
+    </details>
+    <p id="toolNote" class="muted" role="status"></p>
+  </section>
   <details id="logs"><summary>Log</summary><pre id="log"></pre></details>
   <p class="muted">You can close this window. The worker keeps running. Version <span id="version"></span></p>
-  <script src="/panel.js"></script>
+  <script src="/panel.js"></script><script src="/tools.js"></script>
 </body>
 </html>

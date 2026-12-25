@@ -57,7 +57,9 @@ class Agent:
         """Retry until registered. Registration always leaves compute OFF."""
         self.jobs.compute_enabled = False
         self.jobs.cancel_all("registering")
-        self._hardware = (await build_profile(self.runner)).model_dump(mode="json")
+        profile = await build_profile(self.runner)
+        profile.tools = [t.public() for t in self.executor.tools]
+        self._hardware = profile.model_dump(mode="json")
         delay = 1.0
         while True:
             try:

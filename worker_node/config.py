@@ -1,5 +1,6 @@
 """Environment configuration. The token is a SecretStr so it is never logged."""
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -33,10 +34,28 @@ class WorkerSettings(BaseModel):
     # checks, which execute code a model wrote (checks.py).
     repos_root: Path | None = None
     allow_checks: bool = False
+    # Tools (tools.py): the owner's list, and its keys as a JSON object {tool id: key}.
+    tools_file: Path | None = None
+    tool_keys: SecretStr | None = None
     # When to leave new work alone (load.py). Off unless set, as in Worker.exe.
     hours: str | None = None  # "22-7": from 22:00 until 07:00.
     pause_on_battery: bool = False
     yield_gpu: bool = False
+
+    def tool_keys_by_id(self) -> dict[str, str]:
+        found = json.loads(self.tool_keys.get_secret_value()) if self.tool_keys else {}
+        return {str(k): str(v) for k, v in found.items()}
+
+    @field_validator("tool_keys")
+    @classmethod
+    def json_object(cls, value):
+        try:
+            fits = value is None or isinstance(json.loads(value.get_secret_value()), dict)
+        except ValueError:
+            fits = False
+        if not fits:
+            raise ValueError("must be a JSON object")
+        return value
 
     @field_validator("hours")
     @classmethod
@@ -78,6 +97,8 @@ ENV_NAMES = {
     "hours": "WORKER_HOURS",
     "pause_on_battery": "WORKER_PAUSE_ON_BATTERY",
     "yield_gpu": "WORKER_YIELD_GPU",
+    "tools_file": "WORKER_TOOLS_FILE",
+    "tool_keys": "WORKER_TOOL_KEYS",
 }
 
 

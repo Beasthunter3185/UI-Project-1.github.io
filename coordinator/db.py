@@ -163,7 +163,7 @@ def approve_roles(conn, node_id: str, roles: list[str], now: float) -> None:
 
 def insert_run(conn, values: dict) -> None:
     policy = values.get("stop_hook_policy")
-    _insert(conn, "runs", {**values, "spec": json.dumps(values["spec"]),
+    _insert(conn, "runs", {**values, "spec": json.dumps(values["spec"]), "tools": json.dumps(values["tools"]),
                            "stop_hook_policy": json.dumps(policy) if policy else None})
 
 

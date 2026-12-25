@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS runs (
     max_rounds  INTEGER,                  -- caps max_retries (outcomes._retry_cap)
     stop_hook_policy TEXT,                -- JSON, gate_models.StopHookPolicy
     repo_node_id TEXT,                    -- the PC holding this run's branches
-    removed_at  REAL                      -- hidden and stopped by the operator (removal.py)
+    removed_at  REAL,                     -- hidden and stopped by the operator (removal.py)
+    tools       TEXT NOT NULL DEFAULT '[]'  -- JSON list, the repo's choice when it was made (tools.py)
 );
 
 CREATE TABLE IF NOT EXISTS tasks (

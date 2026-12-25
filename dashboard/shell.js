@@ -98,7 +98,7 @@
     if (App.staleSince) return;
     renderBlocked();
     if (!$("p-plan").hidden) loadPlan();
-    if (!$("p-deploy").hidden) loadGithub();
+    if (!$("p-deploy").hidden) { loadGithub(); loadTools(); }
     if (!$("p-nodes").hidden) loadPairing();
     await Promise.all([renderRuns(), loadNeeds(App.items), loadNotes()]).catch(() => {});
   }

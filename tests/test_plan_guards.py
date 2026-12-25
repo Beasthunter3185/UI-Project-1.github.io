@@ -180,7 +180,7 @@ def test_the_card_facts_name_the_repo_checks_and_models_in_order(env):
             {"sub_loop_id": "b", "goal": "g", "roles": ["developer"], "depends_on": ["a"]}]
     assert submit(client, run_id, {"run_id": run_id, "sub_loops": subs}).status_code == 201
     found = get(client, f"/runs/{run_id}/loop-schema")
-    assert found["repo"] == {"name": "r", "base_ref": "dev", "allow_test_edits": False,
+    assert found["repo"] == {"name": "r", "base_ref": "dev", "allow_test_edits": False, "tools": [],
                              "checks": [{"name": "pytest", "required": True}]}
     assert found["models"]["a"] == {
         "developer": ["ollama on the PC: qwen3:8b"], "tester": ["Groq: a", "ollama on the PC: default model"],
