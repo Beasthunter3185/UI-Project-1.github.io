@@ -50,7 +50,8 @@ It asks for the GitHub token and keeps it in memory only.
 
 ## Use it
 
-1. **Deploy > GitHub:** save the repo with its address, then press **Check connection**. This signs in for
+1. **Deploy > GitHub:** press **Choose folder** and pick the repo's own folder (Chrome or Edge, on the PC that
+   has it); the address, name and main branch are filled in. Or type them. Save, then press **Check connection**. This signs in for
    writing but sends nothing.
 2. Run a plan for that repo until it is completed.
 3. Under **Ready to publish**, press **Publish**. The result and the pull request link appear under

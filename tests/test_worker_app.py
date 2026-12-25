@@ -172,6 +172,17 @@ def test_bad_values_are_refused_and_not_saved(panel, store, tmp_path):
     assert not store.choices.paired and store.choices.node_id != "other"
 
 
+def test_choosing_a_folder_fills_in_the_one_around_a_repo(page, store, tmp_path, monkeypatch):
+    (tmp_path / "repos" / "demo" / ".git").mkdir(parents=True)
+    picked = [str(tmp_path / "repos" / "demo"), str(tmp_path / "repos"), ""]
+    monkeypatch.setattr(windows, "choose_folder", lambda start: picked.pop(0))
+    wanted = {"folder": str(tmp_path / "repos"), "repos": ["demo"]}
+    assert page.call("POST", "/choose-folder", {"start": ""})[1] == {**wanted, "inside": True}
+    assert page.call("POST", "/choose-folder", {})[1] == {**wanted, "inside": False}
+    assert page.call("POST", "/choose-folder", {})[1] == {"folder": ""}
+    assert store.choices.repos_root == ""  # Nothing is stored before Save.
+
+
 def test_environment_and_models(store, ollama):
     store.save(coordinator_url="http://127.0.0.1:9", default_model="m", repos_root="")
     store.new_token()

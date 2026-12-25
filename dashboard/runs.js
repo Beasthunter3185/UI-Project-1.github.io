@@ -33,5 +33,6 @@ async function renderRuns() {
   if (drawn.timeline === signature) return;
   drawn.timeline = signature;
   await buildTimeline(run);
+  SaveCode.show(run, timelineEntries);
   if (timelineEntries.some((e) => e.art && !e.result)) drawn.timeline = null;  // Try those again next time.
 }

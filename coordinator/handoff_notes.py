@@ -17,6 +17,8 @@ MAX_NOTES, MAX_PREVIOUS = 2_000, 8_000  # Characters, per earlier part and per p
 ASK = ("\n\nAnother part of this project depends on yours. After your answer, add a section that "
        f"starts with the line {HEADING} and lists, in a few short lines, the names and signatures "
        "it can call, file names, and anything still unfinished.")
+NAME_FILES = ("\n\nIf you write code, put each file in its own code block, with its complete content, and "
+              "write only the file's path on the line right above the block.")
 _NOTES = re.compile(r"^[#>*\s_`]*HANDOFF NOTES[\s*_`]*:[*_`]*", re.I | re.M)
 _PROBLEMS = re.compile(r"^[#>*\s_`]*PROBLEMS[\s*_`]*:[*_`]*", re.I | re.M)
 _VERDICT = re.compile(r"^[#>*\s_`]*VERDICT\b.*", re.I | re.M | re.S)
@@ -82,6 +84,8 @@ def prepare(conn, root: Path, task: Task | None) -> Task | None:
         subject = json.loads(parent["payload"]) if parent else {}
     prompt = payload["prompt"] + _earlier(conn, root, task, rows, subject.get("depends_on") or [])
     if not payload.get("review"):
+        if task.role == "developer":
+            prompt += NAME_FILES  # dashboard/code-files.js turns the blocks into files.
         mine = payload.get("sub_loop_id")
         if mine and any(mine in (json.loads(r["payload"]).get("depends_on") or []) for r in rows):
             prompt += ASK

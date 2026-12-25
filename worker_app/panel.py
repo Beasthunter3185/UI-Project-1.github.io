@@ -7,12 +7,14 @@ no website can reach it through the browser.
 
 import json
 import secrets
+import subprocess
 import threading
 import time
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from worker_node.paths import repo_folders
 from worker_node.profiler import _hardware
 
 from . import VERSION, pairing, setup_steps, windows
@@ -28,7 +30,7 @@ class Panel:
         self.store, self.supervisor, self.work = store, supervisor, setup_steps.Work()
         self.secret, self._cookie, self._links = secrets.token_urlsafe(32), secrets.token_urlsafe(32), {}
         self.hardware = _hardware().model_dump(mode="json")
-        self.pairing, self._slow, self._slow_at = "", {}, 0.0
+        self.pairing, self._slow, self._slow_at, self._picking = "", {}, 0.0, threading.Lock()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.server.daemon_threads = True
         self.port, self.quitting = self.server.server_port, threading.Event()
@@ -141,6 +143,7 @@ class Panel:
                 "/autostart": lambda v: windows.set_autostart(v.get("on") is True),
                 "/install": lambda v: self.work.install(str(v.get("program"))),
                 "/pull": lambda v: self.work.pull(self.store.choices.ollama_url, str(v.get("model"))),
+                "/choose-folder": self._choose_folder,
                 "/log": lambda v: {"lines": self.supervisor.log_tail()}}
 
     def _ask(self, values: dict) -> None:
@@ -166,6 +169,25 @@ class Panel:
             path.mkdir(parents=True, exist_ok=True)
         self.store.save(**changes)
         self.supervisor.update(restart=True)
+
+    def _choose_folder(self, values: dict) -> dict:
+        """Only fills in the field; nothing is stored before Save."""
+        if not self._picking.acquire(blocking=False):
+            raise ValueError("The folder window is already open. Look behind your other windows.")
+        try:
+            chosen = windows.choose_folder(str(values.get("start") or ""))
+        except subprocess.TimeoutExpired:
+            chosen = ""
+        finally:
+            self._picking.release()
+        return self._describe(Path(chosen)) if chosen else {"folder": ""}
+
+    @staticmethod
+    def _describe(folder: Path) -> dict:
+        """The worker needs the folder that holds the repos, so a repo itself means its parent."""
+        inside = (folder / ".git").exists() and folder.parent != folder
+        folder = folder.parent if inside else folder
+        return {"folder": str(folder), "inside": inside, "repos": repo_folders(folder)[:50]}
 
     def _pause(self, values: dict) -> None:
         self.store.save(paused=values.get("on") is True)

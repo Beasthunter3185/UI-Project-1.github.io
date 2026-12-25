@@ -39,6 +39,19 @@
     });
   }
 
+  // The picker tells only the folder's name, which is all the coordinator may know.
+  async function pickFolder() {
+    const dir = await Folders.pick("agent-repos", "read");
+    if (!dir) return;
+    const [config, origin, head] = await Promise.all(["config", "refs/remotes/origin/HEAD", "HEAD"].map((f) => Folders.read(dir, ".git/" + f)));
+    if (config === null) return say(`${dir.name} is not a git repo. Choose the repo's own folder, the one with your project in it.`, true);
+    const known = repos.find((r) => r.root_path === dir.name), facts = Folders.gitFacts(config, origin, head);
+    $("ghRepo").value = known ? known.repo_id : ""; pickRepo();
+    if (!known) { $("ghName").value = Folders.shortName(dir.name); $("ghFolder").value = dir.name; $("ghBranch").value = facts.branch; }
+    if (facts.url) $("ghUrl").value = facts.url;
+    say(!facts.url ? "This folder has no GitHub address yet. Enter it, then save." : known ? "Already saved. Press Check connection." : "Filled in. Check it, then save. It must lie directly in the repo folder of the PC that does the work.");
+  }
+
   async function act(button, work) {
     button.disabled = true;
     try { await work(); } catch (err) { say(err.message, true); }
@@ -105,6 +118,7 @@
     }
   }
 
+  $("ghPick").onclick = () => pickFolder().catch((err) => say(err.message, true)); $("ghPick").disabled = !Folders.supported; $("ghPick").title = Folders.supported ? "" : Folders.WHY_NOT;
   $("ghRepo").onchange = pickRepo; $("ghSave").onclick = saveRepo; $("ghCheck").onclick = checkRepo;
   $("github").ontoggle = loadGithub;
   root.loadGithub = loadGithub;

@@ -31,6 +31,8 @@ Copy `dist\CommandCenterSetup.exe` to the stick; it needs nothing else. Build it
 4. **Find it for me**, then **Ask to join**. Both screens show a code.
 5. In the dashboard, tab **Nodes**: compare the code, choose the PC's roles, let it join.
 6. Turn compute on for the PC in the dashboard.
+7. For work on repos: **Choose folder** in step 5 of the panel, tick the box below it, **Save**. Choose the
+   folder that holds your repos; if you choose a repo itself, the folder around it is used.
 
 Opening **Agent Worker** again brings the panel back. Closing the panel does not stop the worker; use
 **Pause this PC** for that. An update is the same setup again: a running task goes back in the queue

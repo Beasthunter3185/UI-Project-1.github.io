@@ -13,7 +13,12 @@
     return load.waiting ? ["Waiting", `No new work now: ${load.waiting}.`] : ["Ready for work", ""];
   }
   const pairingText = { rejected: "The request was rejected in the dashboard.", expired: "The code ran out after 15 minutes. Ask again.", unreachable: "The coordinator does not answer right now. Trying again." };
-  if (typeof module !== "undefined" && module.exports) { module.exports = { summary, pairingText }; return; }
+  // After "Choose folder": what the worker will find there.
+  function chosenText(r) {
+    const start = r.inside ? "That is a repo itself, so the folder around it is used. " : "";
+    return start + (r.repos.length ? `Repos found: ${r.repos.join(", ")}.` : "No git repos in it yet.") + " Press Save to use it.";
+  }
+  if (typeof module !== "undefined" && module.exports) { module.exports = { summary, pairingText, chosenText }; return; }
 
   const $ = (id) => document.getElementById(id);
   const CHECKS = ["pause_on_battery", "yield_gpu", "allow_checks"], TEXTS = ["hours", "repos_root", "context_tokens"];
@@ -93,6 +98,12 @@
     const body = { default_model: $("model").value };
     CHECKS.forEach((id) => { body[id] = $(id).checked; }); TEXTS.forEach((id) => { body[id] = $(id).value.trim(); });
     if (await act($("save"), "/save", body)) { dirty = false; $("saved").textContent = "Saved."; }
+  };
+  $("choose").onclick = async () => {
+    $("chosen").textContent = "Choose the folder in the window that opens.";
+    const reply = await act($("choose"), "/choose-folder", { start: $("repos_root").value.trim() });
+    $("chosen").textContent = reply && reply.folder ? chosenText(reply) : "";
+    if (reply && reply.folder) { $("repos_root").value = reply.folder; changed(); }
   };
   $("autostart").onchange = () => act($("autostart"), "/autostart", { on: $("autostart").checked });
   $("pause").onclick = () => act($("pause"), "/pause", { on: !state.choices.paused });
