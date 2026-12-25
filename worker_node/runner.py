@@ -47,6 +47,7 @@ def _failure(detail: str, transient: bool) -> RunnerError:
 class OllamaRunner:
     def __init__(self, base_url: str, context_tokens: int | None = None):
         self._context_tokens = context_tokens  # None: whatever Ollama itself is set to.
+        self.streamed = 0  # Chunks of the answer being written. One task runs at a time.
         # The long read timeout covers cold model loads; lease checks cancel sooner.
         # trust_env=False keeps prompts away from any system HTTP proxy.
         self._http = httpx.AsyncClient(
@@ -76,6 +77,7 @@ class OllamaRunner:
 
     async def generate(self, prompt: str, model: str, check: Callable[[], None]) -> str:
         parts: list[str] = []
+        self.streamed = 0
         # By default Ollama drops the start of a prompt that does not fit, and of the text so far
         # when an answer outgrows the context. Both off: it refuses the prompt, or stops the
         # answer with done_reason "length".
@@ -99,6 +101,7 @@ class OllamaRunner:
                     if "error" in chunk:
                         raise _failure(f"error: {chunk['error']}", transient=False)
                     parts.append(chunk.get("response", ""))
+                    self.streamed = len(parts)
                     if chunk.get("done"):
                         return Completion("".join(parts),
                                           from_ollama(chunk, time.monotonic() - started),

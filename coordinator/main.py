@@ -11,7 +11,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import (artifacts, leases, limits, model_catalog, provider_runner, providers, reassign, reports, routes,
+from . import (artifacts, leases, limits, live, model_catalog, provider_runner, providers, reassign, reports, routes,
                runtime_keys, schematic_planner, stream, telemetry)
 from .config import Settings, load_settings
 from .db import DEFAULT_DB_PATH, Database
@@ -66,6 +66,7 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     app.state.provider_transport = None  # Tests substitute a mock.
     app.state.model_cache = model_catalog.Cache()
     app.state.limits = limits.ProviderLimits()
+    app.state.live = live.LiveRates()
     app.add_middleware(reports.ReportMiddleware)
     app.include_router(routes.router)
     app.include_router(telemetry.router)

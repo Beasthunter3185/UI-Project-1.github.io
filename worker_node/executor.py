@@ -11,7 +11,7 @@ from coordinator.prompting import NO_VERDICT, build_prompt, judge, verdict_quest
 from coordinator.role_models import is_cloud_model
 from coordinator.usage import Completion
 
-from . import listing, replies
+from . import listing, live_report, replies
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .jobs import Job, Jobs
@@ -61,6 +61,7 @@ class Executor:
         attempts = self.settings.generate_attempts
         for attempt in range(1, attempts + 1):
             check()
+            live = live_report.start(self.client, self.runner, job)
             try:
                 return await self.runner.generate(prompt, model, check)
             except TransientRunnerError as exc:
@@ -68,6 +69,9 @@ class Executor:
                     raise
                 log.warning("task %s: model attempt %d failed: %s", job.task_id, attempt, exc)
                 await asyncio.sleep(self.settings.generate_retry_seconds * 2 ** (attempt - 1))
+            finally:
+                if live:
+                    live.cancel()
 
     async def _answer(self, job: Job, task: Task, prompt: str, model: str, *question) -> str:
         """_generate, but an answer survives a lost connection. question: what must be unchanged."""

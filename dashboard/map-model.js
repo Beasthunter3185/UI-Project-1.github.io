@@ -38,7 +38,7 @@
       const tasks = leased.filter((t) => (t.provider_id || t.claimed_by) === r.id).map((t) => ({
         id: t.task_id, role: t.role || "task", loop: (t.payload && t.payload.sub_loop_id) || null,
         stage: t.stage, claimedAt: t.claimed_at }));
-      return { ...r, tasks, status: statusOf(r, tasks), tps: rate(r.source) };
+      return { ...r, tasks, status: statusOf(r, tasks), tps: rate(r.source), live: r.source.live || null };
     });
     // Up to three lamps: the stages of the tasks running now, else the run's own stage.
     let lamps = [...new Set(leased.map((t) => STAGES.indexOf(t.stage)).filter((i) => i >= 0))].slice(0, 3);

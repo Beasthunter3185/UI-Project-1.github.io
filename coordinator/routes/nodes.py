@@ -27,7 +27,10 @@ def register(body: RegisterRequest, request: Request):
 def list_nodes(request: Request):
     with tx(request) as conn:
         leases.expire_stale(conn)
-        return usage_store.nodes(conn)
+        found = usage_store.nodes(conn)
+    for node in found:
+        node.live = request.app.state.live.read(node.node_id)
+    return found
 
 
 @router.post("/nodes/{node_id}/heartbeat", response_model=HeartbeatResponse,

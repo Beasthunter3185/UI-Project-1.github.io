@@ -64,9 +64,10 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `GET /nodes` and `GET /providers` return `tokens_per_sec` and `last_usage`; `GET /limits` providers return `tokens_per_sec`. `null` means nothing measured in the last 30 s; never replace it with 0 or an estimate. Usage arrives only when a generation finishes.
 - `tokens_per_sec` is a 30 s average. `last_usage.generation_tps` is one call's own speed, only from Ollama's `eval_duration` (`timing_kind: generation`); a `request` timing never fills it. `prompt_seconds` is kept apart.
 
-## Handoffs and Section Notes
+## Handoffs, Section Notes, Live Progress
 - `handoff_notes.prepare` adds earlier parts' notes, the previous answer and the reviewer's `PROBLEMS:` list to the copy of a text-run task as it is claimed. The stored task is never changed. Every cap says so in the prompt.
 - Repo runs use `worker_node/notes.py`: `docs/agent-notes/<sub_loop_id>.md` in the repo, written from git's changed files, outside the task's file scope on purpose.
+- `POST /tasks/{id}/live` (live lease) holds a chunk count in memory (`live.py`); `GET /nodes` shows it as `live`. It is not tokens and never feeds `tokens_per_sec`.
 
 ## Context Size (`worker_node/README.md`)
 - `WORKER_CONTEXT_TOKENS` (per PC, optional) goes to Ollama as `num_ctx`. Every generation sends `truncate: false` and `shift: false`: never let Ollama drop text silently. A prompt that does not fit is `PromptTooLong`, not an outage.

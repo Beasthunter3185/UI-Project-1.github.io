@@ -10,6 +10,7 @@
     const row = model.nodes.find((n) => n.id === id);
     const rows = [["Status", row.status], ["Model", row.source.active_model || row.source.default_model || "not reported"],
       ["Rate", Stage.rateText(row.tps)], ["Last call", Stage.usageText(row.source.last_usage).replace(/^last call /, "")]];
+    if (row.live) rows.push(["Live", `${row.live.pieces} pieces written, about ${row.live.pieces_per_sec} a second`]);
     rows.push(["Working on", row.tasks.map((t) => t.loop || t.role).join(", ") || "nothing in this run"]);
     return rows;
   }

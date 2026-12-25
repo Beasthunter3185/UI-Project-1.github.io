@@ -35,8 +35,9 @@
   function note(n, row, now) {
     const t = row.tasks[0];
     if (!t) return row.status === "idle" ? row.roles.slice(0, 2).join(", ") || "idle" : row.status;
-    const since = t.claimedAt ? ` ${Math.max(0, Math.floor(now - t.claimedAt))}s` : "";
-    return `${t.role}${t.loop ? " · " + t.loop : ""}${since}`;
+    const since = t.claimedAt && !row.live ? ` ${Math.max(0, Math.floor(now - t.claimedAt))}s` : "";
+    const live = row.live ? ` · live ${row.live.pieces}` : "";
+    return `${t.role}${t.loop ? " · " + t.loop : ""}${since}${live}`;
   }
   const clockNow = () => Stage.coordinatorNow(App.limits, (performance.now() - App.limitsAt) / 1000, Date.now() / 1000);
 
@@ -80,7 +81,8 @@
       n.note = note(n, n.row, now);
       n.glow = still ? +working : ease(n.glow, working && !(age < 0 && !n.sending) ? 1 : 0, dt, 4);
       n.pull = still ? +working : ease(n.pull, working || inFlight ? 1 : 0, dt, 3);
-      if (!still) n.orbit += Orbital.omega(n.row.tps) * dt * 2;   // Unknown rate: no movement.
+      const speed = n.row.live ? n.row.live.pieces_per_sec : n.row.tps;   // Live while writing, else measured.
+      if (!still) n.orbit += Orbital.omega(speed) * dt * 2;            // Unknown rate: no movement.
     }
     const hub = scene.hub;
     hub.glow = ease(hub.glow, !still && scene.time < hub.until && scene.time > hub.until - 1.6 ? 1 : 0, dt, 4);
@@ -132,6 +134,18 @@
     schedule();
   }
 
+  // While a PC is working, ask more often than the page poll so its count keeps up.
+  async function livePoll() {
+    if (!visible() || !model || !model.nodes.some((n) => n.kind === "pc" && n.status === "working")) return;
+    const found = await api("/nodes").catch(() => null);
+    for (const node of found || []) {
+      const orbNow = scene.nodes.find((n) => n.id === node.node_id);
+      if (orbNow) orbNow.row.live = node.live || null;
+    }
+    if (MapSheet.refresh) MapSheet.refresh(model);
+    redraw();
+  }
+
   function restore() { for (const n of scene.nodes) { n.pinned = false; n.drift = null; } P.layout(scene.nodes); auto = true; save(); redraw(); }
   function zoom(f) { auto = false; scene.cam.z = clamp(scene.cam.z * f, .2, 2.2); redraw(); }
 
@@ -178,6 +192,7 @@
     $("classic").onchange = () => { try { localStorage.setItem("acc.classic", $("classic").checked ? "1" : "0"); } catch (e) {} show(); };
     for (const name of ["motion", "dust"]) $(name).addEventListener("change", redraw);
     reduced.addEventListener("change", redraw);
+    setInterval(livePoll, 2000);
     new ResizeObserver(() => redraw()).observe(canvas);
     show();
   }
