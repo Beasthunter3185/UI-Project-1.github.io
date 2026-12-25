@@ -77,6 +77,8 @@ class OllamaRunner:
 
     async def generate(self, prompt: str, model: str, check: Callable[[], None]) -> str:
         parts: list[str] = []
+        # Ollama keeps reasoning and tool calls apart from the text, so "" may not be all there was.
+        thinking, calls = [], []
         self.streamed = 0
         # By default Ollama drops the start of a prompt that does not fit, and of the text so far
         # when an answer outgrows the context. Both off: it refuses the prompt, or stops the
@@ -102,10 +104,15 @@ class OllamaRunner:
                         raise _failure(f"error: {chunk['error']}", transient=False)
                     parts.append(chunk.get("response", ""))
                     self.streamed = len(parts)
+                    thinking.append(chunk.get("thinking") or "")
+                    calls += [c["function"] for c in chunk.get("tool_calls") or []
+                              if isinstance(c, dict) and isinstance(c.get("function"), dict)]
                     if chunk.get("done"):
-                        return Completion("".join(parts),
-                                          from_ollama(chunk, time.monotonic() - started),
-                                          truncated=chunk.get("done_reason") == "length")
+                        answer = Completion("".join(parts),
+                                            from_ollama(chunk, time.monotonic() - started),
+                                            truncated=chunk.get("done_reason") == "length")
+                        answer.thinking, answer.calls = "".join(thinking), tuple(calls)
+                        return answer
         except httpx.TransportError as exc:  # Refused, reset or timed out.
             raise TransientRunnerError(f"Ollama unreachable: {exc!r}") from exc
         except (httpx.HTTPError, ValueError) as exc:

@@ -1,12 +1,15 @@
 """The read-only lookup loop of repo tasks (worker_node/lookups.py)."""
 
 import asyncio
+import json
 
+import httpx
 import pytest
 import repo_helpers as repos
 
+from coordinator.usage import Completion
 from worker_node import lookups
-from worker_node.runner import PromptTooLong
+from worker_node.runner import OllamaRunner, PromptTooLong
 
 
 @pytest.fixture
@@ -104,6 +107,58 @@ def test_a_loose_code_block_gets_one_reminder_and_costs_nothing(client, app, tmp
     assert "could not be used" in runner.prompts[1] and loose in runner.prompts[1]
     task = repos.detail(client, run_id)["tasks"][0]
     assert (task["verdict"], task["attempt"], task["failures"]) == ("PASS", 1, 0)
+
+
+def said(text="", thinking="", calls=()):
+    answer = Completion(text)
+    answer.thinking, answer.calls = thinking, tuple(calls)
+    return answer
+
+
+def test_a_reply_without_text_is_understood_or_asked_again(client, app, tmp_path, repo):
+    repos.enable(client)
+    run_id = repos.repo_run(client, repos.register(client))
+    runner = repos.Runner(
+        said(calls=[{"name": "repo_browser.open_file", "arguments": {"path": "helpers/names.py", "line_start": 1}}]),
+        said(thinking="I should look.\n=== SEARCH: add ==="), said(thinking="Hm."), repos.GOOD)
+    repos.work(app, tmp_path, runner)
+    assert "GREETING = 'hello'" in runner.prompts[1] and "calc.py:1:" in runner.prompts[2]
+    assert "had no text in it" in runner.prompts[3]
+    task = repos.detail(client, run_id)["tasks"][0]
+    assert (task["verdict"], task["failures"]) == ("PASS", 0)
+
+
+def test_only_empty_replies_fail_with_the_real_reason(client, app, tmp_path, repo):
+    repos.enable(client)
+    run_id = repos.repo_run(client, repos.register(client))
+    repos.work(app, tmp_path, repos.Runner(said(thinking="Hm."), said(thinking="Hm again.")))
+    task = repos.detail(client, run_id)["tasks"][0]
+    assert task["payload"]["critique"] == "the model returned no text, only its reasoning"
+    kept = next((tmp_path / "output-pc" / "rejected").glob("*.txt")).read_text()
+    assert "Hm again." in kept
+
+
+def test_invented_tool_calls():
+    calls = [{"name": "search", "arguments": '{"query": "tax"}'}, {"name": "print_tree", "arguments": {}},
+             {"name": "run_shell", "arguments": {"path": "x"}}, {"name": "open", "arguments": "not json"},
+             {"name": "write_file", "arguments": {"path": "a.py", "text": "x"}}]
+    assert lookups.from_calls(calls) == [("SEARCH", "tax"), ("LIST", ".")]
+
+
+def test_the_runner_keeps_what_ollama_sends_beside_the_text():
+    lines = [{"response": "", "thinking": "Let me "}, {"response": "", "thinking": "see."},
+             {"response": "", "tool_calls": [{"function": {"name": "open", "arguments": {"path": "a"}}}]},
+             {"response": "", "done": True, "done_reason": "stop"}]
+    runner = OllamaRunner("http://test")
+
+    async def go():
+        await runner.aclose()
+        runner._http = httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, text="\n".join(json.dumps(x) for x in lines))))
+        return await runner.generate("p", "m", lambda: None)
+
+    answer = asyncio.run(go())
+    assert answer == "" and answer.thinking == "Let me see." and answer.calls[0]["name"] == "open"
 
 
 def test_a_second_unusable_answer_fails_and_is_kept_on_the_pc(client, app, tmp_path, repo):

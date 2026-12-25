@@ -42,6 +42,9 @@ class Completion(str):
 
     usage: Usage | None
     truncated: bool  # The backend stopped at its output limit, so the text may be cut off.
+    # What a model produced besides text. Only the worker's repo tasks look at these.
+    thinking: str = ""
+    calls: tuple[dict, ...] = ()  # [{"name", "arguments"}]: tools it tried to call.
 
     def __new__(cls, text: str, usage: Usage | None = None, truncated: bool = False):
         self = super().__new__(cls, text)

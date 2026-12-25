@@ -6,6 +6,7 @@ works with any local model. Only files git tracks can be seen, through paths.ins
 """
 
 import asyncio
+import json
 import re
 from dataclasses import dataclass, field
 
@@ -31,19 +32,26 @@ lines, at most {PER_ROUND}, each exactly like one of these:
 You get the results and are asked again, at most {ROUNDS} times. A file shown to you in full this way
 may be replaced too. If you already know enough, answer right away with === FILE: ... === blocks."""
 
+FORMAT = """=== FILE: path/from/the/repo/root.py ===
+the whole new content of the file
+=== END FILE ==="""
+NO_TEXT = f"""
+
+Your last reply had no text in it. There are no tools or functions to call here. Write plain text:
+either request lines as described above, or your answer as file blocks, each exactly like this:
+{FORMAT}"""
+
 # Asked once when an answer has no usable block. Guessing which file a loose piece of code belongs
 # to could replace a whole file with a few lines of it.
-REMIND = """
+REMIND = f"""
 
 Your last reply could not be used, because it has no file block in the required format. It was:
 <<<
-{answer}
+{{answer}}
 >>>
 Write it again as file blocks and nothing else. For each file you change, give its complete new
 content, not only the changed lines, exactly like this, without a code fence:
-=== FILE: path/from/the/repo/root.py ===
-the whole new content of the file
-=== END FILE ==="""
+{FORMAT}"""
 
 
 def room_for(context_tokens: int | None, prompt: str) -> int:
@@ -61,6 +69,43 @@ def requests(answer: str) -> list[tuple[str, str]]:
     return list(dict.fromkeys(found))[:PER_ROUND]
 
 
+def from_calls(calls) -> list[tuple[str, str]]:
+    """Some models (gpt-oss) call a tool of their own invention instead of writing a line. Its name
+    and argument say well enough what they want to see. Anything else is ignored."""
+    found = []
+    for call in calls:
+        name, given = str(call.get("name", "")).lower(), call.get("arguments")
+        if isinstance(given, str):
+            try:
+                given = json.loads(given)
+            except ValueError:
+                continue
+        given = {str(k).lower(): v for k, v in given.items() if isinstance(v, str)} if isinstance(given, dict) else {}
+        path = next((given[k] for k in ("path", "file", "file_path", "filepath", "filename") if k in given), None)
+        text = next((given[k] for k in ("query", "pattern", "text", "q") if k in given), None)
+        folder = next((given[k] for k in ("path", "directory", "dir", "folder") if k in given), ".")
+        if re.search(r"search|grep|find", name) and text:
+            found.append(("SEARCH", text))
+        elif re.search(r"list|tree|\bls\b", name):
+            found.append(("LIST", folder or "."))
+        elif re.search(r"read|open|cat|view|get", name) and path:
+            found.append(("READ", path))
+    return [(kind, " ".join(what.split())[:200]) for kind, what in dict.fromkeys(found)][:PER_ROUND]
+
+
+def wanted_by(answer: str) -> list[tuple[str, str]]:
+    """Requests in the text; without any text, those in a tool call or in the reasoning."""
+    if answer.strip():
+        return requests(answer)
+    return from_calls(getattr(answer, "calls", ())) or requests(getattr(answer, "thinking", ""))
+
+
+def why_empty(answer: str) -> str:
+    names = ", ".join(str(c.get("name"))[:40] for c in getattr(answer, "calls", ()))
+    return ("the model returned no text" + (f", only a call of a tool that does not exist ({names})" if names
+            else ", only its reasoning" if getattr(answer, "thinking", "") else ""))
+
+
 @dataclass
 class Lookups:
     """One attempt's requests and results. Kept by the executor, so a lost connection does not
@@ -71,7 +116,8 @@ class Lookups:
     results: list[str] = field(default_factory=list)
     shown: set[str] = field(default_factory=set)  # Files the model has seen in full.
     fresh: set[str] = field(default_factory=set)  # Those from the last round.
-    reminder: str = ""  # Set once the model answered in the wrong format.
+    reminder: str = ""  # The model answered in the wrong format, or with nothing.
+    reminded: set[str] = field(default_factory=set)  # Each reminder is given once.
     closed: bool = False  # The results outgrew the model's context: no more of them.
 
     @property
@@ -176,21 +222,27 @@ class Kept:
 
 async def converse(looks: Lookups, tree, ask, too_long: type[Exception]) -> str:
     """Asks until the model answers. ask(text to add to the prompt, what was asked so far)."""
-    unusable = None  # An answer without file blocks, kept in case the reminder does not fit.
+    unusable = ""  # The answer a reminder is about, in case that reminder does not fit.
     while True:
         try:
-            answer = await ask(looks.text(), [*looks.asked, *(["reminded"] if looks.reminder else [])])
+            answer = await ask(looks.text(), [*looks.asked, *([looks.reminder] if looks.reminder else [])])
         except too_long:
-            if unusable is not None:
+            if looks.reminder:
                 return unusable
             if not looks.asked or looks.closed:
                 raise
             looks.drop_last()
             continue
-        if getattr(answer, "truncated", False) or edits.has_blocks(answer) or looks.reminder:
+        if getattr(answer, "truncated", False) or edits.has_blocks(answer):
             return answer
-        wanted = requests(answer) if looks.left else []
+        wanted = wanted_by(answer) if looks.left else []
         if wanted:
+            looks.reminder = ""
             await asyncio.to_thread(looks.look, tree, wanted)
-        else:
-            unusable, looks.reminder = answer, REMIND.format(answer=answer.strip()[:3000])
+            continue
+        kind = "format" if answer.strip() else "empty"
+        if kind in looks.reminded:
+            return answer
+        looks.reminded.add(kind)
+        unusable = answer
+        looks.reminder = NO_TEXT if kind == "empty" else REMIND.format(answer=answer.strip()[:3000])

@@ -146,6 +146,8 @@ class Executor:
             if getattr(response, "truncated", False):  # Its last file may be missing without a trace.
                 raise NotVerified("your answer was cut off at the length limit, so nothing "
                                   "was applied; change fewer files or keep them shorter")
+            if not response.strip():
+                raise NotVerified(lookups.why_empty(response))
             head = await work.write(response)
             await self._advance(job, Stage.GOVERN)
             results = await work.verify(head)

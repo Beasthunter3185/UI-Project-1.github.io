@@ -34,6 +34,9 @@ class NotVerified(Exception):
 
 def keep_rejected(output_dir, task: Task, answer: str) -> None:
     """So the operator can see what the model wrote when it could not be used."""
+    calls, thinking = getattr(answer, "calls", ()), getattr(answer, "thinking", "")
+    if calls or (thinking and not answer.strip()):
+        answer += f"\n\n--- no usable text; tool calls: {list(calls)}\n--- reasoning:\n{thinking}"
     if not answer:
         return
     folder = output_dir / "rejected"
