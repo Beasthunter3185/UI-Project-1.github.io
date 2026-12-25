@@ -24,7 +24,7 @@ Change the repository by returning complete files, each exactly like this:
 the whole new content of the file
 === END FILE ===
 To delete a file, write one line: === DELETE: path/to/file ===
-Return only files you change. You may replace a file only if its content is shown below.
+Return only files you change. You may replace a file only if its content was shown to you.
 Add tests as new files; existing tests and check settings may not be changed."""
 
 
@@ -126,14 +126,16 @@ class RepoTask:
             log.info("task %s: check %s %s", self.task.task_id, spec.name, results[-1].status)
         return results
 
-    async def finish(self, head: str, results: list[CheckResult]) -> str:
+    async def finish(self, head: str, results: list[CheckResult], looked: str = "") -> str:
         """Snapshot the verified commit. Returns the text reviewers judge: checks and diff."""
         branch = await asyncio.to_thread(self.tree.snapshot, self.task.attempt, head)
         ran = "\n".join(f"- {r.name}: {r.status}, exit code {r.exit_code}, "
                         f"{r.duration_seconds:.1f} s" for r in results)
         diff = await asyncio.to_thread(self.tree.diff, head)
         return (f"Verified change on {branch} at {head[:12]}, based on {self.tree.base_sha[:12]}.\n\n"
-                f"Automatic checks:\n{ran}\n\nDiff:\n{diff}")
+                f"Automatic checks:\n{ran}\n\n"
+                + (f"The developer first looked at: {looked[:1000]}\n\n" if looked else "")
+                + f"Diff:\n{diff}")
 
     async def close(self) -> None:
         # Shielded: cancelling the job must not leave the folder behind.

@@ -113,5 +113,9 @@ separate Windows user that can only reach the repositories.
 - Each attempt works in `<WORKER_REPOS_ROOT>/.agent-worktrees/<repo>/<run>/<sub_loop>` and
   removes it afterwards. Results are the branches `wip/<run>/<sub_loop>` and, once verified,
   `ckpt/<run>/<sub_loop>-a<attempt>`. Merge what you want by hand.
+- Before it writes, a model may ask to read a file, search for text or list a folder, at most four
+  times. It sees only files git tracks in that repo, and it cannot run or change anything this way.
+  Results use the model's context: set `WORKER_CONTEXT_TOKENS`, because without it the worker offers
+  this only when the prompt is short.
 - `pytest` and `ruff` must be installed for the Python that runs the worker, along with whatever
   the repository's tests import.

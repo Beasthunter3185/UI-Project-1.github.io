@@ -11,7 +11,7 @@ from coordinator.prompting import NO_VERDICT, build_prompt, judge, verdict_quest
 from coordinator.role_models import is_cloud_model
 from coordinator.usage import Completion
 
-from . import listing, live_report, replies
+from . import listing, live_report, lookups, replies
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .jobs import Job, Jobs
@@ -19,7 +19,7 @@ from .outbox import Outbox
 from .paths import repo_folders
 from .repo_task import NotVerified, RepoTask
 from .review import work_under_review
-from .runner import Runner, TransientRunnerError
+from .runner import PromptTooLong, Runner, TransientRunnerError
 from .saved_answers import Answers, key
 from .schemas import LeaseLost, TaskPayload, TaskResult
 from .uploads import DEFAULT_ROLE, upload_result
@@ -47,6 +47,7 @@ class Executor:
         self.outbox = Outbox(client, jobs, settings.output_dir)
         self.answers = Answers(jobs, settings.output_dir / "answers")
         self._outages: dict[str, int] = {}
+        self.looks = lookups.Kept()
 
     def choose_model(self, payload: TaskPayload) -> str:
         """The task's model, else this PC's default, which the coordinator cannot check."""
@@ -130,8 +131,16 @@ class Executor:
             self.outbox.discard(task.task_id)
             prompt = build_prompt(await work.prompt(), payload.critique, False, "")
             # Not the whole prompt: it shows this branch, which the same answer may have changed.
-            response = await self._answer(job, task, prompt, model, payload.prompt, payload.critique,
-                                          work.allowed, work.tree.base_sha)
+            question = [payload.prompt, payload.critique, work.allowed, work.tree.base_sha]
+            looks = self.looks.get(key(task.task_id, task.failures, model, *question),
+                                   self.settings.context_tokens, prompt)
+
+            async def ask(extra: str, asked: list) -> str:
+                self.jobs.check(job)  # Lease and compute, before every round.
+                return await self._answer(job, task, prompt + extra, model, *question,
+                                          *([asked] if asked else []))
+            response = await lookups.converse(looks, work.tree, ask, PromptTooLong)
+            work.shown |= looks.shown
             self.jobs.check(job)
             await self._report_usage(job, response)
             if getattr(response, "truncated", False):  # Its last file may be missing without a trace.
@@ -146,7 +155,7 @@ class Executor:
             if not outcome.passed:
                 log.info("task %s: checks failed on attempt %d", task.task_id, outcome.attempt)
                 return  # The coordinator ended this attempt.
-            verified = await work.finish(head, results)
+            verified = await work.finish(head, results, looks.summary())
             # Only now does anything reach the coordinator for a reviewer to read.
             verdict, reason = await self._deliver(job, task, model, payload.prompt, verified,
                                                   Verdict.PASS, "stop_hook checks passed")
@@ -223,6 +232,7 @@ class Executor:
             # connection keeps the answer.
             if not job.lost_contact:
                 self.answers.discard(task.task_id)
+                self.looks.clear()
             raise
         except LeaseLost as exc:
             log.warning("task %s: stopped (%s)", task.task_id, exc)
