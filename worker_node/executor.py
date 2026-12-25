@@ -17,7 +17,7 @@ from .config import WorkerSettings
 from .jobs import Job, Jobs
 from .outbox import Outbox
 from .paths import repo_folders
-from .repo_task import NotVerified, RepoTask
+from .repo_task import NotVerified, RepoTask, keep_rejected
 from .review import work_under_review
 from .runner import PromptTooLong, Runner, TransientRunnerError
 from .saved_answers import Answers, key
@@ -124,7 +124,7 @@ class Executor:
         await self._advance(job, Stage.ISOLATE)
         payload = TaskPayload.model_validate(task.payload)
         model = self.choose_model(payload)
-        work = RepoTask(self.settings.repos_root, task, repo, payload)
+        work, response = RepoTask(self.settings.repos_root, task, repo, payload), ""
         try:
             await self.client.progress(job.task_id, job.lease_id, await work.prepare())
             await self._advance(job, Stage.RUN)
@@ -163,6 +163,8 @@ class Executor:
             for stage in (Stage.TRACE, Stage.REACH):
                 await self._advance(job, stage)
         except NotVerified as exc:
+            # Kept on this PC only: it may quote a private repo.
+            await asyncio.to_thread(keep_rejected, self.settings.output_dir, task, response)
             self.jobs.check(job)
             await self.client.verdict(job.task_id, job.lease_id, Verdict.FAIL, str(exc), str(exc))
         finally:

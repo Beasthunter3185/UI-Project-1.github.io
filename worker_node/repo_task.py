@@ -32,6 +32,22 @@ class NotVerified(Exception):
     """The attempt cannot pass. `critique` tells the next attempt why."""
 
 
+def keep_rejected(output_dir, task: Task, answer: str) -> None:
+    """So the operator can see what the model wrote when it could not be used."""
+    if not answer:
+        return
+    folder = output_dir / "rejected"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in sorted(folder.glob("*.txt"), key=lambda p: p.stat().st_mtime)[:-19]:
+            old.unlink(missing_ok=True)
+        path = folder / f"{task.task_id}-attempt-{task.attempt}.txt"
+        path.write_text(answer, encoding="utf-8")
+        log.warning("task %s: the model's answer was not used; it is in %s", task.task_id, path)
+    except OSError as exc:
+        log.warning("task %s: could not keep the refused answer (%s)", task.task_id, exc)
+
+
 class RepoTask:
     def __init__(self, repos_root, task: Task, repo: RepoAssignment, payload: TaskPayload):
         self.task, self.repo, self.payload = task, repo, payload

@@ -56,7 +56,7 @@ def test_the_rounds_are_limited_and_an_endless_asker_fails_the_attempt(client, a
     run_id = repos.repo_run(client, repos.register(client))
     runner = repos.Runner(*["=== READ: calc.py ==="] * 9)
     repos.work(app, tmp_path, runner)
-    assert len(runner.prompts) == lookups.ROUNDS + 1
+    assert len(runner.prompts) == lookups.ROUNDS + 2  # The last one is the reminder of the format.
     assert "cannot look up anything more" in runner.prompts[-1] and "asked this before" in runner.prompts[-1]
     assert repos.detail(client, run_id)["tasks"][0]["failures"] == 1
 
@@ -93,6 +93,39 @@ def test_room_and_large_files(tmp_path):
     looks.look(Tree(tmp_path), [("READ", "big.txt"), ("READ", "b.txt")])
     assert "may not be replaced" in looks.results[0] and "no room left" in looks.results[0]
     assert looks.shown == set()
+
+
+def test_a_loose_code_block_gets_one_reminder_and_costs_nothing(client, app, tmp_path, repo):
+    repos.enable(client)
+    run_id = repos.repo_run(client, repos.register(client))
+    loose = "Change calc.py:\n```python\nreturn a + b\n```"
+    runner = repos.Runner(loose, repos.GOOD)
+    repos.work(app, tmp_path, runner)
+    assert "could not be used" in runner.prompts[1] and loose in runner.prompts[1]
+    task = repos.detail(client, run_id)["tasks"][0]
+    assert (task["verdict"], task["attempt"], task["failures"]) == ("PASS", 1, 0)
+
+
+def test_a_second_unusable_answer_fails_and_is_kept_on_the_pc(client, app, tmp_path, repo):
+    repos.enable(client)
+    run_id = repos.repo_run(client, repos.register(client))
+    runner = repos.Runner("first", "still no blocks")
+    repos.work(app, tmp_path, runner)
+    task = repos.detail(client, run_id)["tasks"][0]
+    assert task["failures"] == 1 and "still no blocks" not in str(task)
+    kept = list((tmp_path / "output-pc" / "rejected").glob("*.txt"))
+    assert [p.read_text() for p in kept] == ["still no blocks"]
+
+
+@pytest.mark.parametrize("line", [
+    "=== READ: x.py ===", "=== READ: x.py", "READ: x.py", "**READ: `x.py`**", "[READ x.py]", "- === read: x.py ===", "=== READ: `x.py` ==="])
+def test_near_misses_count_as_requests(line):
+    assert lookups.requests(f"I need this first.\n{line}\n") == [("READ", "x.py")]
+
+
+def test_prose_is_not_a_request():
+    for line in ("Read: the file is wrong", "I READ x.py", "List of changes: none", "READ the file first", "reads x.py]"):
+        assert lookups.requests(line) == [], line
 
 
 def test_an_answer_is_never_taken_for_a_request():

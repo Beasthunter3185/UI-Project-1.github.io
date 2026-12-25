@@ -117,5 +117,7 @@ separate Windows user that can only reach the repositories.
   times. It sees only files git tracks in that repo, and it cannot run or change anything this way.
   Results use the model's context: set `WORKER_CONTEXT_TOKENS`, because without it the worker offers
   this only when the prompt is short.
+- A model that answers without the required file blocks is asked once more. An answer that still
+  cannot be used stays in `output/rejected/` on this PC.
 - `pytest` and `ruff` must be installed for the Python that runs the worker, along with whatever
   the repository's tests import.

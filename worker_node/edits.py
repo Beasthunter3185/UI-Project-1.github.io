@@ -26,6 +26,10 @@ class Edits:
     delete: list[str] = field(default_factory=list)
 
 
+def has_blocks(answer: str) -> bool:
+    return _BLOCK.search(answer.replace("\r\n", "\n")) is not None
+
+
 def parse(answer: str) -> Edits:
     edits, text = Edits(), answer.replace("\r\n", "\n")
     for found in _BLOCK.finditer(text):
