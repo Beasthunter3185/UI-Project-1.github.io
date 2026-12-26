@@ -164,6 +164,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - **Plan repos** (`sources.py`): never remove a source from a plan (a private repo's chat would become readable by cloud models). `sources.private` decides whether a chat may leave the PC; one private repo is enough to keep it there. `handoff.py` makes one run per repo. Freezing asks for the file names again, and only a reading made after the freeze and at most 10 minutes old pins the run's commit; otherwise the PC takes the branch's newest one.
 - `repo_listing.py`: file names only, never contents. Its task has a `repo_id` but no run, and `repos.CLAIMABLE` gives it only to workers whose profile says `repo_listing`.
 - `model_options.py`: a planner may only suggest codes it was given, each checked with `hierarchy.check`; a suggestion is applied by the operator, never by the server.
+- `plan_library.py` (schema v24): rename (open plans only: the title reaches the agents), copy, archive, restore, versions. A copy never takes the chat or `allow_cloud` along. Restore never touches a run.
 - `schematic_messages` (once finished) and `schematic_drafts` are append-only. Text goes through `schematics.scrub` before it is stored.
 - A review cut off by the output limit is a `FAIL` of the review itself, not of the developer's work (`prompting.judge(..., truncated)`).
 
@@ -191,7 +192,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Server text goes in with `textContent`, never `innerHTML`. Colours in `dashboard.css` must equal `OrbitalRender.T` (tested).
 - The Stage tab shows the map by default: `map-model.js` (pure: API to orbs, packets, action items), `map-physics.js` (pure: layout, collisions, chains), `map-light.js`, `map-draw.js`, `map-view.js` (frames, pointer), `map-sheet.js` (orb panel, reusing the Alerts cards). PCs carry the `orbital-cloud.js` dots, fed by `live`, else `tokens_per_sec`; cloud models carry three orbiting dots and end a completed task (never a released or failed one) in a burst. Dragged positions are kept in the browser only. "Classic view" brings back the orbital stage below.
 - `stage.js` (pure: API to mapper input), `stage-view.js` (canvas, frame loop, focus), `inspector.js`. Motion lives in `docs/orbital/` on top of the unchanged mapper: `orbital-orbit.js` (uneven faux-Z slots), `orbital-motion.js`, `orbital-chain.js` and `orbital-cloud.js`; reduced motion or Motion off means no frame loop. Anything that moves with a rate stands still when it is null, except the dot cloud: it holds the highest rate of the last 30 s, then fades in number and speed. The cloud is decoration; never derive a label from it.
-- Plan tab: `plan-models.js`, `plan-sources.js`, `plan-draft.js`, `plan-chat.js` (loaded in that order). A poll must never redraw a plan form with unsaved changes (`PlanDraft.show`), and nothing there may approve a plan: that stays in Alerts.
+- Plan tab: `plan-models.js`, `plan-sources.js`, `plan-parts.js` (parts, undo), `plan-keep.js` (unsaved edits, `sessionStorage` only), `plan-versions.js`, `plan-draft.js`, `plan-chat.js`, `plan-library.js` (loaded in that order). A poll must never redraw a plan form with unsaved changes (`PlanDraft.show`), and nothing there may approve a plan: that stays in Alerts.
 - **Folders** (`folders.js`, `save-code.js`, `code-files.js`): the browser's own folder picker (Chrome, Edge, https or localhost). A finished run without a repo is saved to a chosen folder or as a .zip; every path goes through `CodeFiles.safePath`, and existing files are replaced only after a question. The coordinator never learns the folder. In Deploy > GitHub the picker fills in the repo form from `.git/config`; never show or send what stands before `@` in an address.
 - **Short lists** (`docs/short-lists.md`, `run_lists.py`, `lists.js`, `display-settings.js`): limits are `app_config.Display`, for display only, and never delete anything. Whatever needs the operator is always listed (unfinished runs, open items, unread notifications, waiting or failed publish requests), and every shortened list says how many it leaves out. `GET /runs`, `/notifications` and `/publish` keep their old shape; the short ones are `/runs/overview`, `/notifications/short` and `/publish?short=true`. A run that is `quiet` never goes on show by itself. In `signin.py` only `role_models` and `display` may pass `/config` without a passkey.
 - DAG & Loops shows a run as parts (`parts.js`, pure) with earlier attempts folded; `openRows` keeps what the reader opened across polls.
@@ -203,7 +204,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v23).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v24).
 - **Dashboard:** also on that machine (`agent-dashboard.service`), on `127.0.0.1` behind Tailscale Serve with sign-in. Devices open its `https` name; a local copy on a PC is only a fallback.
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
@@ -246,8 +247,8 @@ Plans, what already exists and the open decisions are in `docs/next-features.md`
 **3. Plan tab that explains itself**
 - Show the steps (describe, parts, check, approve) and one main button for the next one. When a button is disabled, say why.
 - A new plan starts with one empty part, file names are read by themselves, and `pytest` or the saved default checks are ticked for a repo.
-- Parts: add, duplicate, move, remove with undo. Plans: rename, copy as a new plan, archive with an "Archived" list and restore (archiving is final today). Any version can be opened and brought back as a new one; drafts stay append-only.
-- Unsaved edits survive a reload of the page. Freezing and handing off may become one button, but approval stays in Alerts with its digest.
+- Editing parts, versions, rename, copy, archive and restore, and keeping unsaved edits: built on branch `step-4a-plan-versions`, waiting for the operator's test (`docs/next-features.md`, step 4a).
+- Freezing and handing off may become one button, but approval stays in Alerts with its digest.
 
 **4. Reviews that block over a guess** (goes with permissions and decision levels)
 - Built on branch `step-1-accept-review`, waiting for the operator's test (`docs/next-features.md`, step 1). First live case: a contrarian blocked a correct one-line fix because `add` might have been meant to subtract.

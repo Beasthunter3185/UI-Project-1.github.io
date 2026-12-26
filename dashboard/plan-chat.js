@@ -49,7 +49,7 @@
   if (typeof module !== "undefined" && module.exports) { module.exports = pure; return; }
 
   // --- page ---------------------------------------------------------------------
-  let openId = null, session = null, repos = [], busy = false;
+  let openId = PlanKeep.open(), session = null, repos = [], busy = false;
   const repoOf = (id) => repos.find((r) => r.repo_id === id) || null;
   const names = () => Object.fromEntries(providers.map((p) => [p.provider_id, p.label]));
   const say = (id, text) => { $(id).textContent = text; };
@@ -112,7 +112,7 @@
     for (const id of ["planSend", "planWrite", "planCritique", "planRetry"]) $(id).disabled = busy || waiting;
     $("planCritique").disabled = busy || waiting || !s.latest_version;
     PlanSources.show(s, repos);
-    PlanDraft.show(s, waiting);
+    PlanDraft.show(s, waiting); PlanVersions.show(s); PlanLibrary.show(s);
   }
 
   // Called by every poll while the tab is open, and after each action.
@@ -121,10 +121,10 @@
     const id = openId;
     try {
       if (!id) {
-        const [plans, found] = await Promise.all([api("/schematics?limit=50"), api("/repos")]);
+        const [plans, found] = await Promise.all([api("/schematics?limit=200&archived=false"), api("/repos")]);
         repos = found;
         drawHome(plans);
-        PlanModels.load();
+        PlanModels.load(); PlanLibrary.showArchived();
         return;
       }
       const found = await api("/schematics/" + encodeURIComponent(id));
@@ -132,13 +132,14 @@
       session = found;
       drawOpen();
     } catch (err) {
+      if (id && /^404/.test(err.message)) { openId = null; PlanKeep.setOpen(null); return loadPlan(); }  // Kept from another coordinator.
       say(id ? "planErr" : "planHomeErr", /^404/.test(err.message) && !id ? "Planning needs the updated coordinator." : problem(err));
     }
   }
 
   function openPlan(id) {
     if (id !== openId && !PlanDraft.leave()) return;
-    openId = id; session = null;
+    openId = id; session = null; PlanKeep.setOpen(id);
     for (const box of ["planErr", "planHomeErr", "planName", "planInfo"]) say(box, "");
     $("planText").value = "";
     for (const box of ["planChat", "planDraft", "planSources"]) $(box).replaceChildren();
@@ -184,10 +185,7 @@
   $("planCritique").onclick = () => ask("critique");
   $("planRetry").onclick = () => ask(unanswered(session.messages) || "chat");
   $("planBack").onclick = () => openPlan(null);
-  $("planArchive").onclick = () => {
-    if (!confirm("Archive this plan? It leaves the list and cannot be edited again. A run it started is not affected.")) return;
-    act(async (path) => { await post(path + "/archive", {}); PlanDraft.forget(); openId = null; });
-  };
+  const close = () => { PlanDraft.forget(); openId = session = null; PlanKeep.setOpen(null); };
 
-  Object.assign(root, { PlanChat: { ...pure, act }, loadPlan });
+  Object.assign(root, { PlanChat: { ...pure, act, open: openPlan, close }, loadPlan });
 })(typeof window !== "undefined" ? window : globalThis);

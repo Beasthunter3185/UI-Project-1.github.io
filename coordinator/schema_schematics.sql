@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS schematic_sessions (
     frozen_version INTEGER,
     run_id         TEXT REFERENCES runs(run_id),
     created_at     REAL NOT NULL,
-    updated_at     REAL NOT NULL
+    updated_at     REAL NOT NULL,
+    archived_from  TEXT                          -- the status restore goes back to; NULL: not known
 );
 
 -- Turns. Only a pending one (a reply that is still being generated) may change.

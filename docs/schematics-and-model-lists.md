@@ -55,7 +55,8 @@ PC, and cloud reviewers need `allow_cloud_review`.
 
 ## Schematics (`schematics.py`, `schematic_planner.py`, `/schematics`, dashboard token)
 
-`open -> frozen -> handed_off`; `archive` works from any state.
+`open -> frozen -> handed_off`; `archive` works from any state, and `restore` goes back to it
+(`plan_library.py`; `archived_from`, schema v24). Neither touches a run.
 
 | Call | Effect |
 |---|---|
@@ -105,7 +106,7 @@ PC, and cloud reviewers need `allow_cloud_review`.
   `base_ref` as it starts. If one run is refused, the others stay, and handing off again makes only the missing
   ones. The plan can be edited again only when every run of it was rejected.
 
-### The Plan tab (`dashboard/plan-chat.js`, `plan-draft.js`, `plan-models.js`)
+### The Plan tab (`dashboard/plan-*.js`)
 
 - Start a plan with a title and, if wanted, a repo. For a repo that does not allow cloud reviewers there is a
   switch to let cloud models read this chat. It is off by default and fixed once the plan is created. A plan
@@ -114,6 +115,14 @@ PC, and cloud reviewers need `allow_cloud_review`.
   shows who answered, which models were skipped and why, and how much old chat was left out.
 - The form is never redrawn while it has unsaved changes. If a newer version appears meanwhile, a note says so:
   save to replace it, or discard to see it. Freezing needs a saved plan.
+- Unsaved changes and the open plan survive a reload of the page, in the same browser tab only. They are gone when the
+  tab closes, because a plan can be about a private repo.
+- Parts can be duplicated, moved and removed; **Undo** puts back the last removed one and what waited for it. In a repo
+  plan a duplicate starts after its original, because two parts side by side may not change the same file.
+- **Versions** lists every saved version. **Look at it** changes nothing; **Bring it back** saves it as a new version.
+- **Rename** works only while the plan is being edited: the agents are told the title, so it is part of what you check.
+- **Copy as a new plan** takes the newest version, the repos and their start branches. The chat and the permission for
+  cloud models are not copied.
 - Hand-off uses the model order saved on the Deploy tab. The run waits in Alerts as before.
 - The planner and critic lists are edited here (`PATCH /config`); an empty critic list means the planner's.
 

@@ -10,7 +10,7 @@ before the next one starts.
 | 1 | Reviews that block over a guess | built | "Step 1: here is what I found" |
 | 2 | Remove a PC, finished properly | built | "Step 2: here is what I found" |
 | 3 | Less clutter | built | "Step 3: here is what I found" |
-| 4a | Plan tab: versions, copy, restore | medium | "Start step 4a" |
+| 4a | Plan tab: versions, copy, restore | built | "Step 4a: here is what I found" |
 | 4b | Plan tab: guided steps | medium | "Start step 4b" |
 
 "Start step N" accepts the defaults under **Your decisions**. To change one, say so in the same message, for
@@ -20,7 +20,6 @@ example "Start step 4b, but with one button".
 
 | Decision | Default | Other choice |
 |---|---|---|
-| 4a-1. Unsaved plan edits | survive a reload, gone when the tab closes | stay on that device until saved |
 | 4b-1. Checking and handing off a plan | two buttons | one button that stops only at a warning |
 
 The order puts reviews first because a wrong BLOCK stops every later test run. Steps 2 and 3 do not depend
@@ -102,44 +101,8 @@ database change.
 
 ## Step 4a. Plan tab: versions, copy, restore
 
-**Already there:** adding and removing parts, going back one version, a warning when a newer version exists.
-
-**Missing (tested):** archiving is final. Archived plans count toward the 50 that the list loads, so with 51 archived plans an
-active one is not listed. No rename, copy, duplicate, move or undo. Unsaved edits are lost when the page reloads.
-
-**Build, in this order:**
-
-| Part | Change |
-|---|---|
-| 1. List | `GET /schematics?archived=true` or `false`; without it, all plans as today. The tab asks for active ones, and for archived ones only when that list is opened. |
-| 2. Archive and restore | `POST /schematics/{id}/restore`. A new column `archived_from` (schema v24) remembers whether the plan was open, frozen or handed off. |
-| 3. Rename | `PATCH /schematics/{id}`, only while the plan is open. |
-| 4. Copy | `POST /schematics/{id}/copy`: newest version, repos and their start branches, as "Copy of ...". Not the chat, and not the permission for cloud models. |
-| 5. Versions | `GET /schematics/{id}/drafts` lists number, author, date, summary and number of parts. **Look at** shows one without changing anything; **Bring back** saves it as a new version. |
-| 6. Parts | Duplicate, move up or down, remove with **Undo**. |
-| 7. Unsaved edits | Kept in the browser per plan, removed on save or discard. |
-| 8. Files | `plan-draft.js` (222 lines) is split: `plan-parts.js` for parts, `plan-versions.js` for versions, `plan-keep.js` for unsaved edits. |
-
-**Watch out for:**
-- The title is part of what the agents are told, so a frozen plan cannot be renamed: you would approve something other than
-  what you checked. Reopen it first.
-- A duplicated part names the same files, and two parts side by side may not change the same file (tested: freezing is
-  refused). In a repo plan the copy therefore starts after its original.
-- Archived plans from before this step have no `archived_from`. A reopened plan keeps the number of its rejected run (tested),
-  so the old state is worked out from the frozen version and from what became of the run, not from that number alone.
-- Undo puts back the part and the "starts after" entries that pointed to it, and leaves later edits alone.
-- A copy of a private repo's plan stays private: copying adds the repos again, without the permission.
-- Kept edits are offered only if the plan is still open and they still have the right form. Today's warning about a
-  newer version stays.
-- `restore`, `copy` and the rename need no passkey, like the other plan actions. None of them can start work or approve a plan.
-
-**Tests:** archive and restore from all three states, with old rows too; restoring never touches a run; a copy has no chat and no
-cloud permission; drafts stay append-only; undo with dependencies; reload with unsaved edits in a real browser; an upgrade
-from v23 that keeps every row.
-
-**Your decisions (default first):**
-- **4a-1.** Unsaved edits survive a reload but are gone when the tab closes, because a plan can be about a private repo.
-  *Or keep them on that device until saved.*
+**Built, not yet tried by you.** Branch `step-4a-plan-versions`, on top of step 3. How it works: "The Plan tab" in
+`docs/schematics-and-model-lists.md`. The database goes to v24, which adds one column.
 
 **Try it:**
 - [ ] Edit, reload: the edits are still there. Remove a part, then undo.

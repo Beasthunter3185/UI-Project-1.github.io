@@ -2,6 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
+Version 24 adds schematic_sessions.archived_from (plain ADD COLUMN).
 Version 23 adds review_overrides (new table) and the review_blocked trigger (rebuild, as for 9).
 Version 22 adds baselines (schema_repos.sql, new table only).
 Version 21 adds repos.tools and runs.tools (tools.py; plain ADD COLUMNs).
@@ -27,7 +28,7 @@ SCHEMATICS_PATH = Path(__file__).with_name("schema_schematics.sql")
 SOURCES_PATH = Path(__file__).with_name("schema_sources.sql")
 PUBLISH_PATH = Path(__file__).with_name("schema_publish.sql")
 ENROLL_PATH = Path(__file__).with_name("schema_enroll.sql")
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -61,6 +62,7 @@ ADDED_COLUMNS = {
     "schematic_messages": {"task_id": "TEXT REFERENCES tasks(task_id)", "node_id": "TEXT",
                            "fallbacks": "TEXT NOT NULL DEFAULT '[]'", "dropped_chars": "INTEGER",
                            "model_options": "TEXT", "suggestions": "TEXT"},
+    "schematic_sessions": {"archived_from": "TEXT"},
     "schematic_drafts": {"message_id": "INTEGER REFERENCES schematic_messages(message_id)"},
     "providers": {"free_only": "INTEGER NOT NULL DEFAULT 0", "rpm": "INTEGER"},
 }

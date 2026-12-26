@@ -2,11 +2,11 @@
 
 from fastapi import APIRouter, Query, Request
 
-from .. import handoff, run_create, schematic_planner, schematics, sources
+from .. import handoff, plan_library, run_create, schematic_planner, schematics, sources
 from ..errors import NotFound
 from ..schematic_models import (DraftSave, DraftVersion, Freeze, Frozen, Generate, HandedOff,
-                                HandOff, Message, MessageCreate, Session, SessionCreate,
-                                SessionDetail)
+                                HandOff, Message, MessageCreate, Rename, Session, SessionCreate,
+                                SessionDetail, VersionLine)
 from .common import DASHBOARD, tx
 
 router = APIRouter(prefix="/schematics", dependencies=DASHBOARD)
@@ -19,9 +19,10 @@ def create(body: SessionCreate, request: Request):
 
 
 @router.get("", response_model=list[Session])
-def list_sessions(request: Request, limit: int = Query(50, ge=1, le=200)):
+def list_sessions(request: Request, limit: int = Query(50, ge=1, le=200), archived: bool | None = None):
+    """archived: only those, or only the others. Without it, all."""
     with tx(request) as conn:
-        return schematics.list_all(conn, limit)
+        return schematics.list_all(conn, limit, archived)
 
 
 @router.get("/{session_id}", response_model=SessionDetail)
@@ -50,6 +51,12 @@ def save_draft(session_id: str, body: DraftSave, request: Request):
         return schematics.save_draft(conn, session_id, body.base_version, body.draft, "operator")
 
 
+@router.get("/{session_id}/drafts", response_model=list[VersionLine])
+def list_versions(session_id: str, request: Request):
+    with tx(request) as conn:
+        return plan_library.versions(conn, session_id)
+
+
 @router.get("/{session_id}/drafts/{version}", response_model=DraftVersion)
 def read_draft(session_id: str, version: int, request: Request):
     """An earlier version, for example to go back to it by saving it again."""
@@ -75,7 +82,26 @@ def reopen(session_id: str, request: Request):
 @router.post("/{session_id}/archive", response_model=Session)
 def archive(session_id: str, request: Request):
     with tx(request) as conn:
-        return schematics.archive(conn, session_id)
+        return plan_library.archive(conn, session_id)
+
+
+@router.post("/{session_id}/restore", response_model=Session)
+def restore(session_id: str, request: Request):
+    with tx(request) as conn:
+        return plan_library.restore(conn, session_id)
+
+
+@router.patch("/{session_id}", response_model=Session)
+def rename(session_id: str, body: Rename, request: Request):
+    with tx(request) as conn:
+        return plan_library.rename(conn, session_id, body.title)
+
+
+@router.post("/{session_id}/copy", response_model=Session, status_code=201)
+def copy(session_id: str, request: Request):
+    """A new plan with the newest version and the repos, without the chat and the cloud permission."""
+    with tx(request) as conn:
+        return plan_library.copy(conn, session_id)
 
 
 @router.post("/{session_id}/hand-off", response_model=HandedOff, status_code=201)

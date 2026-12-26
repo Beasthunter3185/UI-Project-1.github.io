@@ -1,7 +1,7 @@
 """Schematic sessions: storage and state changes. Generation is in schematic_planner.py,
-hand-off in handoff.py.
+hand-off in handoff.py, the plans' own list (archive, copy, versions) in plan_library.py.
 
-open -> frozen -> handed_off, and archived from any of them. Freezing and handing off create no
+open -> frozen -> handed_off, and archived from any of them and back. Freezing and handing off create no
 task, lease or worktree: the run holds the plan as a loop schema that still needs approval.
 Functions take a connection inside Database.transaction().
 """
@@ -65,9 +65,10 @@ def create(conn, body: SessionCreate) -> Session:
     return get(conn, session_id)
 
 
-def list_all(conn, limit: int) -> list[Session]:
-    rows = conn.execute("SELECT session_id FROM schematic_sessions ORDER BY updated_at DESC "
-                        "LIMIT ?", (limit,)).fetchall()
+def list_all(conn, limit: int, archived: bool | None = None) -> list[Session]:
+    rows = conn.execute("SELECT session_id FROM schematic_sessions WHERE ? IS NULL OR "
+                        "(status = 'archived') = ? ORDER BY updated_at DESC LIMIT ?",
+                        (archived, archived, limit)).fetchall()
     return [get(conn, r["session_id"]) for r in rows]
 
 
@@ -165,10 +166,3 @@ def reopen(conn, session_id: str) -> Session:
     _set(conn, session_id, status="open", frozen_version=None)
     return get(conn, session_id)
 
-
-def archive(conn, session_id: str) -> Session:
-    get(conn, session_id)
-    if _pending(conn, session_id):
-        raise LeaseError("a reply is still being generated")
-    _set(conn, session_id, status="archived")
-    return get(conn, session_id)

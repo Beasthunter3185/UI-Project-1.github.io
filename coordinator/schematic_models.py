@@ -68,6 +68,10 @@ class SessionCreate(_Strict):
     allow_cloud: bool = False
 
 
+class Rename(_Strict):
+    title: Title
+
+
 class SourceAdd(_Strict):
     repo_id: str
     base_ref: BranchName | None = None  # Branch or commit; null: the repo's default branch.
@@ -164,6 +168,16 @@ class Message(BaseModel):
     dropped_chars: int | None = None  # Oldest chat left out of the prompt; null: not known.
     created_at: float
     finished_at: float | None = None
+
+
+class VersionLine(BaseModel):
+    """A saved version of the plan, without its parts."""
+
+    version: int
+    author: Literal["operator", "planner"]
+    created_at: float
+    summary: str  # Its first 200 characters.
+    parts: int
 
 
 class DraftVersion(BaseModel):
