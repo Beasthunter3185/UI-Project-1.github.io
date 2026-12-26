@@ -50,7 +50,8 @@
           await loadPlan();
         });
         see.setAttribute("aria-label", `Open: ${p.title}`); back.setAttribute("aria-label", `Restore: ${p.title}`);
-        line.lastChild.replaceChildren(see, back);
+        const tools = el("div", null, "row");
+        tools.append(see, back); line.lastChild.replaceChildren(tools);
         return line;
       }));
       if (!plans.length) list.append(el("p", "No archived plans.", "muted"));

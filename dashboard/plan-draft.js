@@ -48,6 +48,7 @@
     const old = outdated(edit, session.latest_version), open = edit.plan.open_questions.length > 0;
     $("draftNote").textContent = old ? `Version ${session.latest_version} was written while you were editing version ${edit.base}. Save to replace it with yours, or discard to see it.`
       : edit.kept ? "These are your unsaved changes from before the page was reloaded." : "";
+    $("draftNote").className = old ? "err" : "muted";
     $("draftSave").disabled = $("draftDiscard").disabled = !edit.dirty;
     $("draftSave").disabled ||= waiting;
     $("draftAcceptRow").hidden = !open;

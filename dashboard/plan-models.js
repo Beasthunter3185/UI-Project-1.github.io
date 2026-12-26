@@ -14,7 +14,7 @@
   // --- page ---------------------------------------------------------------------
   const lists = { planner: [], critic: [] };
   let allowed = [];  // The checks a part may ask for (saved setting).
-  let state = "new";  // Then "loading" and "ready"; polls must not replace what is being edited.
+  let loading = null;  // Read once: polls must not replace what is being edited.
   const say = (text, bad) => { $("planModelsMsg").textContent = text; $("planModelsMsg").className = bad ? "err" : "muted"; };
 
   function button(text, label, action, off) {
@@ -63,16 +63,14 @@
     draw(); count();
   }
 
-  async function load() {
-    if (state !== "new") return;
-    state = "loading";
+  const load = () => (loading = loading || read());
+  async function read() {
     try {
       const settings = (await api("/config")).settings, saved = settings.role_models;
       allowed = settings.allowed_checks;
       fill(saved);
       if (!saved.planner) $("planModels").open = true;  // Nothing can answer until this is set.
-      state = "ready";
-    } catch (err) { state = "new"; say(PlanChat.problem(err), true); }
+    } catch (err) { loading = null; say(PlanChat.problem(err), true); }
   }
 
   $("planModelsSave").onclick = async () => {

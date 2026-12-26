@@ -119,12 +119,13 @@
   async function loadPlan() {
     $("planHome").hidden = !!openId; $("planOpen").hidden = !openId;
     const id = openId;
+    await PlanModels.load();  // Also gives the checks a part may ask for. Shows its own errors.
     try {
       if (!id) {
         const [plans, found] = await Promise.all([api("/schematics?limit=200&archived=false"), api("/repos")]);
         repos = found;
         drawHome(plans);
-        PlanModels.load(); PlanLibrary.showArchived();
+        PlanLibrary.showArchived();
         return;
       }
       const found = await api("/schematics/" + encodeURIComponent(id));
