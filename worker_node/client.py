@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from coordinator.artifacts import MAX_ARTIFACT_BYTES
 from coordinator.gate_models import CheckResult, GateOutcome
 from coordinator.loop_schema import ProgressReport, ProgressRequest
-from coordinator.models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest,
+from coordinator.models import (AdvanceRequest, LiveReport, ClaimRequest, ClaimResponse, FailRequest,
                                 GateReport, HeartbeatRequest, HeartbeatResponse, ListingReport, Node,
                                 RegisterRequest, ReplyRequest, Stage, Task, UploadLease, UploadLeaseRequest,
                                 Verdict, VerdictRequest)
@@ -144,6 +144,15 @@ class CoordinatorClient:
                               reason=reason[:500], critique=critique[:8000])
         return await self._post(f"/tasks/{task_id}/verdict", body, Task)
 
+    async def report_live(self, task_id: str, lease_id: str, pieces: int, seconds: float) -> None:
+        path = f"/tasks/{task_id}/live"
+        body = LiveReport(node_id=self.node_id, lease_id=lease_id, pieces=pieces, seconds=seconds)
+        try:
+            response = await self._http.post(path, json=body.model_dump(mode="json"))
+        except httpx.HTTPError as exc:
+            raise CoordinatorError(f"{path}: {exc!r}") from exc
+        self._check(response, path)
+
     async def report_usage(self, task_id: str, lease_id: str, usage: Usage) -> None:
         body = UsageReport(node_id=self.node_id, lease_id=lease_id, **usage.model_dump())
         path = f"/tasks/{task_id}/usage"
@@ -152,6 +161,16 @@ class CoordinatorClient:
         except httpx.HTTPError as exc:
             raise CoordinatorError(f"{path}: {exc!r}") from exc
         self._check(response, path)
+
+    async def report_baseline(self, task_id: str, lease_id: str, report) -> None:
+        """Optional, like usage: an older coordinator answers 404 and nothing is lost."""
+        path = f"/tasks/{task_id}/baseline"
+        try:
+            response = await self._http.post(path, json=report.model_dump(mode="json"))
+        except httpx.HTTPError as exc:
+            raise CoordinatorError(f"{path}: {exc!r}") from exc
+        if response.status_code != 404:
+            self._check(response, path)
 
     async def reply(self, task_id: str, lease_id: str, text: str, model: str,
                     truncated: bool) -> Task:

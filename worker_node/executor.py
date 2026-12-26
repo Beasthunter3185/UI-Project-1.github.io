@@ -7,18 +7,19 @@ from pathlib import Path
 
 from coordinator.gate_models import RepoAssignment
 from coordinator.models import ListingJob, ReviewInput, Stage, Task, Verdict
-from coordinator.prompting import build_prompt, judge
+from coordinator.prompting import NO_VERDICT, build_prompt, judge, verdict_question
 from coordinator.role_models import is_cloud_model
+from coordinator.usage import Completion
 
-from . import context, listing, replies
+from . import baseline, listing, live_report, lookups, replies, tools
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .jobs import Job, Jobs
 from .outbox import Outbox
 from .paths import repo_folders
-from .repo_task import NotVerified, RepoTask
+from .repo_task import NotVerified, RepoTask, keep_rejected
 from .review import work_under_review
-from .runner import Runner, TransientRunnerError
+from .runner import PromptTooLong, Runner, TransientRunnerError
 from .saved_answers import Answers, key
 from .schemas import LeaseLost, TaskPayload, TaskResult
 from .uploads import DEFAULT_ROLE, upload_result
@@ -46,6 +47,8 @@ class Executor:
         self.outbox = Outbox(client, jobs, settings.output_dir)
         self.answers = Answers(jobs, settings.output_dir / "answers")
         self._outages: dict[str, int] = {}
+        self.looks = lookups.Kept()
+        self.tools = tools.load(settings.tools_file)
 
     def choose_model(self, payload: TaskPayload) -> str:
         """The task's model, else this PC's default, which the coordinator cannot check."""
@@ -60,6 +63,7 @@ class Executor:
         attempts = self.settings.generate_attempts
         for attempt in range(1, attempts + 1):
             check()
+            live = live_report.start(self.client, self.runner, job)
             try:
                 return await self.runner.generate(prompt, model, check)
             except TransientRunnerError as exc:
@@ -67,12 +71,12 @@ class Executor:
                     raise
                 log.warning("task %s: model attempt %d failed: %s", job.task_id, attempt, exc)
                 await asyncio.sleep(self.settings.generate_retry_seconds * 2 ** (attempt - 1))
+            finally:
+                if live:
+                    live.cancel()
 
     async def _answer(self, job: Job, task: Task, prompt: str, model: str, *question) -> str:
         """_generate, but an answer survives a lost connection. question: what must be unchanged."""
-        problem = context.overflow(self.settings.num_ctx, prompt)
-        if problem:  # Not refused: an older run may still get something useful. Logged to trace.
-            log.warning("task %s: %s", task.task_id, problem)
         return await self.answers.get(job, key(task.failures, model, *question),
                                       lambda check: self._generate(job, prompt, model, check))
 
@@ -121,17 +125,37 @@ class Executor:
         await self._advance(job, Stage.ISOLATE)
         payload = TaskPayload.model_validate(task.payload)
         model = self.choose_model(payload)
-        work = RepoTask(self.settings.repos_root, task, repo, payload, self.settings.num_ctx)
+        work = RepoTask(self.settings.repos_root, task, repo, payload, self.settings.context_tokens)
+        response = ""
         try:
             await self.client.progress(job.task_id, job.lease_id, await work.prepare())
+            if not payload.critique and task.failures == 0:  # A first try, before anything changes.
+                await baseline.report(work, self.client, job)
+                self.jobs.check(job)
             await self._advance(job, Stage.RUN)
             self.outbox.discard(task.task_id)
             prompt = build_prompt(await work.prompt(), payload.critique, False, "")
             # Not the whole prompt: it shows this branch, which the same answer may have changed.
-            response = await self._answer(job, task, prompt, model, payload.prompt, payload.critique,
-                                          work.allowed, work.tree.base_sha)
+            question = [payload.prompt, payload.critique, work.allowed, work.tree.base_sha]
+            box = tools.ToolBox(self.tools, self.settings.tool_keys_by_id(), repo.tools)
+            looks = self.looks.get(key(task.task_id, task.failures, model, *question),
+                                   self.settings.context_tokens, prompt + box.offer())
+            looks.offer = box.offer()
+
+            async def ask(extra: str, asked: list) -> str:
+                self.jobs.check(job)  # Lease and compute, before every round.
+                return await self._answer(job, task, prompt + extra, model, *question,
+                                          *([asked] if asked else []))
+            response = await lookups.converse(looks, work.tree, ask, PromptTooLong, box,
+                                              lambda: self.jobs.check(job))
+            work.shown |= looks.shown
             self.jobs.check(job)
             await self._report_usage(job, response)
+            if getattr(response, "truncated", False):  # Its last file may be missing without a trace.
+                raise NotVerified("your answer was cut off at the length limit, so nothing "
+                                  "was applied; change fewer files or keep them shorter")
+            if not response.strip():
+                raise NotVerified(lookups.why_empty(response))
             head = await work.write(response)
             await self._advance(job, Stage.GOVERN)
             results = await work.verify(head)
@@ -141,7 +165,7 @@ class Executor:
             if not outcome.passed:
                 log.info("task %s: checks failed on attempt %d", task.task_id, outcome.attempt)
                 return  # The coordinator ended this attempt.
-            verified = await work.finish(head, results)
+            verified = await work.finish(head, results, looks.summary())
             # Only now does anything reach the coordinator for a reviewer to read.
             verdict, reason = await self._deliver(job, task, model, payload.prompt, verified,
                                                   Verdict.PASS, "stop_hook checks passed")
@@ -149,6 +173,8 @@ class Executor:
             for stage in (Stage.TRACE, Stage.REACH):
                 await self._advance(job, stage)
         except NotVerified as exc:
+            # Kept on this PC only: it may quote a private repo.
+            await asyncio.to_thread(keep_rejected, self.settings.output_dir, task, response)
             self.jobs.check(job)
             await self.client.verdict(job.task_id, job.lease_id, Verdict.FAIL, str(exc), str(exc))
         finally:
@@ -172,14 +198,23 @@ class Executor:
 
         self.jobs.check(job)
         await self._report_usage(job, response)  # Now, so the rate is fresh.
+        truncated = getattr(response, "truncated", False)
+        judged = judge(response, payload.review, truncated)
+        if judged[1] == NO_VERDICT:  # Ask once for the missing line before stopping the run.
+            line = await self._answer(job, task, verdict_question(response), model,
+                                      verdict_question(response))
+            response = Completion(f"{response}\n\n{line}", getattr(response, "usage", None))
+            judged = judge(response, True)
+        # A review that was cut off or never gave a verdict says nothing about the work.
+        unusable = judged[1] == NO_VERDICT or (truncated and "cut off" in judged[1])
         self.jobs.check(job)
-        verdict, reason = await self._deliver(job, task, model, payload.prompt, response,
-                                              *judge(response, payload.review))
+        verdict, reason = await self._deliver(job, task, model, payload.prompt, response, *judged)
 
         await self._advance(job, Stage.GOVERN)
         self.jobs.check(job)
         # Only a real review answer can send the parent back.
-        critique = response if payload.review and verdict in (Verdict.FAIL, Verdict.BLOCK) else ""
+        critique = response if (payload.review and not unusable
+                                and verdict in (Verdict.FAIL, Verdict.BLOCK)) else ""
         await self.client.verdict(job.task_id, job.lease_id, verdict, reason, critique)
         if verdict in (Verdict.FAIL, Verdict.BLOCK):
             return  # The coordinator has ended this attempt.
@@ -209,6 +244,7 @@ class Executor:
             # connection keeps the answer.
             if not job.lost_contact:
                 self.answers.discard(task.task_id)
+                self.looks.clear()
             raise
         except LeaseLost as exc:
             log.warning("task %s: stopped (%s)", task.task_id, exc)

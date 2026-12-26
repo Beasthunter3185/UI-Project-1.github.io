@@ -49,6 +49,7 @@ def create(state, body: RunCreate, after=None) -> Run:
         route, models = _routing(conn, body, master_key)
         rounds = body.max_rounds or (
             app_config.load(conn).default_max_rounds if body.repo_id else None)
+        tools = repos.row(conn, body.repo_id)["tools"] if body.repo_id else []
     spec = dict(body.spec)
     if models:
         spec[hierarchy.KEY] = models
@@ -57,7 +58,7 @@ def create(state, body: RunCreate, after=None) -> Run:
         spec["orchestration"] = {"chain_reviews": True, "role_routing": {
             role: r.model_dump(exclude_none=True) for role, r in body.role_routing.items()}}
     run = Run(run_id=run_id, topic_slug=slug, run_dir=relative, created_at=now, updated_at=now,
-              **route, spec=spec, max_rounds=rounds,
+              **route, spec=spec, max_rounds=rounds, tools=tools,
               **body.model_dump(exclude={"provider_id", "preferred_backend", "auto_fan_out",
                                          "chain_reviews", "role_routing", "role_models", "spec",
                                          "max_rounds"}))

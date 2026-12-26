@@ -86,11 +86,32 @@ def test_a_worker_reads_names_and_wrong_paths_show(env, tmp_path):
     assert "paths" not in source["listing"] and counts(app)[2] == 0
     assert get(client, f"/schematics/{sid}")["file_marks"] == {"a": {"calc.py": "exists", "clac.py": "new"}}
     call(client, "PATCH", "/config", {"default_checks": ["pytest"]}, 200)
+    sh(path, "commit", "-q", "--allow-empty", "-m", "a fix")  # After the names were read.
+    head = sh(path, "rev-parse", "HEAD")
     call(client, "POST", f"/schematics/{sid}/freeze", {"version": 1}, 200)
+    work(app, tmp_path)  # The freeze asked for the newest commit by itself.
     sh(path, "commit", "-q", "--allow-empty", "-m", "later")  # The branch moves; the plan does not.
     run_id = call(client, "POST", f"/schematics/{sid}/hand-off", {}, 201)["run_id"]
     card = get(client, f"/runs/{run_id}/loop-schema")
     assert card["repo"]["base_ref"] == head and card["new_files"] == {"a": ["clac.py"]}
+
+
+@pytest.mark.parametrize("read_before_an_hour_passed", [False, True])
+def test_an_old_reading_never_pins_the_run(env, tmp_path, read_before_an_hour_passed):
+    app, client, _ = env
+    worker_on(client)
+    make_repo(tmp_path / "repos")
+    rid = register(client)
+    sid = session(client, {"parts": [{"id": "a", "goal": "g", "checks": ["pytest"]}]}, repo_id=rid)
+    work(app, tmp_path)
+    call(client, "POST", f"/schematics/{sid}/freeze", {"version": 1}, 200)
+    if read_before_an_hour_passed:
+        work(app, tmp_path)
+        with app.state.db.transaction() as conn:
+            conn.execute("UPDATE repo_listings SET finished_at = finished_at - 3600")
+            conn.execute("UPDATE schematic_sessions SET updated_at = updated_at - 7200")
+    run_id = call(client, "POST", f"/schematics/{sid}/hand-off", {}, 201)["run_id"]
+    assert get(client, f"/runs/{run_id}")["base_ref"] is None  # The PC looks up the branch when it starts.
 
 
 def test_a_bad_branch_fails_and_can_be_asked_again(env, tmp_path):
@@ -100,6 +121,7 @@ def test_a_bad_branch_fails_and_can_be_asked_again(env, tmp_path):
     rid = register(client)
     sid = session(client, plan=None, repo_id=rid)
     call(client, "PATCH", f"/schematics/{sid}/sources/{rid}", {"base_ref": "nope"}, 200)
+    work(app, tmp_path)  # Adding the repo already asked for main.
     assert "nope is not in this repo" in read_names(app, client, tmp_path, sid, rid)["listing"]["reason"]
     call(client, "PATCH", f"/schematics/{sid}/sources/{rid}", {"base_ref": None}, 200)
     assert read_names(app, client, tmp_path, sid, rid)["listing"]["status"] == "done"
@@ -218,7 +240,7 @@ def test_each_repo_gets_its_own_run_and_a_repeat_makes_only_what_is_missing(env,
     call(client, "PATCH", "/config", {"allowed_checks": ["pytest", "ruff"]}, 200)
     done = call(client, "POST", f"/schematics/{sid}/hand-off", {}, 201)
     runs = [s["run_id"] for s in done["sources"]]
-    assert counts(app) == (2, 0, 0) and runs[0] == half["sources"][0]["run_id"] == done["run_id"]
+    assert counts(app) == (2, 2, 0) and runs[0] == half["sources"][0]["run_id"] == done["run_id"]
     first, second = (get(client, f"/runs/{r}") for r in runs)
     assert (first["topic"], second["topic"]) == ("CSV export (api)", "CSV export (web)")
     assert (first["repo_id"], second["repo_id"], second["base_ref"]) == (*ids, "dev")
@@ -236,6 +258,6 @@ def test_the_page_explains_a_listing():
     say = js("plan-sources.js", f"{json.dumps([None, {'status': 'pending'}, {'status': 'failed', 'reason': 'x'}, done])}"
              f".map((listing) => M.listingText({{...{json.dumps(source)}, listing}}, 3 * 86400000)[0])")
     assert "not read yet" in say[0] and "WORKER_ALLOW_CHECKS=1" in say[1] and say[2].endswith(": x")
-    assert say[3] == "Starts from main at abcdef1234, 7 files, read 3 days ago."
+    assert say[3] == "Starts from the newest commit of main, read again when you freeze. Last read 3 days ago: abcdef1234, 7 files."
     assert js("plan-sources.js", 'M.markLines({"a.py": "new", "b.py": "exists", "c.py": "unknown"})') == [
         "New files, not in the repo now: a.py", "Not checked against the repo: c.py"]

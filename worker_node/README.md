@@ -19,11 +19,12 @@ worker cannot connect.
 | `NODE_ID` | yes | | Unique per PC: letters, digits, `.`, `_`, `-` |
 | `OLLAMA_URL` | no | `http://127.0.0.1:11434` | Local Ollama server |
 | `OLLAMA_MODEL` | no | `llama3.2` | Used when a task names no model |
-| `OLLAMA_NUM_CTX` | no | `16384` | Tokens Ollama reads per request. `0` leaves it to Ollama. See "Context window" |
+| `WORKER_CONTEXT_TOKENS` | no | Ollama's setting | How much the model can hold, prompt and answer together, e.g. `32768`. See "Context size" |
 | `WORKER_BACKEND` | no | `ollama` | Backend name reported to the coordinator |
 | `HEARTBEAT_SECONDS` | no | `20` | Must be shorter than the lease TTL |
 | `LEASE_TTL_SECONDS` | no | `60` | At most 60 |
 | `WORKER_REPOS_ROOT` | for repo tasks | | Full path of a folder whose subfolders are git repositories |
+| `WORKER_TOOLS_FILE`, `WORKER_TOOL_KEYS` | no | | Tools for repo tasks (`docs/tools.md`); the Worker app sets both |
 | `WORKER_ALLOW_CHECKS` | for repo tasks | `0` | `1` lets the stop_hook checks run on this PC. Read "Repo tasks" first |
 
 Use plain HTTP only over Tailscale, which encrypts the traffic.
@@ -41,20 +42,6 @@ $env:NODE_ID = "desktop-pc"
 $env:OLLAMA_URL = "http://127.0.0.1:11434"
 python -m worker_node
 ```
-
-## Context window
-
-Ollama reads only a fixed number of tokens per request (its *context window*). Unless told
-otherwise it uses 4,096 tokens on graphics cards under 24 GB, and when a prompt is longer it
-silently drops the **start**, which is where the task and the answer format are. The worker
-therefore sends `num_ctx` with every request (`OLLAMA_NUM_CTX`, default 16,384) and, for repo
-tasks, shows only as many files as fit after the task text, keeping a quarter of the window
-(at least 2,048 tokens) for the answer. A prompt that still looks too long is logged as a warning.
-
-A bigger window uses more graphics memory. 16,384 suits an 8B model on a 16 GB card. On a
-20 GB card with a small model you can try `32768`; if Ollama starts using the CPU
-(`ollama ps` shows less than 100% GPU), go back down. `python -m worker_node.preflight`
-checks the setting. With the worker app, put `"num_ctx": "32768"` in its `settings.json`.
 
 ## Tasks and results
 
@@ -79,6 +66,22 @@ itself. `BLOCK` does the same only with `rework_on_block`.
 Model connection errors, timeouts and HTTP 5xx are retried with backoff, then the
 lease is released without counting a failure. The third release of one task
 counts as a `FAIL`.
+
+## Context size
+
+A model holds a limited number of tokens (a token is roughly 3 to 4 characters), shared by the
+prompt and its answer. With less than 24 GB of graphics memory Ollama picks only about 4096. Set
+`WORKER_CONTEXT_TOKENS` to change it for this PC. More context needs more graphics memory: run
+`ollama ps` while a model is loaded, and lower the number if it does not say `100% GPU`.
+
+Nothing is dropped silently. The worker tells Ollama to refuse a prompt that does not fit
+(`truncate: false`), and the task then moves to the next entry of its model list, or fails with
+`PromptTooLong`. An answer that runs out of room ends there (`shift: false`); in a repo task it is
+not applied. Keep Ollama up to date: old versions ignore both settings.
+
+In a repo task the worker shows only as many file contents as fit after the task text, keeping a
+quarter of the context for the answer. `python -m worker_node.preflight` checks the setting against
+this PC's graphics memory and names the largest size that fits.
 
 ## Stopping
 
@@ -115,5 +118,12 @@ separate Windows user that can only reach the repositories.
 - Each attempt works in `<WORKER_REPOS_ROOT>/.agent-worktrees/<repo>/<run>/<sub_loop>` and
   removes it afterwards. Results are the branches `wip/<run>/<sub_loop>` and, once verified,
   `ckpt/<run>/<sub_loop>-a<attempt>`. Merge what you want by hand.
+- Before it writes, a model may ask to read a file, search for text or list a folder, at most four
+  times. It sees only files git tracks in that repo, and it cannot run or change anything this way.
+  Results use the model's context: set `WORKER_CONTEXT_TOKENS`, because without it the worker offers
+  this only when the prompt is short.
+- Tools you installed and switched on for the repo are asked in the same way (`docs/tools.md`).
+- A model that answers without the required file blocks is asked once more. An answer that still
+  cannot be used stays in `output/rejected/` on this PC.
 - `pytest` and `ruff` must be installed for the Python that runs the worker, along with whatever
   the repository's tests import.

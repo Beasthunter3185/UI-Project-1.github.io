@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from . import db, leases
 from .errors import LeaseError, NotFound
 from .names import Roles
-from .models import WorkerNodeId
+from .models import NODE_ONLINE_TTL_SECONDS, WorkerNodeId
 
 EXPIRE_SECONDS, MAX_OPEN = 900, 5
 _ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # No 0/O or 1/I/L.
@@ -155,10 +155,26 @@ def withdraw(conn, node_id: str) -> None:
     db.add_event(conn, "node.withdrawn", node_id=node_id)
 
 
+def remove(conn, node_id: str) -> None:
+    """Shut a PC out and hide it. Its history stays; joining again brings it back."""
+    row = db.node_row(conn, node_id)
+    if row is None:
+        raise leases.NotFound("unknown node")
+    if (access(conn).get(node_id) not in ("withdrawn", "removed")
+            and row["last_seen"] > time.time() - NODE_ONLINE_TTL_SECONDS):
+        raise leases.LeaseError("this PC is online; shut it out or close its worker first")
+    withdraw(conn, node_id)
+    # No token hashes to this, so it opens nothing; the prefix is what hides the node.
+    conn.execute("UPDATE node_tokens SET token_hash = ? WHERE node_id = ?",
+                 ("removed:" + uuid.uuid4().hex, node_id))
+    db.add_event(conn, "node.removed", node_id=node_id)
+
+
 def access(conn) -> dict[str, str]:
-    """node_id -> own or withdrawn. A node that is missing here uses the shared token."""
-    return {r["node_id"]: "withdrawn" if r["revoked_at"] else "own"
-            for r in conn.execute("SELECT node_id, revoked_at FROM node_tokens")}
+    """node_id -> own, withdrawn or removed. A node that is missing here uses the shared token."""
+    return {r["node_id"]: ("removed" if r["token_hash"].startswith("removed:") else
+                           "withdrawn" if r["revoked_at"] else "own")
+            for r in conn.execute("SELECT node_id, token_hash, revoked_at FROM node_tokens")}
 
 
 def node_of(conn, token: str) -> str | None:

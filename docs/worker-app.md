@@ -5,7 +5,7 @@ so the USB stick may get lost.
 
 ## Update the coordinator first
 
-The coordinator needs this version (schema 20). Back up `state.db`, then update and restart it as usual.
+The coordinator needs this version (schema 21). Back up `state.db`, then update and restart it as usual.
 PCs that use the shared `WORKER_AUTH_TOKEN` keep working.
 
 ## Build the setup
@@ -27,9 +27,13 @@ Copy `dist\CommandCenterSetup.exe` to the stick; it needs nothing else. Build it
    (`docs/github-publishing.md`); it needs Git.
 2. The control panel opens. Install what is missing with its buttons, and sign in to Tailscale.
 3. Choose a model. The suggested one is the largest that fits the graphics memory.
+   **Context** is how much the model can hold; see "Context size" in `worker_node/README.md`.
 4. **Find it for me**, then **Ask to join**. Both screens show a code.
 5. In the dashboard, tab **Nodes**: compare the code, choose the PC's roles, let it join.
 6. Turn compute on for the PC in the dashboard.
+7. For work on repos: **Choose folder** in step 5 of the panel, tick the box below it, **Save**. Choose the
+   folder that holds your repos; if you choose a repo itself, the folder around it is used.
+8. Optional: add tools in step 6 of the panel (`docs/tools.md`).
 
 Opening **Agent Worker** again brings the panel back. Closing the panel does not stop the worker; use
 **Pause this PC** for that. An update is the same setup again: a running task goes back in the queue

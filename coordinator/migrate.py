@@ -2,6 +2,8 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
+Version 22 adds baselines (schema_repos.sql, new table only).
+Version 21 adds repos.tools and runs.tools (tools.py; plain ADD COLUMNs).
 Version 20 adds enrollments and node_tokens (schema_enroll.sql) and nodes.load.
 Version 19 adds publish_jobs (schema_publish.sql, new table only).
 Version 18 adds schematic_sources and repo_listings (schema_sources.sql), two nullable columns
@@ -24,7 +26,7 @@ SCHEMATICS_PATH = Path(__file__).with_name("schema_schematics.sql")
 SOURCES_PATH = Path(__file__).with_name("schema_sources.sql")
 PUBLISH_PATH = Path(__file__).with_name("schema_publish.sql")
 ENROLL_PATH = Path(__file__).with_name("schema_enroll.sql")
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 22
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -41,7 +43,9 @@ ADDED_COLUMNS = {
              "base_branch": "TEXT", "commit_sha": "TEXT", "provider_id": "TEXT",
              "kind": "TEXT", "model": "TEXT", "backend": "TEXT NOT NULL DEFAULT 'ollama'",
              "repo_id": "TEXT REFERENCES repos(repo_id)", "base_ref": "TEXT",
-             "max_rounds": "INTEGER", "stop_hook_policy": "TEXT", "repo_node_id": "TEXT", "removed_at": "REAL"},
+             "max_rounds": "INTEGER", "stop_hook_policy": "TEXT", "repo_node_id": "TEXT", "removed_at": "REAL",
+             "tools": "TEXT NOT NULL DEFAULT '[]'"},
+    "repos": {"tools": "TEXT NOT NULL DEFAULT '[]'"},
     "tasks": {"run_id": "TEXT REFERENCES runs(run_id)", "role": "TEXT",
               "parent_task_id": "TEXT REFERENCES tasks(task_id)",
               "attempt": "INTEGER NOT NULL DEFAULT 0", "verdict": "TEXT",

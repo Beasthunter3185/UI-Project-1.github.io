@@ -4,6 +4,8 @@ Each repo records its run in the transaction that creates it. If a later one fai
 again makes only the missing runs. Functions take a connection inside Database.transaction().
 """
 
+import time
+
 from . import app_config, db, fanout, repo_listing, schematics, sources
 from .errors import LeaseError
 from .gate_models import CheckSpec, StopHookPolicy
@@ -11,6 +13,8 @@ from .loop_schema import LoopSchema
 from .models import RunCreate
 from .providers import ProviderConflict
 from .schematic_models import HandOff, Part
+
+FRESH_SECONDS = 600  # How long a reading of the newest commit counts as current.
 
 
 def _policy(conn, parts: list[Part], body: HandOff) -> StopHookPolicy:
@@ -31,12 +35,14 @@ def _shares(conn, session_id: str) -> tuple:
     return session, sources.groups(parts, sources.rows(conn, session_id))
 
 
-def _base(conn, source, body: HandOff) -> str | None:
-    """The commit whose file names were read, so the run starts from what the plan was made for."""
+def _base(conn, session, source, body: HandOff) -> str | None:
+    """The newest commit, by its number if a PC read it since the freeze (sources.refresh). An older
+    reading is not used: the repo may have moved on. The PC then looks up the branch as it starts."""
     if body.base_ref:
         return body.base_ref
+    since = max(session.updated_at, time.time() - FRESH_SECONDS)
     found = repo_listing.names(conn, source["repo_id"], repo_listing.ref_of(source))
-    return found["sha"] if found else source["base_ref"]
+    return found["sha"] if found and found["finished_at"] >= since else source["base_ref"]
 
 
 def requests(conn, session_id: str, body: HandOff) -> list[tuple[str | None, RunCreate]]:
@@ -55,7 +61,7 @@ def requests(conn, session_id: str, body: HandOff) -> list[tuple[str | None, Run
             suffix = f" ({source['name']})" if len(shares) > 1 else ""
             wanted.append((source["repo_id"], RunCreate(
                 topic=session.title[:200 - len(suffix)] + suffix, repo_id=source["repo_id"],
-                base_ref=_base(conn, source, body), max_rounds=body.max_rounds,
+                base_ref=_base(conn, session, source, body), max_rounds=body.max_rounds,
                 stop_hook_policy=_policy(conn, parts, body), **common)))
     return wanted
 

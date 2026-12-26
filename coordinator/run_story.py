@@ -200,7 +200,7 @@ def _headline(run, tasks: dict, steps: list[Step], teller: _Teller) -> tuple[str
                 f"({t['stage']}), {done} of {total} done.", "", None)
     if any(t["status"] == "queued" for t in tasks.values()):
         return (f"Waiting: {done} of {total} done, the next step is queued for a PC or model.",
-                "If it waits long, run python -m coordinator.preflight --run " + run["run_id"], None)
+                "If it waits long, run python -m coordinator.setup_check --run " + run["run_id"], None)
     return f"{done} of {total} step(s) done.", "", None
 
 

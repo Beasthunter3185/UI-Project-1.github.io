@@ -1,6 +1,6 @@
 """Shared shape of a preflight check and how a list of them is printed. Pure.
 
-Used by `python -m worker_node.preflight` (on a PC) and `python -m coordinator.preflight`
+Used by `python -m worker_node.preflight` (on a PC) and `python -m coordinator.setup_check`
 (anywhere that can reach the coordinator). Messages are plain language and must never hold
 a token, key or lease ID.
 """

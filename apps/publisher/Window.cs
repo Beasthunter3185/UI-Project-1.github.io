@@ -36,7 +36,13 @@ class Window : Form
         browse.Click += delegate
         {
             using (var pick = new FolderBrowserDialog { SelectedPath = folder.Text })
-                if (pick.ShowDialog(this) == DialogResult.OK) folder.Text = pick.SelectedPath;
+                if (pick.ShowDialog(this) == DialogResult.OK)
+                {
+                    // The publisher needs the folder that holds the repos, so a repo itself means its parent.
+                    DirectoryInfo parent = Directory.GetParent(pick.SelectedPath);
+                    bool repo = parent != null && Directory.Exists(Path.Combine(pick.SelectedPath, ".git"));
+                    folder.Text = repo ? parent.FullName : pick.SelectedPath;
+                }
         };
         page.Controls.Add(browse);
         Field(page, "GitHub token", github);

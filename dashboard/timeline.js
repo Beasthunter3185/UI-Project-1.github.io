@@ -1,9 +1,10 @@
-// Loop timeline and attempt comparison (DAG & Loops tab). Output text is never parsed as HTML.
-// ---- Loop timeline ----------------------------------------------------------
+// Parts tree and attempt comparison (DAG & Loops tab). parts.js groups the tasks. Output text is never parsed as HTML.
+// ---- Parts tree -------------------------------------------------------------
 const outputCache = new Map();   // artifact_id:sha256 -> parsed output JSON
 let timelineEntries = [];
+const openRows = new Map();    // What the reader opened or closed, kept across redraws.
 const ROLE_ORDER = { developer: 0, tester: 1, contrarian: 2 };
-const VERDICT_LINE = /^[*_ ]*VERDICT\s*:\s*(PASS|WARN|FAIL|BLOCK)[*_. ]*$/i;
+const VERDICT_LINE = /^[#>*_` ]*VERDICT\s*[*_`]*:[*_` ]*(PASS|WARN|FAIL|BLOCK)\b[*_`.! ]*(?:[(\[:;\u2013\u2014]|-\s|$)/i;
 
 async function fetchOutput(runId, art) {
   const key = art.artifact_id + ":" + art.sha256;
@@ -21,8 +22,8 @@ function reviewVerdict(text) {
 }
 
 // One entry per stored output: the current file per task plus every archived
-// earlier version. Cycle n = the n-th developer version and the reviews that
-// came after it (ordered by upload time, then developer -> tester -> contrarian).
+// earlier version. Within a part, cycle n = the n-th developer version and the reviews
+// that came after it (ordered by upload time, then developer -> tester -> contrarian).
 async function buildTimeline(run) {
   const byTask = new Map(run.tasks.map((t) => [t.task_id, t]));
   const entries = [];
@@ -35,13 +36,16 @@ async function buildTimeline(run) {
   for (const t of run.tasks) {   // Queued or running work with no output yet.
     if (!entries.some((e) => e.task.task_id === t.task_id)) entries.push({ art: null, task: t, result: null, final: true });
   }
-  const devTimes = entries.filter((e) => e.task.role === "developer" && e.art)
-    .map((e) => e.art.created_at).sort((a, b) => a - b);
-  for (const e of entries) {
-    const at = e.art ? e.art.created_at : Infinity;
-    e.cycle = Math.max(1, devTimes.filter((t) => t <= at).length || 1);
-    if (!e.art && e.task.role === "developer") e.cycle = devTimes.length + 1;
-    else if (!e.art) e.cycle = Math.max(1, devTimes.length);
+  for (const e of entries) e.part = Parts.partOf(e.task, byTask);
+  for (const part of new Set(entries.map((e) => e.part))) {
+    const mine = entries.filter((e) => e.part === part);
+    const devTimes = mine.filter((e) => e.task.role === "developer" && e.art).map((e) => e.art.created_at).sort((a, b) => a - b);
+    for (const e of mine) {
+      const at = e.art ? e.art.created_at : Infinity;
+      e.cycle = Math.max(1, devTimes.filter((t) => t <= at).length || 1);
+      if (!e.art && e.task.role === "developer") e.cycle = devTimes.length + 1;
+      else if (!e.art) e.cycle = Math.max(1, devTimes.length);
+    }
   }
   entries.sort((a, b) => a.cycle - b.cycle ||
     (ROLE_ORDER[a.task.role] ?? 9) - (ROLE_ORDER[b.task.role] ?? 9) ||
@@ -89,75 +93,86 @@ function copyText(text, btn) {
   ta.remove();
 }
 
-function entryCard(e, anchors) {
-  const card = document.createElement("div");
-  card.className = "card" + (e.final ? "" : " prior");
-  if (anchors) card.id = "task_" + e.task.task_id + (e.final ? "" : "_" + e.art.artifact_id);
-  const head = document.createElement("header");
-  const add = (text, cls) => { const sp = document.createElement("span"); sp.textContent = text; if (cls) sp.className = cls; head.appendChild(sp); return sp; };
-  add(e.task.role || "task").style.fontWeight = "bold";
-  add(e.final ? `attempt ${e.task.attempt}` : "earlier attempt", "muted");
-  const text = e.result ? e.result.response : "";
-  const verdict = e.task.role === "developer"
-    ? (e.final ? e.task.verdict : "superseded")
-    : (reviewVerdict(text) || (e.final ? e.task.verdict : "superseded"));
-  if (verdict) add(verdict, "pill " + verdict);
-  else add(e.task.status, "pill");
-  if (e.result) add(e.result.model, "muted");
-  if (e.final && e.art && e.task.claimed_at) add(`${Math.max(0, e.art.created_at - e.task.claimed_at).toFixed(1)}s`, "muted");
-  for (const [label, id] of [["parent", e.task.parent_task_id], ["after", e.task.payload && e.task.payload.after_task_id]]) {
-    if (!id) continue;
-    const a = document.createElement("a");
-    a.className = "link"; a.textContent = `${label} ${short(id)}`;
-    a.onclick = () => { const t = document.getElementById("task_" + id); if (t) t.scrollIntoView({ behavior: "smooth", block: "center" }); };
-    head.appendChild(a);
-  }
-  if (e.result) {
-    const btn = document.createElement("button");
-    btn.textContent = "Copy Output"; btn.onclick = () => copyText(text, btn);
-    head.appendChild(btn);
-  }
-  card.appendChild(head);
+// A <details> that stays the way the reader left it.
+function fold(key, cls, openByDefault) {
+  const box = el("details", null, cls);
+  box.open = openRows.has(key) ? openRows.get(key) : openByDefault;
+  box.ontoggle = () => openRows.set(key, box.open);
+  return box;
+}
+
+// One step: a line saying who did what and how it went. The output opens on click.
+function entryCard(e, open) {
+  const key = e.task.task_id + (e.art ? ":" + e.art.artifact_id : "");
+  const card = open ? el("details") : fold(key, null, false);
+  card.className = "step card" + (e.final ? "" : " prior");
+  if (open) card.open = true;
+  const head = el("summary"), text = e.result ? e.result.response : "";
+  head.append(el("b", e.task.role || "task"));
+  // The newest output shows the recorded verdict; an older one only has its own last line.
+  const verdict = e.final ? e.task.verdict : (e.task.role === "developer" ? null : reviewVerdict(text));
+  if (verdict) head.append(el("span", verdict, "pill " + verdict));
+  else head.append(el("span", e.final ? e.task.status : "superseded", "pill"));
+  if (e.final && e.task.status === "leased" && e.task.verdict) head.append(el("span", "working", "muted"));
+  head.append(el("span", [e.task.claimed_by || "unclaimed", e.result ? e.result.model : e.task.model].filter(Boolean).join(", "), "muted"));
+  if (e.final && e.art && e.task.claimed_at) head.append(el("span", `${Math.max(0, e.art.created_at - e.task.claimed_at).toFixed(1)}s`, "muted"));
+  card.append(head);
   if (e.final && e.task.role === "developer" && e.task.payload && e.task.payload.critique) {
-    const c = document.createElement("div");
-    c.className = "muted"; c.textContent = "Reviewer feedback behind this rework: " + e.task.payload.critique.slice(0, 600);
-    card.appendChild(c);
+    // All of it, not the first lines: the failing test is usually at the end.
+    const why = fold(key + ":feedback", "feedback", false), text = e.task.payload.critique;
+    why.append(el("summary", "Feedback behind this rework: " + text.replace(/\s+/g, " ").slice(0, 140) + (text.length > 140 ? "…" : "")));
+    const pre = el("pre"); pre.textContent = text;
+    why.append(pre);
+    card.append(why);
   }
-  const body = document.createElement("div");
-  body.className = "body";
-  if (e.result) body.appendChild(renderMarkdown(text));
-  else body.textContent = e.art ? "Output could not be read." : "No output yet.";
-  card.appendChild(body);
+  const body = el("div", null, "body");
+  if (e.result) {
+    const btn = el("button", "Copy Output");
+    btn.onclick = () => copyText(text, btn);
+    body.append(btn, renderMarkdown(text));
+  } else body.textContent = e.art ? "Output could not be read." : "No output yet.";
+  card.append(body);
   return card;
+}
+
+// One part: its newest attempt as a short list, earlier ones folded away.
+function partBox(run, part, alone) {
+  const mine = timelineEntries.filter((e) => e.part === part.id);
+  // Results alone undercount: an attempt that never got as far as a result still used a try.
+  const last = Math.max(1, ...mine.map((e) => e.cycle), ...Story.developers(part.tasks).map(Story.attempts));
+  const box = fold(`${run}:${part.id}`, "part", alone || part.state !== "done");
+  box.style.marginLeft = `${Math.min(part.depth, 4) * 16}px`;
+  const head = el("summary");
+  head.append(el("b", part.id === "main" ? "Whole task" : part.id), el("span", part.state, part.state === "blocked" ? "failed" : "muted"),
+    el("span", last === 1 ? "1 attempt" : `${last} attempts`, "muted"));
+  box.append(head, ...mine.filter((e) => e.cycle === last).map((e) => entryCard(e)));
+  if (last > 1) {
+    const older = fold(`${run}:${part.id}:earlier`, "earlier", false);
+    older.append(el("summary", `Earlier attempts (${last - 1})`));
+    for (let cycle = last - 1; cycle >= 1; cycle--) {
+      older.append(el("div", `Attempt ${cycle}`, "cycle"), ...mine.filter((e) => e.cycle === cycle).map((e) => entryCard(e)));
+    }
+    box.append(older);
+  }
+  return box;
 }
 
 function renderTimeline() {
   const box = $("timeline"), area = $("cmpArea");
   box.replaceChildren(); area.replaceChildren();
   if (!timelineEntries.length) { box.textContent = "No tasks yet."; return; }
-  let cycle = 0;
-  for (const e of timelineEntries) {
-    if (e.cycle !== cycle) {
-      cycle = e.cycle;
-      const h = document.createElement("div");
-      h.className = "cycle"; h.textContent = cycle === 1 ? "Cycle 1" : `Cycle ${cycle} (rework)`;
-      box.appendChild(h);
-    }
-    box.appendChild(entryCard(e, true));
+  const tasks = [...new Map(timelineEntries.map((e) => [e.task.task_id, e.task])).values()];
+  const parts = Parts.build(tasks);
+  for (const part of parts) box.append(partBox(tasks[0].run_id, part, parts.length === 1));
+  if (!$("cmpToggle").checked) return;
+  for (const part of parts) for (const role of Object.keys(ROLE_ORDER)) {
+    const mine = timelineEntries.filter((e) => e.part === part.id && e.task.role === role && e.art);
+    const finals = mine.filter((e) => e.final), prior = mine.filter((e) => !e.final)
+      .sort((a, b) => b.art.created_at - a.art.created_at);
+    if (!finals.length || !prior.length) continue;
+    const grid = el("div", null, "cmp");
+    for (const e of [prior[0], finals[0]]) { const d = el("div"); d.append(entryCard(e, true)); grid.append(d); }
+    area.append(el("div", `${parts.length > 1 ? part.id + ", " : ""}${role}: prior attempt vs final`, "cycle"), grid);
   }
-  if ($("cmpToggle").checked) {
-    for (const role of Object.keys(ROLE_ORDER)) {
-      const mine = timelineEntries.filter((e) => e.task.role === role && e.art);
-      const finals = mine.filter((e) => e.final), prior = mine.filter((e) => !e.final)
-        .sort((a, b) => b.art.created_at - a.art.created_at);
-      if (!finals.length || !prior.length) continue;
-      const h = document.createElement("div");
-      h.className = "cycle"; h.textContent = `${role}: prior attempt vs final`;
-      const grid = document.createElement("div");
-      grid.className = "cmp";
-      for (const e of [prior[0], finals[0]]) { const d = document.createElement("div"); d.appendChild(entryCard(e, false)); grid.appendChild(d); }
-      area.appendChild(h); area.appendChild(grid);
-    }
-    if (!area.children.length) area.appendChild(el("div", "No earlier attempt to compare yet.", "muted"));
-  }
+  if (!area.children.length) area.append(el("div", "No earlier attempt to compare yet.", "muted"));
 }

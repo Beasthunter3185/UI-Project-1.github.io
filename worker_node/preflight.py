@@ -108,13 +108,13 @@ async def check_ollama(settings: WorkerSettings, http: httpx.AsyncClient,
 
 async def _window(settings: WorkerSettings, http: httpx.AsyncClient, url: str,
                   model: dict | None, vram_mb: int | None) -> Check:
-    n, name = settings.num_ctx, "Context window"
+    n, name = settings.context_tokens, "Context window"
     if not n:
         if os.environ.get("OLLAMA_CONTEXT_LENGTH", "").strip():
             return passed(name, "Left to Ollama, whose OLLAMA_CONTEXT_LENGTH is set here.")
-        return warned(name, "OLLAMA_NUM_CTX=0 leaves it to Ollama, which uses 4,096 tokens on "
-                            "cards under 24 GB and drops the start of longer prompts.",
-                      f"Remove OLLAMA_NUM_CTX to use {context.DEFAULT_NUM_CTX:,}, or set it yourself.")
+        return warned(name, "WORKER_CONTEXT_TOKENS is not set, so Ollama decides: about 4,096 tokens on "
+                            "cards under 24 GB. Longer prompts are refused.",
+                      f"Set WORKER_CONTEXT_TOKENS to {context.SUGGESTED}, or Context in tokens in the Worker app.")
     room = f"{n:,} tokens, about {context.prompt_room(n) * context.CHARS_PER_TOKEN:,} characters of prompt"
     if model is None or not vram_mb:
         why = "no model" if model is None else "graphics memory unknown"
@@ -131,8 +131,8 @@ async def _window(settings: WorkerSettings, http: httpx.AsyncClient, url: str,
         return passed(name, f"{room}. About {result.needed_mb:,} of {vram_mb:,} MB graphics memory.")
     return warned(name, f"{model['name']} with {n:,} tokens needs about {result.needed_mb:,} MB, more than the {vram_mb:,} MB "
                         "card, so Ollama will run part of it on the CPU, much more slowly.",
-                  f"Set OLLAMA_NUM_CTX to {result.largest_window:,} or less, or use a smaller model."
-                  if result.largest_window >= context.MIN_NUM_CTX else "Use a smaller model.")
+                  f"Set WORKER_CONTEXT_TOKENS to {result.largest_window:,} or less, or use a smaller model."
+                  if result.largest_window >= context.MIN_CONTEXT else "Use a smaller model.")
 
 
 def check_repos(settings: WorkerSettings) -> list[Check]:

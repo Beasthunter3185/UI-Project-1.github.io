@@ -8,6 +8,7 @@ from pydantic import AfterValidator, BaseModel, Field, computed_field, model_val
 
 from .file_scope import StoredFiles
 from .node_load import Load
+from .tool_ids import StoredTools
 
 LEASE_TTL_SECONDS = 60
 HEARTBEAT_SECONDS = 20
@@ -152,6 +153,7 @@ class Run(Routing):
     stop_hook_policy: dict[str, Any] | None = None
     repo_node_id: str | None = None  # The PC that holds the run's branches.
     removed_at: float | None = None  # Hidden and stopped (removal.py).
+    tools: StoredTools = Field(default_factory=list)  # What was switched on when it was made.
     created_at: float
     updated_at: float
 

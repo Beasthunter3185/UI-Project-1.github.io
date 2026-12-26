@@ -1,5 +1,6 @@
 """Environment configuration. The token is a SecretStr so it is never logged."""
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -7,8 +8,6 @@ from pathlib import Path
 from pydantic import BaseModel, Field, HttpUrl, SecretStr, field_validator, model_validator
 
 from coordinator.models import HEARTBEAT_SECONDS, LEASE_TTL_SECONDS
-
-from .context import DEFAULT_NUM_CTX, MAX_NUM_CTX, MIN_NUM_CTX
 
 DEFAULT_OUTPUT_DIR = Path(__file__).with_name("output")
 
@@ -20,9 +19,8 @@ class WorkerSettings(BaseModel):
     node_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
     ollama_url: HttpUrl = HttpUrl("http://127.0.0.1:11434")
     default_model: str = Field(default="llama3.2", min_length=1, max_length=200)
-    # Ollama's context window in tokens, sent with every request (context.py). 0 sends none,
-    # leaving it to Ollama (for example to OLLAMA_CONTEXT_LENGTH on this PC).
-    num_ctx: int = Field(default=DEFAULT_NUM_CTX, ge=0, le=MAX_NUM_CTX)
+    # Tokens the model can hold: prompt and answer together. None: Ollama's own setting.
+    context_tokens: int | None = Field(default=None, ge=2048, le=1_048_576)
     backend: str = Field(default="ollama", min_length=1, max_length=40)
     upload_retry_seconds: float = Field(default=2, ge=0)
     generate_attempts: int = Field(default=3, ge=1, le=5)
@@ -36,10 +34,28 @@ class WorkerSettings(BaseModel):
     # checks, which execute code a model wrote (checks.py).
     repos_root: Path | None = None
     allow_checks: bool = False
+    # Tools (tools.py): the owner's list, and its keys as a JSON object {tool id: key}.
+    tools_file: Path | None = None
+    tool_keys: SecretStr | None = None
     # When to leave new work alone (load.py). Off unless set, as in Worker.exe.
     hours: str | None = None  # "22-7": from 22:00 until 07:00.
     pause_on_battery: bool = False
     yield_gpu: bool = False
+
+    def tool_keys_by_id(self) -> dict[str, str]:
+        found = json.loads(self.tool_keys.get_secret_value()) if self.tool_keys else {}
+        return {str(k): str(v) for k, v in found.items()}
+
+    @field_validator("tool_keys")
+    @classmethod
+    def json_object(cls, value):
+        try:
+            fits = value is None or isinstance(json.loads(value.get_secret_value()), dict)
+        except ValueError:
+            fits = False
+        if not fits:
+            raise ValueError("must be a JSON object")
+        return value
 
     @field_validator("hours")
     @classmethod
@@ -47,13 +63,6 @@ class WorkerSettings(BaseModel):
         parts = (value or "0-1").split("-")
         if len(parts) != 2 or not all(p.isdigit() and int(p) <= 24 for p in parts) or parts[0] == parts[1]:
             raise ValueError("must look like 22-7")
-        return value
-
-    @field_validator("num_ctx")
-    @classmethod
-    def usable_window(cls, value):
-        if 0 < value < MIN_NUM_CTX:
-            raise ValueError(f"must be 0 (Ollama decides) or at least {MIN_NUM_CTX}")
         return value
 
     @field_validator("repos_root")
@@ -78,7 +87,7 @@ ENV_NAMES = {
     "node_id": "NODE_ID",
     "ollama_url": "OLLAMA_URL",
     "default_model": "OLLAMA_MODEL",
-    "num_ctx": "OLLAMA_NUM_CTX",
+    "context_tokens": "WORKER_CONTEXT_TOKENS",
     "backend": "WORKER_BACKEND",
     "heartbeat_seconds": "HEARTBEAT_SECONDS",
     "lease_ttl_seconds": "LEASE_TTL_SECONDS",
@@ -88,6 +97,8 @@ ENV_NAMES = {
     "hours": "WORKER_HOURS",
     "pause_on_battery": "WORKER_PAUSE_ON_BATTERY",
     "yield_gpu": "WORKER_YIELD_GPU",
+    "tools_file": "WORKER_TOOLS_FILE",
+    "tool_keys": "WORKER_TOOL_KEYS",
 }
 
 

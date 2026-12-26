@@ -14,7 +14,7 @@ OVERHEAD_MB = 768  # Ollama's own buffers, measured loosely; better to warn earl
 class Fit(BaseModel):
     needed_mb: int
     vram_mb: int
-    largest_window: int  # Biggest num_ctx (a multiple of 1,024) that still fits, 0 if none.
+    largest_window: int  # Biggest context_tokens (a multiple of 1,024) that still fits, 0 if none.
 
     @property
     def fits(self) -> bool:
@@ -43,8 +43,8 @@ def kv_bytes_per_token(model_info: dict) -> int | None:
     return layers * kv_heads * (key + value) * 2
 
 
-def estimate(model_bytes: int, per_token: int, num_ctx: int, vram_mb: int) -> Fit:
-    needed = model_bytes // MB + per_token * num_ctx // MB + OVERHEAD_MB
+def estimate(model_bytes: int, per_token: int, context_tokens: int, vram_mb: int) -> Fit:
+    needed = model_bytes // MB + per_token * context_tokens // MB + OVERHEAD_MB
     spare = (vram_mb - OVERHEAD_MB) * MB - model_bytes
     largest = max(0, spare // per_token // 1024 * 1024) if per_token else 0
     return Fit(needed_mb=needed, vram_mb=vram_mb, largest_window=largest)

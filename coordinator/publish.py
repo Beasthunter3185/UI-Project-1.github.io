@@ -18,14 +18,24 @@ ONLINE_SECONDS = 30
 EXPIRE_SECONDS = 600
 _READY = """SELECT t.task_id FROM tasks t JOIN runs r USING (run_id)
     WHERE t.repo_id IS NOT NULL AND t.status = 'done' AND t.verdict IN ('PASS', 'WARN')
-    AND r.status = 'completed' AND r.removed_at IS NULL ORDER BY r.updated_at DESC, t.created_at LIMIT ?"""
+    AND r.status = 'completed' AND r.removed_at IS NULL
+    AND NOT EXISTS (  -- This commit is already on this GitHub repo. A failed try stays offered.
+        SELECT 1 FROM publish_jobs j JOIN repos rp ON rp.repo_id = t.repo_id
+        WHERE j.task_id = t.task_id AND j.kind = 'publish' AND j.status = 'done'
+        AND j.head_sha = (SELECT g.head_sha FROM gate_results g
+                          WHERE g.task_id = t.task_id AND g.attempt = t.attempt LIMIT 1)
+        AND RTRIM(rp.url, '/') IN ('https://github.com/' || j.github, 'https://github.com/' || j.github || '.git'))
+    ORDER BY r.updated_at DESC, t.created_at LIMIT ?"""
+
+
+NO_ANSWER = "The publisher stopped before it answered. Trying again is safe."
 
 
 def expire(conn) -> None:
     now = time.time()
     for status, column, why in (
             ("queued", "created_at", "No publisher with this repo's folder picked it up in 10 minutes."),
-            ("running", "claimed_at", "The publisher stopped before it answered. Trying again is safe.")):
+            ("running", "claimed_at", NO_ANSWER)):
         conn.execute(f"UPDATE publish_jobs SET status = 'failed', message = ?, finished_at = ? "
                      f"WHERE status = ? AND {column} < ?", (why, now, status, now - EXPIRE_SECONDS))
 
@@ -63,6 +73,41 @@ def jobs(conn, limit: int = 20) -> list[Job]:
         "SELECT * FROM publish_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,))]
 
 
+def explain(conn, found: list[Job], folders: list[str] | None) -> list[Job]:
+    """Says why a queued request waits. folders: what the running publisher offers, None if none runs."""
+    wanted = dict(conn.execute("SELECT j.job_id, r.root_path FROM publish_jobs j JOIN repos r USING (repo_id) "
+                               "WHERE j.status = 'queued'").fetchall())
+    for job in found:
+        if job.status != "queued":
+            continue
+        folder = wanted.get(job.job_id)
+        if folder is None:
+            job.message = "Its repo was removed, so nothing will come of it."
+        elif folders is None:
+            job.message = "Waiting: Agent Publisher is not running. Open it and press Start."
+        elif folder not in folders:
+            seen = ", ".join(folders[:12]) or "no repos at all"
+            job.message = (f"Waiting: the publisher is running but finds no git repo called '{folder}' in its "
+                           f"repo folder. It sees: {seen}.")
+    return found
+
+
+def cancel(conn, job_id: str) -> None:
+    """Take back a request nobody has started. Nothing happened, so it leaves the list."""
+    if _row(conn, job_id)["status"] != "queued":
+        raise LeaseError("the publisher has already started or finished this request")
+    conn.execute("DELETE FROM publish_jobs WHERE job_id = ?", (job_id,))
+    db.add_event(conn, "publish.cancelled", job_id=job_id)
+
+
+def clear(conn) -> None:
+    """Tidy the list. Published work stays: it is why that work is not offered again. So does a
+    request whose answer may still come (finish accepts a late one)."""
+    conn.execute("DELETE FROM publish_jobs WHERE (status = 'failed' AND NOT (message = ? AND finished_at > ?)) "
+                 "OR (status = 'done' AND kind = 'check')", (NO_ANSWER, time.time() - 3600))
+    db.add_event(conn, "publish.cleared")
+
+
 def _add(conn, kind: str, repo, **extra) -> Job:
     github = github_name(repo["url"])
     if github is None:
@@ -94,6 +139,9 @@ def request_publish(conn, task_id: str, open_pr: bool) -> Job:
     expire(conn)
     part = _part(conn, task_id)
     repo = repos.row(conn, leases.get_task(conn, task_id).repo_id)
+    if conn.execute("SELECT 1 FROM publish_jobs WHERE task_id = ? AND kind = 'publish' AND status = 'done' "
+                    "AND head_sha = ? AND github = ?", (task_id, part.head_sha, part.github)).fetchone():
+        raise LeaseError("this work is already on GitHub")
     return _add(conn, "publish", repo, run_id=part.run_id, task_id=task_id,
                 head_sha=part.head_sha, branch=part.branch, open_pr=open_pr)
 

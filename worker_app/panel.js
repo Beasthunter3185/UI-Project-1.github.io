@@ -13,10 +13,15 @@
     return load.waiting ? ["Waiting", `No new work now: ${load.waiting}.`] : ["Ready for work", ""];
   }
   const pairingText = { rejected: "The request was rejected in the dashboard.", expired: "The code ran out after 15 minutes. Ask again.", unreachable: "The coordinator does not answer right now. Trying again." };
-  if (typeof module !== "undefined" && module.exports) { module.exports = { summary, pairingText }; return; }
+  // After "Choose folder": what the worker will find there.
+  function chosenText(r) {
+    const start = r.inside ? "That is a repo itself, so the folder around it is used. " : "";
+    return start + (r.repos.length ? `Repos found: ${r.repos.join(", ")}.` : "No git repos in it yet.") + " Press Save to use it.";
+  }
+  if (typeof module !== "undefined" && module.exports) { module.exports = { summary, pairingText, chosenText }; return; }
 
   const $ = (id) => document.getElementById(id);
-  const CHECKS = ["pause_on_battery", "yield_gpu", "allow_checks"], TEXTS = ["hours", "repos_root"];
+  const CHECKS = ["pause_on_battery", "yield_gpu", "allow_checks"], TEXTS = ["hours", "repos_root", "context_tokens"];
   let state = null, filled = false, dirty = false;
 
   async function send(path, body) {
@@ -32,6 +37,8 @@
     catch (err) { $("error").textContent = err.message; $("error").scrollIntoView({ block: "center" }); return null; }
     finally { button.disabled = false; if (state) draw(state); }
   }
+
+  window.Panel = { act, drawTools() {} };  // tools.js fills in the rest.
 
   function drawPrograms(s) {
     const rows = [["tailscale", "Tailscale", s.tailscale ? "connected" : "open it and sign in"], ["ollama", "Ollama", s.models ? "running" : "start Ollama"], ["git", "Git (for work on repos)", "installed"]];
@@ -74,7 +81,7 @@
     $("pause").hidden = !c.paired; $("pause").textContent = c.paused ? "Resume" : "Pause this PC";
     $("gpu").textContent = `${s.gpu ? `${s.gpu.name}, ${Math.round(s.gpu.vram_mb / 1024)} GB` : "No graphics card found; models run slowly on the processor"}. ${s.hardware.ram_gb} GB memory.`;
     $("work").textContent = s.work.text;
-    drawPrograms(s); drawModels(s);
+    drawPrograms(s); drawModels(s); window.Panel.drawTools(s.tools);
     $("ask").hidden = c.paired || !!s.code; $("code").hidden = !s.code; $("joined").hidden = $("unpair").hidden = !c.paired;
     $("digits").textContent = s.code || "";
     $("joined").textContent = `Connected to ${c.coordinator_url} as ${c.node_id}.`;
@@ -93,6 +100,12 @@
     const body = { default_model: $("model").value };
     CHECKS.forEach((id) => { body[id] = $(id).checked; }); TEXTS.forEach((id) => { body[id] = $(id).value.trim(); });
     if (await act($("save"), "/save", body)) { dirty = false; $("saved").textContent = "Saved."; }
+  };
+  $("choose").onclick = async () => {
+    $("chosen").textContent = "Choose the folder in the window that opens.";
+    const reply = await act($("choose"), "/choose-folder", { start: $("repos_root").value.trim() });
+    $("chosen").textContent = reply && reply.folder ? chosenText(reply) : "";
+    if (reply && reply.folder) { $("repos_root").value = reply.folder; changed(); }
   };
   $("autostart").onchange = () => act($("autostart"), "/autostart", { on: $("autostart").checked });
   $("pause").onclick = () => act($("pause"), "/pause", { on: !state.choices.paused });

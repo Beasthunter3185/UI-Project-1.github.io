@@ -18,12 +18,14 @@ PUBLISHER = [Depends(require_publisher)]
 @router.get("/publish", response_model=PublishView, dependencies=DASHBOARD)
 def overview(request: Request):
     seen = getattr(request.app.state, "publisher_seen", None)  # In memory: a hint, not a state.
+    online = seen is not None and time.time() - seen < publish.ONLINE_SECONDS
+    folders = getattr(request.app.state, "publisher_folders", None) if online else None
     with tx(request) as conn:
         publish.expire(conn)
         return PublishView(
             configured=bool(request.app.state.settings.publisher_auth_token), last_seen=seen,
-            online=seen is not None and time.time() - seen < publish.ONLINE_SECONDS,
-            ready=publish.ready(conn), jobs=publish.jobs(conn))
+            online=online, folders=folders, ready=publish.ready(conn),
+            jobs=publish.explain(conn, publish.jobs(conn), folders))
 
 
 @router.post("/publish/check", response_model=Job, status_code=201, dependencies=DASHBOARD)
@@ -38,9 +40,24 @@ def publish_part(body: PublishRequest, request: Request):
         return publish.request_publish(conn, body.task_id, body.open_pr)
 
 
+@router.post("/publish/jobs/{job_id}/cancel", status_code=204, dependencies=DASHBOARD)
+def cancel(job_id: str, request: Request):
+    with tx(request) as conn:
+        publish.cancel(conn, job_id)
+    return Response(status_code=204)
+
+
+@router.post("/publish/clear", status_code=204, dependencies=DASHBOARD)
+def clear(request: Request):
+    with tx(request) as conn:
+        publish.expire(conn)
+        publish.clear(conn)
+    return Response(status_code=204)
+
+
 @router.post("/publisher/claim", response_model=PublisherReply, dependencies=PUBLISHER)
 def claim(body: PublisherClaim, request: Request):
-    request.app.state.publisher_seen = time.time()
+    request.app.state.publisher_seen, request.app.state.publisher_folders = time.time(), body.folders
     with tx(request) as conn:
         return PublisherReply(job=publish.claim(conn, body.folders))
 

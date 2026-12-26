@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request
 
-from .. import hierarchy, leases, outcomes, removal, repo_listing, repos, runtime_keys, \
+from .. import handoff_notes, hierarchy, leases, outcomes, removal, repo_listing, repos, runtime_keys, \
     schematic_local
 from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, ListingReport,
                       ReplyRequest, Task,
@@ -27,6 +27,8 @@ def claim(body: ClaimRequest, request: Request):
         source = outcomes.review_input(conn, task) if task else None
         repo = repos.assignment(conn, task)
         reply, listing = schematic_local.is_reply(conn, task), repo_listing.job(conn, task)
+        if not reply:
+            task = handoff_notes.prepare(conn, request.app.state.runs_root, task)
     return ClaimResponse(task=task, lease=lease, review_input=source, repo=repo,
                          schematic_reply=reply, listing=listing)
 

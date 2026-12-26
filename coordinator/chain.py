@@ -20,8 +20,8 @@ _TASK = {
                "for bugs, missed requirements and cases that would fail.\n\n"
                "Original request: "),
     "contrarian": ("Act as a contrarian reviewer. Argue against the work below: find "
-                   "weak assumptions, risks and better alternatives, and only pass it "
-                   "if it still holds up.\n\nOriginal request: "),
+                   "weak assumptions, risks and better alternatives, but fail it only "
+                   "for a real fault against the original request.\n\nOriginal request: "),
 }
 
 
@@ -66,7 +66,7 @@ def on_done(conn, task: Task) -> None:
     """Call in the transaction that finished `task`; queues the next reviewer."""
     follow = next_role(task)
     config = orchestration(conn, task.run_id)
-    # PASS, or WARN (a review with no verdict line), moves on; a task with no
+    # PASS or WARN moves on; a task with no
     # verdict reached REACH and counts as PASS. FAIL/BLOCK never get here.
     if not follow or not config or task.verdict not in (None, Verdict.PASS, Verdict.WARN):
         return

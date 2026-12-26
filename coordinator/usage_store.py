@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, computed_field
 
 from . import leases, limits, providers
+from .live import LiveRate
 from .models import NodeStatus, Task
 from .usage import Usage, WINDOW_SECONDS, rolling_tps
 
@@ -43,7 +44,7 @@ class _Telemetry(BaseModel):
 
 
 class NodeTelemetry(NodeStatus, _Telemetry):
-    pass
+    live: LiveRate | None = None  # Only while a model is writing (live.py).
 
 
 class ProviderTelemetry(providers.Provider, _Telemetry):

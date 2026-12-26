@@ -1,186 +1,137 @@
-"""Is the whole setup ready for a run? Reads the coordinator's API; changes nothing.
+"""The "before it starts" list of a repo run: plain facts, each with a level and what to do.
 
-    python -m coordinator.preflight [--run RUN_ID] [--json]
-
-Needs DASHBOARD_AUTH_TOKEN (never printed) and COORDINATOR_URL (default http://127.0.0.1:8000).
-Each PC checks its own side with `python -m worker_node.preflight`.
-Exit code 0 when nothing failed (warnings allowed), 1 otherwise, 2 when it cannot ask.
+Built from what the coordinator already knows plus the worker's baseline report (baseline.py)
+and, for a public GitHub repo, GitHub's newest commit (github_ref.py). It changes nothing and
+never blocks anything: it only says what is worth knowing before the attempts are spent.
 """
 
-import argparse
-import os
-import sys
+import re
+import time
+from typing import Literal
 
-import httpx
+from pydantic import BaseModel
 
-from .checkup import Check, exit_code, failed, passed, render, skipped, warned
+from . import baseline, db, github_ref
+from .entities import NODE_ONLINE_TTL_SECONDS
 
-DEFAULT_URL = "http://127.0.0.1:8000"
-CLOUD_NODE = "coordinator-cloud"  # routing.CLOUD_NODE, not imported to keep this light.
-WHAT_ITEMS_MEAN = {
-    "schema_needs_approval": "a plan waits for your approval in Alerts",
-    "retries_exhausted": "a task used up its retries",
-    "node_offline_mid_loop": "a PC went offline in the middle of a task",
-    "reenter_key": "a provider key must be entered again",
-    "repo_setup_suggested": "a repo setup is suggested",
-}
+Level = Literal["ok", "warn", "fail", "info"]
+_SHA = re.compile(r"[0-9a-f]{7,40}")
 
 
-def _ready_pcs(nodes: list[dict]) -> list[dict]:
-    return [n for n in nodes if n["node_id"] != CLOUD_NODE and n.get("online") and n.get("compute_enabled")]
+class PreflightItem(BaseModel):
+    id: str
+    level: Level
+    title: str
+    detail: str = ""
+    names: list[str] = []  # Test ids that already fail, so the dashboard can compare them later.
 
 
-def check_pcs(nodes: list[dict]) -> list[Check]:
-    pcs = [n for n in nodes if n["node_id"] != CLOUD_NODE]
-    if not pcs:
-        return [warned("PCs", "No PC has registered yet, so only cloud models can work.",
-                       "Start the worker app (or python -m worker_node) on a PC.")]
-    checks = []
-    for n in pcs:
-        name, roles = f"PC {n['node_id']}", ", ".join(n.get("approved_roles") or []) or "none"
-        model = n.get("active_model") or "no model yet"
-        if not n.get("online"):
-            checks.append(warned(name, "Offline: no heartbeat in the last minute.",
-                                 "Check that its worker is running and Tailscale is on."))
-        elif not n.get("compute_enabled"):
-            checks.append(warned(name, f"Online but compute is OFF, so it takes no work. Roles: {roles}.",
-                                 "Turn it ON on the Nodes tab."))
-        elif not n.get("approved_roles"):
-            checks.append(warned(name, "Online and ON, but no role is approved, so it can take only "
-                                       "tasks without a role.", "Approve roles on the Nodes tab."))
-        else:
-            checks.append(passed(name, f"Online and ON. Roles: {roles}. Model: {model}."))
-    return checks
-
-
-def check_providers(providers: list[dict], sources: dict[str, str]) -> list[Check]:
-    enabled = [p for p in providers if p.get("enabled")]
-    if not enabled:
-        return [skipped("Cloud models", "None enabled: everything runs on your PCs.")]
-    checks = []
-    for p in enabled:
-        name = f"Cloud {p.get('label') or p['kind']}"
-        if sources.get(p["provider_id"], "none") == "none":
-            checks.append(failed(name, "Enabled, but it has no API key.",
-                                 "Enter the key on the Deploy tab, or disable this provider."))
-        else:
-            checks.append(passed(name, f"Enabled with a key. Model: {p.get('default_model') or '?'}."))
-    return checks
-
-
-def check_items(items: list[dict]) -> Check:
-    if not items:
-        return passed("Needs you", "Nothing is waiting for you.")
-    kinds = sorted({WHAT_ITEMS_MEAN.get(i["trigger"], i["trigger"]) for i in items})
-    return warned("Needs you", f"{len(items)} open item(s): {'; '.join(kinds)}.", "Open the Alerts tab.")
-
-
-def _can_run(task: dict, ready: list[dict], providers: dict[str, dict], sources: dict[str, str]) -> str | None:
-    """Why nothing can take this queued task now, or None if something can."""
-    role = task.get("role")
-    if task.get("provider_id"):
-        p = providers.get(task["provider_id"])
-        if p is None or not p.get("enabled"):
-            return "its cloud provider is missing or disabled"
-        if sources.get(p["provider_id"], "none") == "none":
-            return "its cloud provider has no API key"
-        if role and p.get("allowed_roles") and role not in p["allowed_roles"]:
-            return f"its cloud provider does not allow the {role} role"
+def facts(conn, run_id: str) -> dict | None:
+    """What the list is built from. None for a run that changes no repo."""
+    run = db.run_row(conn, run_id)
+    if run is None or run["repo_id"] is None:
         return None
-    if not any(role is None or role in (n.get("approved_roles") or []) for n in ready):
-        return (f"no PC that is online and ON has the {role} role approved" if role
-                else "no PC is online and ON")
-    return None
+    repo = conn.execute("SELECT * FROM repos WHERE repo_id = ?", (run["repo_id"],)).fetchone()
+    node = run["repo_node_id"] and conn.execute(
+        "SELECT * FROM nodes WHERE node_id = ?", (run["repo_node_id"],)).fetchone()
+    ready = conn.execute(
+        "SELECT 1 FROM nodes n JOIN node_roles r ON r.node_id = n.node_id WHERE n.last_seen > ? "
+        "AND n.compute_enabled = 1 AND r.role = 'developer' AND r.approved = 1 LIMIT 1",
+        (time.time() - NODE_ONLINE_TTL_SECONDS,)).fetchone()
+    started = conn.execute("SELECT base_sha FROM tasks WHERE run_id = ? AND base_sha IS NOT NULL LIMIT 1",
+                           (run_id,)).fetchone()
+    return {"run": dict(run), "repo": dict(repo), "node": node and dict(node), "ready": ready is not None,
+            "base": started and started["base_sha"], "baseline": baseline.read(conn, run_id)}
 
 
-def check_run(run: dict, nodes: list[dict], providers: list[dict], sources: dict[str, str],
-              waiting: list[dict]) -> list[Check]:
-    name, topic = "Run", run.get("topic", "")[:80]
-    if run.get("removed_at"):
-        return [failed(name, f"\"{topic}\" was removed.", "Restore it from the run list first.")]
-    if run.get("stage") == "BLOCKED":
-        return [failed(name, f"\"{topic}\" is BLOCKED.", "Read its story, fix the cause, then Unblock.")]
-    if run.get("stage") == "REACH":
-        return [passed(name, f"\"{topic}\" is already finished.")]
-    checks = [passed(name, f"\"{topic}\" is at {run.get('stage')} ({run.get('status')}).")]
-    by_id, ready = {p["provider_id"]: p for p in providers}, _ready_pcs(nodes)
-    for task in run.get("tasks") or []:
-        if task.get("status") != "queued":
-            continue
-        role = task.get("role") or "task"
-        why = _can_run(task, ready, by_id, sources)
-        if why:
-            checks.append(failed(f"Queued {role}", f"Nothing can take it: {why}.",
-                                 "Fix that on the Nodes or Deploy tab."))
+def ago(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    for size, unit in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if seconds >= size:
+            count = seconds // size
+            return f"{count} {unit}{'s' if count != 1 else ''} ago"
+    return "just now"
+
+
+def _branch(f: dict) -> str | None:
+    """The branch the run starts from. None when the run is pinned to one commit."""
+    ref = f["run"]["base_ref"] or f["repo"]["default_branch"]
+    return None if _SHA.fullmatch(ref) else ref
+
+
+def _pc(f: dict) -> PreflightItem:
+    folder, node = f["repo"]["root_path"], f["node"]
+    if node is None:
+        if not f["ready"]:
+            return PreflightItem(id="pc", level="fail", title="No PC is ready to take this run",
+                                 detail="Turn compute on for a PC that has the developer role approved.")
+        return PreflightItem(id="pc", level="info", title=f"Waiting for a PC that has the folder {folder}",
+                             detail="A repo run goes to a PC whose repos folder contains it, and stays there.")
+    if node["last_seen"] < time.time() - NODE_ONLINE_TTL_SECONDS:
+        return PreflightItem(id="pc", level="fail", title=f"{node['node_id']} is offline",
+                             detail="This run stays on the PC that started it. Open the worker on that PC.")
+    return PreflightItem(id="pc", level="ok", title=f"{node['node_id']} holds the folder {folder}")
+
+
+def _start(f: dict) -> PreflightItem:
+    report = f["baseline"]
+    if report is None:
+        known = f["base"]
+        return PreflightItem(id="start", level="info",
+                             title=f"Starts from {known[:7]}" if known else "Starting commit not known yet",
+                             detail="The PC reports the commit and the test results when it starts.")
+    when = f", {ago(time.time() - report['committed_at'])}" if report["committed_at"] else ""
+    subject = f" “{report['subject']}”" if report["subject"] else ""
+    return PreflightItem(id="start", level="ok", title=f"Starts from {report['base_sha'][:7]}{subject}{when}")
+
+
+def _tests(f: dict) -> list[PreflightItem]:
+    out = []
+    for check in (f["baseline"] or {}).get("checks", []):
+        name = check["name"]
+        if check["status"] == "passed":
+            out.append(PreflightItem(id=f"tests:{name}", level="ok", title=f"{name} passes on the starting commit"))
+        elif check["failing"]:
+            many = len(check["failing"])
+            out.append(PreflightItem(
+                id=f"tests:{name}", level="warn",
+                title=f"{many} {'test already fails' if many == 1 else 'tests already fail'} before any change: "
+                      + ", ".join(check["failing"][:5]) + ("…" if many > 5 else ""),
+                names=check["failing"],
+                detail="Unless this task is meant to fix them, the run cannot pass. "
+                       "Fix them in the repo first, then make a new run."))
         else:
-            checks.append(passed(f"Queued {role}", "Something can take it."))
-    if run.get("repo_id"):
-        holder = run.get("repo_node_id")
-        checks.append(warned("Repo", "Repo runs go only to a PC whose WORKER_REPOS_ROOT holds this repo "
-                                     "and that allows checks" + (f"; this run stays on {holder}" if holder else "") + ".",
-                             "Run python -m worker_node.preflight on that PC.")
-                      if not holder or holder not in {n["node_id"] for n in ready} else
-                      passed("Repo", f"Its PC, {holder}, is online and ON."))
-    stuck = [w for w in waiting if w.get("run_id") == run.get("run_id")]
-    if stuck:
-        checks.append(warned("Waiting", f"{len(stuck)} task(s) of this run wait for a PC.",
-                             "Turn a PC ON, or let them move to a cloud model if their role has a list."))
-    return checks
+            out.append(PreflightItem(
+                id=f"tests:{name}", level="warn", title=f"{name} did not pass on the starting commit ({check['status']})",
+                detail=check["summary"]))
+    return out
 
 
-def gather(http: httpx.Client, run_id: str | None = None) -> list[Check]:
-    """Ask the coordinator. Raises httpx.HTTPError when it cannot be asked at all."""
-    try:
-        reply = http.get("/nodes")
-    except httpx.HTTPError as exc:
-        return [failed("Coordinator", f"Could not reach {http.base_url} ({type(exc).__name__}).",
-                       "Check that it is running and that COORDINATOR_URL is right.")]
-    if reply.status_code in (401, 403):
-        return [failed("Coordinator", "It refused DASHBOARD_AUTH_TOKEN.", "Copy the token again.")]
-    reply.raise_for_status()
-    nodes = reply.json()
-    providers = http.get("/providers").raise_for_status().json()
-    sources = {}
-    for p in providers:
-        if p.get("enabled"):
-            config = http.get(f"/providers/{p['provider_id']}/config")
-            sources[p["provider_id"]] = config.json().get("source", "none") if config.is_success else "none"
-    items = http.get("/action-items").raise_for_status().json()
-    checks = [passed("Coordinator", f"Reached {http.base_url}; the dashboard token is accepted."),
-              *check_pcs(nodes), *check_providers(providers, sources), check_items(items)]
-    if not _ready_pcs(nodes) and not any(p.get("enabled") for p in providers):
-        checks.append(failed("Workers", "No PC is online and ON, and no cloud model is enabled: "
-                                        "nothing can do any work.", "Turn a PC ON on the Nodes tab."))
-    if run_id:
-        found = http.get(f"/runs/{run_id}")
-        if found.status_code == 404:
-            return [*checks, failed("Run", f"No run {run_id}.", "Copy the run ID from the run bar.")]
-        waiting = http.get("/nodes/waiting").raise_for_status().json()
-        checks += check_run(found.raise_for_status().json(), nodes, providers, sources, waiting)
-    return checks
+def _github(f: dict, latest) -> PreflightItem | None:
+    parsed, branch = github_ref.owner_and_name(f["repo"]["url"]), _branch(f)
+    if f["repo"]["url"] is None:
+        return PreflightItem(id="github", level="info", title="No GitHub address is saved for this repo",
+                             detail="So the starting commit cannot be compared with GitHub.")
+    if parsed is None or branch is None:
+        return None  # Another host, or a run pinned to one commit on purpose.
+    base = (f["baseline"] or {}).get("base_sha") or f["base"]
+    if base is None:
+        return None
+    newest = latest(*parsed, branch)
+    if newest is None:
+        return PreflightItem(id="github", level="info", title="Could not compare with GitHub",
+                             detail="It may be private, or GitHub did not answer.")
+    if newest == base:
+        return PreflightItem(id="github", level="ok", title=f"Matches GitHub's {branch} ({newest[:7]})")
+    return PreflightItem(
+        id="github", level="warn", title=f"GitHub's {branch} is {newest[:7]}, this run starts from {base[:7]}",
+        detail=f"If GitHub changed after your PC last pulled, run git pull in {f['repo']['root_path']}, then "
+               "remove this run and make a new one. Or your PC has commits that are not pushed yet.")
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check that the setup is ready for a run.")
-    parser.add_argument("--run", help="also check this run's queued tasks")
-    parser.add_argument("--json", action="store_true", help="print JSON")
-    args = parser.parse_args(argv)
-    token = os.environ.get("DASHBOARD_AUTH_TOKEN", "").strip()
-    if not token:
-        print("Set DASHBOARD_AUTH_TOKEN first (it is never printed).", file=sys.stderr)
-        return 2
-    url = os.environ.get("COORDINATOR_URL", "").strip() or DEFAULT_URL
-    with httpx.Client(base_url=url, timeout=10, trust_env=False,
-                      headers={"Authorization": f"Bearer {token}"}) as http:
-        try:
-            checks = gather(http, args.run)
-        except httpx.HTTPError as exc:
-            print(f"The coordinator gave an unexpected answer ({type(exc).__name__}).", file=sys.stderr)
-            return 2
-    print(render("Preflight for the coordinator" + (f" and run {args.run}" if args.run else ""),
-                 checks, args.json))
-    return exit_code(checks)
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+def items(f: dict | None, latest=None) -> list[PreflightItem]:
+    """`latest` looks up GitHub; it is passed in so that no database lock is held meanwhile."""
+    if f is None:
+        return []
+    found = [_pc(f), _start(f), *_tests(f), _github(f, latest or github_ref.latest)]
+    return [i for i in found if i is not None]

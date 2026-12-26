@@ -33,6 +33,14 @@ def add(conn, session_id: str, repo_id: str, base_ref: str | None, allow_cloud: 
     # The first one is also the session's repo_id, which older dashboards read.
     conn.execute("UPDATE schematic_sessions SET repo_id = IFNULL(repo_id, ?) WHERE session_id = ?",
                  (repo_id, session_id))
+    refresh(conn, session_id, repo_id)
+
+
+def refresh(conn, session_id: str, only: str | None = None) -> None:
+    """Ask for the file names of the newest commits, as Read files does. Waits for no PC."""
+    for source in rows(conn, session_id):
+        if only in (None, source["repo_id"]):
+            repo_listing.request(conn, source["repo_id"], repo_listing.ref_of(source))
 
 
 def one(conn, session_id: str, repo_id: str):
@@ -46,6 +54,7 @@ def set_base(conn, session_id: str, repo_id: str, base_ref: str | None) -> None:
     one(conn, session_id, repo_id)
     conn.execute("UPDATE schematic_sources SET base_ref = ? WHERE session_id = ? AND repo_id = ?",
                  (base_ref, session_id, repo_id))
+    refresh(conn, session_id, repo_id)
 
 
 def private(found: list) -> list[str]:

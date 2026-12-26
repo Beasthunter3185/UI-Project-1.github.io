@@ -1,14 +1,14 @@
 """What the approval card shows for a plan, and the digest that ties an approval to it.
 
 The digest covers everything an approval sets in motion: the plan, the repo, the base, the
-checks and the models. Approving with a digest is refused once any of it differs.
+checks, the tools and the models. Approving with a digest is refused once any of it differs.
 Functions take a connection inside Database.transaction().
 """
 
 import hashlib
 import json
 
-from . import db, providers, repo_listing, repos, scope_overlap
+from . import db, providers, repo_listing, repos, scope_overlap, tools
 from .loop_schema import LoopSchema
 from .role_models import LOCAL
 
@@ -24,7 +24,7 @@ def digest(run) -> str | None:
                "model": spec.get("model"), "provider_id": run["provider_id"],
                "repo_id": run["repo_id"], "base_ref": run["base_ref"],
                "policy": run["stop_hook_policy"], "max_retries": run["max_retries"],
-               "max_rounds": run["max_rounds"]}
+               "max_rounds": run["max_rounds"], "tools": run["tools"]}
     return hashlib.sha256(json.dumps(covered, sort_keys=True).encode()).hexdigest()
 
 
@@ -55,7 +55,8 @@ def _repo(conn, run) -> dict | None:
     repo, policy = repos.row(conn, run["repo_id"]), json.loads(run["stop_hook_policy"])
     return {"name": repo["name"], "base_ref": run["base_ref"] or repo["default_branch"],
             "checks": [{"name": c["name"], "required": c["required"]} for c in policy["checks"]],
-            "allow_test_edits": policy["allow_test_edits"]}
+            "allow_test_edits": policy["allow_test_edits"],
+            "tools": tools.describe(conn, tools.for_run(run, repo))}
 
 
 def _new_files(conn, run, plan: dict) -> dict[str, list[str]]:

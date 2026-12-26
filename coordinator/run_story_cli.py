@@ -11,8 +11,8 @@ from datetime import datetime
 
 import httpx
 
-from .preflight import DEFAULT_URL
 from .run_story import RunStory, as_text
+from .setup_check import DEFAULT_URL
 
 
 def _clock(ts: float) -> str:

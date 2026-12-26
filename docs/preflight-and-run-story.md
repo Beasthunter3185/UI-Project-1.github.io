@@ -1,4 +1,6 @@
-# Preflight and the run story
+# Preflight commands and the run story
+
+The list the dashboard shows for one repo run ("Before it starts") is in `docs/preflight.md`.
 
 Phase 1 of making the command center easier to trust: check everything **before** a run, and
 read what happened **after** (or during) one, in plain words.
@@ -27,7 +29,7 @@ It checks:
 | Worker token | The coordinator accepts this PC's token (asked with a request that can only answer "not found"). |
 | Ollama | Ollama answers at `OLLAMA_URL`, and which version it is. |
 | Model | `OLLAMA_MODEL` is installed, and is not an Ollama `-cloud` model. |
-| Context window | `OLLAMA_NUM_CTX`, and whether the model plus its window fit in graphics memory. If not, it names the largest window that fits. |
+| Context window | `WORKER_CONTEXT_TOKENS`, and whether the model plus its window fit in graphics memory. If not, it names the largest window that fits. |
 | Repo folder / Repo tasks | Only when `WORKER_REPOS_ROOT` is set: the git repos in it, and git, pytest and ruff. |
 
 Example (the numbers are from a test with a stand-in Ollama):
@@ -42,7 +44,7 @@ PASS  Ollama          Reached http://127.0.0.1:11434, version 0.16.0, 1 model(s)
 PASS  Model           llama3.2 is installed (2,048 MB).
 WARN  Context window  llama3.2:latest with 131,072 tokens needs about 17,152 MB, more than the
                       16,303 MB card, so Ollama will run part of it on the CPU, much more slowly.
-                      -> Set OLLAMA_NUM_CTX to 122,880 or less, or use a smaller model.
+                      -> Set WORKER_CONTEXT_TOKENS to 122,880 or less, or use a smaller model.
 SKIP  Repo tasks      Off: WORKER_REPOS_ROOT is not set, so this PC takes no repo runs.
 
 Ready, with care: 1 warning.
@@ -55,8 +57,8 @@ Anywhere that can reach the coordinator (the VM itself is simplest), with the da
 ```bash
 export DASHBOARD_AUTH_TOKEN=...            # never printed
 export COORDINATOR_URL=http://127.0.0.1:8000
-python -m coordinator.preflight            # PCs, cloud providers, "needs you" items
-python -m coordinator.preflight --run RUN_ID   # also: can something take each queued task?
+python -m coordinator.setup_check            # PCs, cloud providers, "needs you" items
+python -m coordinator.setup_check --run RUN_ID   # also: can something take each queued task?
 ```
 
 It reports each PC (offline, online but OFF, no approved role, or ready), each enabled cloud
@@ -66,21 +68,21 @@ it, and if not, why (for example "no PC that is online and ON has the tester rol
 
 Both accept `--json` for programs.
 
-## The context window (why runs lost their task text)
+## The context size
 
-Ollama reads only `num_ctx` tokens of a request. Without it, Ollama 0.15.5 and newer use 4,096
-tokens on cards under 24 GB, and cut the **start** of a longer prompt, which is exactly where the
-task and the answer format are. The worker now sends `options.num_ctx` on every request
-(`OLLAMA_NUM_CTX`, default 16,384; `0` leaves it to Ollama) and, for repo tasks, shows only as
-many file contents as fit after the task text, keeping a quarter of the window for the answer.
-See "Context window" in `worker_node/README.md`.
+The `Context window` line checks `WORKER_CONTEXT_TOKENS` (**Context in tokens** in the Worker app).
+Without it Ollama picks about 4,096 tokens on cards under 24 GB, and the worker refuses prompts that
+do not fit. For repo tasks the worker shows only as many file contents as fit after the task text,
+keeping a quarter of the context (at least 2,048 tokens) for the answer. See "Context size" in
+`worker_node/README.md`.
 
 ## The run story: what happened?
 
 Every run now has a story, built from what the coordinator already records (no new table, so it
 also works for older runs):
 
-- **Dashboard:** DAG & Loops tab, under the run's title: the headline, what to do next, and
+- **Dashboard:** DAG & Loops tab, under the run's title: the headline, what to do next (a
+  stopped run shows the "Why it stopped" card instead, `docs/preflight.md`), and
   "Every step" to open the full list.
 - **Files:** the "Run story" section at the top of the run's `summary.md`.
 - **API:** `GET /runs/{run_id}/story` (dashboard token).

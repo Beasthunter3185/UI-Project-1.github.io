@@ -116,3 +116,13 @@ def test_requeue_reasons(reason, words):
     teller.tasks, teller.labels, teller.attempts = {"t": {"role": "tester"}}, {}, {}
     step = teller.tell(0, "task.requeued", {"task_id": "t", "node_id": "pc", "reason": reason})
     assert words in step.what and step.role == "tester"
+
+
+def test_the_terminal_command_prints_the_story(client, monkeypatch, capsys):
+    from coordinator import run_story_cli
+    run_id = client.post("/runs", json={"topic": "Write a note"}, headers=DASH).json()["run_id"]
+    monkeypatch.setenv("DASHBOARD_AUTH_TOKEN", DASH["Authorization"].removeprefix("Bearer "))
+    monkeypatch.setattr(run_story_cli.httpx, "get",
+                        lambda url, headers, **_: client.get(url.split(":8000")[1], headers=headers))
+    assert run_story_cli.main([run_id]) == 0
+    assert "Started the run: Write a note" in capsys.readouterr().out

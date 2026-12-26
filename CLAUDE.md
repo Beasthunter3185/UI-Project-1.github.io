@@ -22,6 +22,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `schema.sql` is idempotent and is the target shape. A new column on an existing table also goes in `migrate.ADDED_COLUMNS`; bump `SCHEMA_VERSION`. Upgrades run at startup in one transaction.
 - The `leases` table decides whether a lease is live. `tasks.lease_id` mirrors it and is never returned by the API.
 - Role-restricted tasks are claimable only with an approved role (`node_roles.approved`). Revoking a role releases its leases. Tasks in a `BLOCKED` run are not claimable.
+- A review with no readable verdict is asked once for the line, then `BLOCK`s; it never passes and never sends its parent back.
 - Verdicts are `PASS`/`WARN`/`BLOCK`/`FAIL`. Only `FAIL` counts against `runs.max_retries` (`tasks.failures`); lease expiry and toggle-off do not.
 - A review (`payload.review`, `parent_task_id`) is claimable only once its parent is done. Its `FAIL` requeues the parent with `payload.critique`; the parent's `failures` is the shared rework budget.
 - Only `POST /runs/{run_id}/unblock` leaves `BLOCKED`.
@@ -38,9 +39,8 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `reassign.py`: after 10 minutes without a usable PC a queued PC task moves down its own model list through `hierarchy.step`, at no retry cost. Repo development never leaves a PC. A repo run changes PC only while none of its repo tasks is done.
 - Only worker restarts count as crashes (`tasks.drops`), and they delay a task but never fail it. `not_before` applies to PC claims too.
 
-## Preflight, Context Window, Run Story (`docs/preflight-and-run-story.md`)
-- `worker_node/preflight.py` and `coordinator/preflight.py` are read-only: never register a node, toggle compute or change a setting. They print names and plain reasons, never a token, key or setting value. Shared shape and printing: `coordinator/checkup.py`.
-- The worker sends `options.num_ctx` (`OLLAMA_NUM_CTX`, default 16,384, 0 = none) on every Ollama request, always the same value so Ollama does not reload the model. Repo prompts fit file contents into the room left after the task text (`worker_node/context.py`); the task is never the part that is cut.
+## Setup Checks and Run Story (`docs/preflight-and-run-story.md`)
+- `worker_node/preflight.py` (one PC) and `coordinator/setup_check.py` (the whole setup) are read-only commands: never register a node, toggle compute or change a setting. They print names and plain reasons, never a token, key or setting value. Shared shape and printing: `coordinator/checkup.py`. `coordinator/preflight.py` is something else: the dashboard's list for one repo run (last section).
 - `run_story.py` builds the story from `events`, `tasks` and `token_usage` only: no table of its own. Reasons are untrusted text: one line, <=300 chars; `summary.md` goes through `reports._cell`, the dashboard through `textContent`. A new event type that matters to a run should get a line in `_Teller.tell`.
 
 ## Auth
@@ -67,6 +67,16 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Workers send `POST /tasks/{id}/usage` (live lease, 204) right after generating. It is optional: older workers skip it, and a worker ignores a 404 from an older coordinator. Do not add usage to heartbeat or verdict bodies: older coordinators reject extra fields.
 - `GET /nodes` and `GET /providers` return `tokens_per_sec` and `last_usage`; `GET /limits` providers return `tokens_per_sec`. `null` means nothing measured in the last 30 s; never replace it with 0 or an estimate. Usage arrives only when a generation finishes.
 - `tokens_per_sec` is a 30 s average. `last_usage.generation_tps` is one call's own speed, only from Ollama's `eval_duration` (`timing_kind: generation`); a `request` timing never fills it. `prompt_seconds` is kept apart.
+
+## Handoffs, Section Notes, Live Progress
+- `handoff_notes.prepare` adds earlier parts' notes, the previous answer and the reviewer's `PROBLEMS:` list to the copy of a text-run task as it is claimed. The stored task is never changed. Every cap says so in the prompt.
+- Repo runs use `worker_node/notes.py`: `docs/agent-notes/<sub_loop_id>.md` in the repo, written from git's changed files, outside the task's file scope on purpose.
+- `POST /tasks/{id}/live` (live lease) holds a chunk count in memory (`live.py`); `GET /nodes` shows it as `live`. It is not tokens and never feeds `tokens_per_sec`.
+
+## Context Size (`worker_node/README.md`)
+- `WORKER_CONTEXT_TOKENS` (per PC, optional) goes to Ollama as `num_ctx`. Every generation sends `truncate: false` and `shift: false`: never let Ollama drop text silently. A prompt that does not fit is `PromptTooLong`, not an outage.
+- `worker_node/context.py` sizes the file contents of a repo prompt to the room left after the task text; the task is never the part that is left out.
+- A repo answer that was cut off (`Completion.truncated`) is never applied: its last file may be missing.
 
 ## Provider Keys
 - `COORDINATOR_MASTER_KEY` (a Fernet key) is required to add, rotate or test a provider key; without it those return 503. Never generate one at runtime, commit it or log it.
@@ -124,6 +134,8 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `publisher/` is a separate program and the only holder of the GitHub token. The coordinator (`publish.py`, `publish_jobs`) stores requests and results; never let a token, or a git call, into the coordinator, a worker or the dashboard.
 - Every job starts with an operator's click on a completed run whose checks passed. Nothing may queue one automatically. Requests expire after 10 minutes.
 - `apps/publisher/` is its window (C# 5). Tokens reach `python -m publisher --app` only as one JSON line on stdin; the end of stdin means finish the request, then stop. The GitHub token is saved (DPAPI) only if the operator ticks it.
+- Only a queued request can be cancelled. `ready` hides a commit that a `done` publish job already put on that repo, so `clear` must keep those rows.
+- A queued request explains itself (`publish.explain`): the folders the running publisher last offered are kept in memory only.
 - Third Bearer token, `PUBLISHER_AUTH_TOKEN` (optional; unset means off). It opens only `/publisher/*`.
 - `bare.py` pushes only `agent/` branches, never forced, from its own bare copy. `inspect` refuses commits that are not the agents' and any change under `.github/`. Never add a path around it.
 
@@ -148,7 +160,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - **Planning on Ollama** (`schematic_local.py`, schema v16): an `ollama` entry becomes a `planner` task with no run; the worker answers with `POST /tasks/{id}/reply`. Never let a chat without cloud consent reach a cloud entry, or an Ollama `-cloud` model. `schematic_replies.finish` is the only code that stores a reply.
 - Ollama `-cloud` models are refused for every role in `routing.resolve`, and by the worker in `Executor.choose_model` (its own default included). Never read `payload.model` for a generation any other way.
 - `prompt_budget.fit` bounds the whole planning prompt and cuts only old chat, never the plan. Too large raises, so the next list entry is tried.
-- **Plan repos** (`sources.py`): never remove a source from a plan (a private repo's chat would become readable by cloud models). `sources.private` decides whether a chat may leave the PC; one private repo is enough to keep it there. `handoff.py` makes one run per repo.
+- **Plan repos** (`sources.py`): never remove a source from a plan (a private repo's chat would become readable by cloud models). `sources.private` decides whether a chat may leave the PC; one private repo is enough to keep it there. `handoff.py` makes one run per repo. Freezing asks for the file names again, and only a reading made after the freeze and at most 10 minutes old pins the run's commit; otherwise the PC takes the branch's newest one.
 - `repo_listing.py`: file names only, never contents. Its task has a `repo_id` but no run, and `repos.CLAIMABLE` gives it only to workers whose profile says `repo_listing`.
 - `model_options.py`: a planner may only suggest codes it was given, each checked with `hierarchy.check`; a suggestion is applied by the operator, never by the server.
 - `schematic_messages` (once finished) and `schematic_drafts` are append-only. Text goes through `schematics.scrub` before it is stored.
@@ -160,16 +172,28 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - **File scope** (`file_scope.py`, schema v16): `tasks.allowed_files` is a hard limit on repo tasks, set at creation from a part's `files` or `POST /tasks`. The worker checks before writing and before committing; the coordinator checks `changed_files` before recording a gate result. Never put the list in a payload (older workers reject unknown keys).
 - A policy names checks (`gate_models.CheckName`); the commands live only in `worker_node/checks.py`. Never accept a command, argument or environment value from the API. Checks execute model-written code, so they stay off without `WORKER_ALLOW_CHECKS=1`.
 - Every worker path into a repo goes through `paths.inside`; every git call through `gitops.git` (no hooks, no network). Worktrees are removed after each attempt; only `wip/` and `ckpt/` branches survive.
-- Only the verified diff is uploaded for review. Repo work is never routed to a cloud provider; cloud reviews need `repos.allow_cloud_review`.
+- **Lookups** (`worker_node/lookups.py`): before answering, a repo developer may write `=== READ/SEARCH/LIST: ... ===` lines; the worker answers from its worktree, at most 4 rounds, bounded by `WORKER_CONTEXT_TOKENS`. Read-only, tracked files only, plain-text search. Never add a request that writes, runs or fetches something here (tools have their own module, below). Only a file shown in full joins `RepoTask.shown`. An answer without file blocks, or without any text (Ollama sends reasoning and tool calls apart, `Completion.thinking`/`.calls`), gets one reminder of each kind at no retry cost; never guess a file from a loose code block. A refused answer stays on the PC (`output/rejected/`, newest 20).
+- Only the verified diff, the check results and the list of lookups are uploaded for review. Repo work is never routed to a cloud provider; cloud reviews need `repos.allow_cloud_review`.
 - `max_rounds` caps `max_retries` through `outcomes._retry_cap`; there is one failure counter.
 - Schemas: `entities.py` (state), `requests.py` (bodies), re-exported by `models.py`. Exceptions are in `errors.py`, node reads in `node_store.py`.
+
+## Tools (`docs/tools.md`, schema v21)
+- `worker_node/tools.py` (what a model may ask), `tool_client.py` (MCP), `tool_models.py`; `worker_app/tool_setup.py` installs. A tool is used only if it is installed on that PC, switched on for the repo (`repos.tools`) and was on when the run was made (`runs.tools`, in `plan_view.digest` and on the card).
+- Installing happens only in the panel on the PC. Never accept an address, program, argument or key of a tool from the API; a worker reports `ToolServer.public()` and nothing more.
+- Only functions marked read-only by their maker can be stored. A tool that changes something needs its own approval step first; do not loosen this.
+- Prompts use the stored description, never the live one. `jobs.check` runs before anything leaves the PC. Keys go to the worker as `WORKER_TOOL_KEYS` and are never logged; a failing tool is logged by exception type only.
+- `mcp` is imported lazily: the worker must run without it. Its Windows part needs pywin32, so `apps/worker/build.py` adds its folders to the `_pth` file and tests the import.
 
 ## Dashboard (`dashboard/`)
 - Plain HTML, CSS and classic scripts, no build step. Six tabs: Stage (default), Nodes & Tok/s, DAG & Loops, Plan, Deploy, Alerts. `core.js` (helpers, `App` state) loads first, `shell.js` (tabs, run bar, polling) last.
 - `server.py` serves only the names in `ASSET_NAMES` and `ORBITAL_NAMES`; a new file must be added there and in `index.html` (a test compares them). The orbital modules are served from `docs/orbital/`, their only copy, so deploy that directory too.
 - Server text goes in with `textContent`, never `innerHTML`. Colours in `dashboard.css` must equal `OrbitalRender.T` (tested).
+- The Stage tab shows the map by default: `map-model.js` (pure: API to orbs, packets, action items), `map-physics.js` (pure: layout, collisions, chains), `map-light.js`, `map-draw.js`, `map-view.js` (frames, pointer), `map-sheet.js` (orb panel, reusing the Alerts cards). PCs carry the `orbital-cloud.js` dots, fed by `live`, else `tokens_per_sec`; cloud models carry three orbiting dots and end a completed task (never a released or failed one) in a burst. Dragged positions are kept in the browser only. "Classic view" brings back the orbital stage below.
 - `stage.js` (pure: API to mapper input), `stage-view.js` (canvas, frame loop, focus), `inspector.js`. Motion lives in `docs/orbital/` on top of the unchanged mapper: `orbital-orbit.js` (uneven faux-Z slots), `orbital-motion.js`, `orbital-chain.js` and `orbital-cloud.js`; reduced motion or Motion off means no frame loop. Anything that moves with a rate stands still when it is null, except the dot cloud: it holds the highest rate of the last 30 s, then fades in number and speed. The cloud is decoration; never derive a label from it.
 - Plan tab: `plan-models.js`, `plan-sources.js`, `plan-draft.js`, `plan-chat.js` (loaded in that order). A poll must never redraw a plan form with unsaved changes (`PlanDraft.show`), and nothing there may approve a plan: that stays in Alerts.
+- **Folders** (`folders.js`, `save-code.js`, `code-files.js`): the browser's own folder picker (Chrome, Edge, https or localhost). A finished run without a repo is saved to a chosen folder or as a .zip; every path goes through `CodeFiles.safePath`, and existing files are replaced only after a question. The coordinator never learns the folder. In Deploy > GitHub the picker fills in the repo form from `.git/config`; never show or send what stands before `@` in an address.
+- DAG & Loops shows a run as parts (`parts.js`, pure) with earlier attempts folded; `openRows` keeps what the reader opened across polls.
+- `POST /nodes/{id}/remove` (offline or shut-out PCs only) shuts a PC out and hides it from `GET /nodes`; history stays and pairing again brings it back.
 - A null or missing `tokens_per_sec` is shown as "tok/s n/a", never 0. Cooldowns count from `now` in `GET /limits`.
 - Run bar: on phones two buttons; while BLOCKED, Unblock and Remove replace New run, and Stop joins them only while there is PC work to stop. "Stop PC work" turns compute off on every node; it does not stop cloud calls. To cancel one run, remove it.
 - **Removing runs** (`removal.py`, `dashboard/cleanup.js`, schema v15): `POST /runs/remove` and `/runs/restore` take `{run_ids}`. Removing sets `runs.removed_at`, releases leases and closes action items; it never deletes rows or files and never changes the stage. `GET /runs` hides removed runs unless `removed=true` (also `stage=`). Any new claim query must skip `removed_at`, and any new route that changes a run must call `removal.require_present`.
@@ -177,7 +201,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v20).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v22).
 - **Dashboard:** also on that machine (`agent-dashboard.service`), on `127.0.0.1` behind Tailscale Serve with sign-in. Devices open its `https` name; a local copy on a PC is only a fallback.
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
@@ -238,3 +262,8 @@ Asked for by the operator on 2026-12-23. Propose a plan and wait for the go-ahea
 - Action items: `curl -s -H "Authorization: Bearer $DASHBOARD_AUTH_TOKEN" http://127.0.0.1:8000/action-items`
 - Service logs: `sudo journalctl -u agent-coordinator.service -n 80 --no-pager`
 
+
+## Run Briefing (`docs/preflight.md`, schema v22)
+- `baselines` holds the start-commit check results (first report final; names/summary pass `runtime_keys.snippet`). Never block or cost a retry for a failing baseline. Workers report it only on a first, unreviewed attempt and ignore a 404.
+- `github_ref.py` is the only outbound call here: strict `https://github.com/o/n`, no token, short cache, `None` on any error.
+- `story.js` and `briefing.js` are optional reads: a failing fetch must never stop the timeline. Server text goes in with `textContent` only.

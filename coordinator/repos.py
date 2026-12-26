@@ -8,7 +8,7 @@ import json
 import time
 import uuid
 
-from . import db
+from . import db, tools
 from .app_config import allowed_checks as config_checks
 from .errors import LeaseError, NotFound
 from .gate_models import Repo, RepoAssignment, RepoCreate, RepoUpdate, StopHookPolicy
@@ -41,13 +41,15 @@ def create(conn, body: RepoCreate) -> Repo:
                     (body.name, body.root_path)).fetchone():
         raise LeaseError("a repo with that name or root_path already exists")
     repo = Repo(repo_id=uuid.uuid4().hex, created_at=time.time(), **body.model_dump())
-    db._insert(conn, "repos", repo.model_dump())
+    db._insert(conn, "repos", {**repo.model_dump(), "tools": "[]"})
     db.add_event(conn, "repo.created", repo_id=repo.repo_id, name=repo.name)
     return repo
 
 
 def update(conn, repo_id: str, body: RepoUpdate) -> Repo:
-    row(conn, repo_id)
+    found = row(conn, repo_id)
+    if body.tools is not None:
+        tools.set_for_repo(conn, found, body.tools)
     conn.execute("UPDATE repos SET allow_cloud_review = IFNULL(?, allow_cloud_review), "
                  "url = IFNULL(?, url) WHERE repo_id = ?", (body.allow_cloud_review, body.url, repo_id))
     return Repo(**dict(row(conn, repo_id)))
@@ -159,7 +161,7 @@ def assignment(conn, task) -> RepoAssignment | None:
         base_sha=_start_commit(conn, task), work_branch=task.work_branch,
         worktree_path=task.worktree_path,
         policy=StopHookPolicy(**json.loads(run["stop_hook_policy"])),
-        allowed_files=task.allowed_files)
+        allowed_files=task.allowed_files, tools=tools.for_run(run, repo))
 
 
 def record_base(conn, task, branch: str, base_sha: str) -> None:

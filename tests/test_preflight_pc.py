@@ -23,6 +23,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setenv("WORKER_AUTH_TOKEN", TOKEN)
     monkeypatch.setenv("NODE_ID", "desktop-pc")
     monkeypatch.setenv("OLLAMA_URL", "http://ollama:11434")
+    monkeypatch.setenv("WORKER_CONTEXT_TOKENS", "16384")
     return monkeypatch
 
 
@@ -87,25 +88,25 @@ def test_unreachable_services_skip_what_depends_on_them(env, client):
 
 def test_bad_settings_are_named_without_their_values(env, client):
     env.delenv("WORKER_AUTH_TOKEN")
-    env.setenv("OLLAMA_NUM_CTX", "100")
+    env.setenv("WORKER_CONTEXT_TOKENS", "100")
     found = checks_for(client, fake_ollama())
     assert list(found) == ["Settings"] and found["Settings"].status == Status.FAIL
-    assert "OLLAMA_NUM_CTX" in found["Settings"].message and "WORKER_AUTH_TOKEN" in found["Settings"].message
+    assert "WORKER_CONTEXT_TOKENS" in found["Settings"].message and "WORKER_AUTH_TOKEN" in found["Settings"].message
 
 
 def test_a_window_too_big_for_the_card_warns_with_a_size_that_fits(env, client):
-    env.setenv("OLLAMA_NUM_CTX", "131072")
+    env.setenv("WORKER_CONTEXT_TOKENS", "131072")
     found = checks_for(client, fake_ollama(), vram_mb=8_192)
     window = found["Context window"]
     assert window.status == Status.WARN and "CPU" in window.message
-    largest = int(window.fix.split("OLLAMA_NUM_CTX to ")[1].split(" ")[0].replace(",", ""))
+    largest = int(window.fix.split("WORKER_CONTEXT_TOKENS to ")[1].split(" ")[0].replace(",", ""))
     per_token = fit.kv_bytes_per_token(LLAMA_INFO)
     assert fit.estimate(2 * 1024**3, per_token, largest, 8_192).fits
     assert not fit.estimate(2 * 1024**3, per_token, largest + 1024, 8_192).fits
 
 
 def test_leaving_the_window_to_ollama_warns_unless_it_is_set_there(env, client):
-    env.setenv("OLLAMA_NUM_CTX", "0")
+    env.delenv("WORKER_CONTEXT_TOKENS")
     assert checks_for(client, fake_ollama())["Context window"].status == Status.WARN
     env.setenv("OLLAMA_CONTEXT_LENGTH", "32768")
     assert checks_for(client, fake_ollama())["Context window"].status == Status.PASS

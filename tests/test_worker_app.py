@@ -172,6 +172,17 @@ def test_bad_values_are_refused_and_not_saved(panel, store, tmp_path):
     assert not store.choices.paired and store.choices.node_id != "other"
 
 
+def test_choosing_a_folder_fills_in_the_one_around_a_repo(page, store, tmp_path, monkeypatch):
+    (tmp_path / "repos" / "demo" / ".git").mkdir(parents=True)
+    picked = [str(tmp_path / "repos" / "demo"), str(tmp_path / "repos"), ""]
+    monkeypatch.setattr(windows, "choose_folder", lambda start: picked.pop(0))
+    wanted = {"folder": str(tmp_path / "repos"), "repos": ["demo"]}
+    assert page.call("POST", "/choose-folder", {"start": ""})[1] == {**wanted, "inside": True}
+    assert page.call("POST", "/choose-folder", {})[1] == {**wanted, "inside": False}
+    assert page.call("POST", "/choose-folder", {})[1] == {"folder": ""}
+    assert store.choices.repos_root == ""  # Nothing is stored before Save.
+
+
 def test_environment_and_models(store, ollama):
     store.save(coordinator_url="http://127.0.0.1:9", default_model="m", repos_root="")
     store.new_token()
@@ -182,6 +193,18 @@ def test_environment_and_models(store, ollama):
     assert [setup_steps.suggested(mb)["name"] for mb in (20464, 12282, 8192, None)] == [
         "qwen2.5-coder:14b", "qwen2.5-coder:14b", "qwen2.5-coder:7b", "llama3.2:3b"]
     assert windows.unprotect(windows.protect(b"x")) == b"x"
+
+
+def test_the_context_size_is_checked_and_passed_on(store):
+    store.save(coordinator_url="http://127.0.0.1:9", context_tokens="32768")
+    store.new_token()
+    assert store.environment()["WORKER_CONTEXT_TOKENS"] == "32768"
+    for bad in ("lots", "100"):
+        with pytest.raises(ValueError, match="context tokens"):
+            store.save(context_tokens=bad)
+    assert Store(store.folder).choices.context_tokens == "32768"  # A bad value was not stored.
+    store.save(context_tokens="")
+    assert "WORKER_CONTEXT_TOKENS" not in store.environment()
 
 
 class Rules:

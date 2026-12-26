@@ -181,6 +181,11 @@ class LeaseProof(Request):
     lease_id: str
 
 
+class LiveReport(LeaseProof):
+    pieces: int = Field(ge=0, le=10_000_000)
+    seconds: float = Field(ge=0, le=86_400)
+
+
 class AdvanceRequest(LeaseProof):
     to_stage: Stage
 

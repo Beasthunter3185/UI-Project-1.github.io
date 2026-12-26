@@ -1,15 +1,15 @@
-"""python -m coordinator.preflight: what the dashboard token can see, said plainly."""
+"""python -m coordinator.setup_check: what the dashboard token can see, said plainly."""
 import pytest
 from conftest import DASH, WORKER
 
-from coordinator import preflight
+from coordinator import setup_check
 from coordinator.checkup import Status
 
 
 def checks(client, run_id=None):
     client.headers.update(DASH)
     try:
-        return {c.name: c for c in preflight.gather(client, run_id)}
+        return {c.name: c for c in setup_check.gather(client, run_id)}
     finally:
         client.headers.pop("Authorization")
 
@@ -84,7 +84,7 @@ def test_an_enabled_provider_without_a_key_fails(client, monkeypatch):
 def test_a_wrong_token_is_reported(client):
     client.headers.update({"Authorization": "Bearer wrong"})
     try:
-        found = {c.name: c for c in preflight.gather(client)}
+        found = {c.name: c for c in setup_check.gather(client)}
     finally:
         client.headers.pop("Authorization")
     assert found["Coordinator"].status == Status.FAIL and "refused" in found["Coordinator"].message
@@ -103,4 +103,4 @@ def test_needs_you_items_are_explained(client, app, trigger, words):
 
 def test_main_needs_a_token(monkeypatch, capsys):
     monkeypatch.delenv("DASHBOARD_AUTH_TOKEN", raising=False)
-    assert preflight.main([]) == 2 and "DASHBOARD_AUTH_TOKEN" in capsys.readouterr().err
+    assert setup_check.main([]) == 2 and "DASHBOARD_AUTH_TOKEN" in capsys.readouterr().err

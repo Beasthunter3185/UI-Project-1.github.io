@@ -26,7 +26,7 @@ class Choices(BaseModel):
     node_id: str = Field(default_factory=_own_name)
     ollama_url: str = "http://127.0.0.1:11434"
     default_model: str = ""
-    num_ctx: str = ""  # Ollama's context window in tokens; blank keeps the worker's default.
+    context_tokens: str = ""  # Empty: Ollama's own setting. The worker checks the number.
     repos_root: str = ""
     allow_checks: bool = False
     hours: str = ""
@@ -42,6 +42,7 @@ class Store:
         self.folder = folder or Path(os.environ["LOCALAPPDATA"]) / windows.NAME
         self.folder.mkdir(parents=True, exist_ok=True)
         self._file, self._token = self.folder / "settings.json", self.folder / "token.bin"
+        self.tools_file, self._tool_keys = self.folder / "tools.json", self.folder / "tool-keys.bin"
         try:
             self.choices = Choices.model_validate_json(self._file.read_text(encoding="utf-8"))
         except (OSError, ValidationError):
@@ -59,10 +60,10 @@ class Store:
 
     def _values(self, c: Choices) -> dict:
         return {"coordinator_url": c.coordinator_url, "node_id": c.node_id, "ollama_url": c.ollama_url,
-                "default_model": c.default_model, "num_ctx": c.num_ctx, "repos_root": c.repos_root,
+                "default_model": c.default_model, "context_tokens": c.context_tokens, "repos_root": c.repos_root,
                 "allow_checks": c.allow_checks and "1", "hours": c.hours,
                 "pause_on_battery": c.pause_on_battery and "1", "yield_gpu": c.yield_gpu and "1",
-                "output_dir": str(self.folder / "output")}
+                "output_dir": str(self.folder / "output"), "tools_file": str(self.tools_file)}
 
     def _worker_settings(self, c: Choices) -> WorkerSettings:
         try:
@@ -83,13 +84,28 @@ class Store:
         except OSError:
             return None
 
+    def tool_keys(self) -> dict[str, str]:
+        """Tool id: key (tool_setup.py)."""
+        try:
+            return json.loads(windows.unprotect(self._tool_keys.read_bytes()))
+        except (OSError, ValueError):
+            return {}
+
+    def save_tool_keys(self, keys: dict[str, str]) -> None:
+        if keys:
+            self._tool_keys.write_bytes(windows.protect(json.dumps(keys).encode()))
+        else:
+            self._tool_keys.unlink(missing_ok=True)
+
     def forget(self) -> None:
-        self._token.unlink(missing_ok=True)
+        for file in (self._token, self.tools_file, self._tool_keys):
+            file.unlink(missing_ok=True)
         self._file.unlink(missing_ok=True)
         self.choices = Choices()
 
     def environment(self) -> dict[str, str]:
         """For the worker process: this PC's normal environment plus its settings."""
         env = {k: v for k, v in os.environ.items() if k not in ENV_NAMES.values()}
-        values = {**self._values(self.choices), "worker_auth_token": self.token()}
+        values = {**self._values(self.choices), "worker_auth_token": self.token(),
+                  "tool_keys": json.dumps(keys) if (keys := self.tool_keys()) else None}
         return env | {ENV_NAMES[k]: v for k, v in values.items() if v}

@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request, Response
 
-from .. import db, file_scope, gates, leases, outcomes, repos
+from .. import db, file_scope, gates, leases, outcomes, repos, tools
 from ..gate_models import GateOutcome, Repo, RepoCreate, RepoUpdate
 from ..models import GateReport, Verdict
 from .common import DASHBOARD, WORKER, tx
@@ -14,6 +14,13 @@ router = APIRouter()
 def list_repos(request: Request):
     with tx(request) as conn:
         return repos.list_all(conn)
+
+
+@router.get("/tools", response_model=list[tools.Tool], dependencies=DASHBOARD)
+def list_tools(request: Request):
+    """Installed on some PC. PATCH /repos/{id} with `tools` switches them on for a repo."""
+    with tx(request) as conn:
+        return tools.offered(conn)
 
 
 @router.post("/repos", response_model=Repo, status_code=201, dependencies=DASHBOARD)

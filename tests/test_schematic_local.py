@@ -85,7 +85,7 @@ def test_the_pc_writes_a_draft_and_nothing_skips_the_approval(env, tmp_path):
     assert (found["input_tokens"], found["output_tokens"]) == (9, 60)
     detail = get(client, f"/schematics/{sid}")
     assert (detail["status"], detail["latest_version"], detail["draft"]["author"]) == ("open", 2, "planner")
-    assert counts(app) == (0, 1, 0) and cloud.requests == []
+    assert counts(app) == (0, 2, 0) and cloud.requests == []
     assert not (tmp_path / "output").exists()  # The chat is not copied to a file.
     assert get(client, "/action-items") == []
 

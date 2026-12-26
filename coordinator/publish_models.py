@@ -69,7 +69,7 @@ class Job(BaseModel):
     branch: str | None
     open_pr: bool
     status: JobStatus
-    message: str | None
+    message: str | None  # While queued: why nobody took it yet (publish.explain).
     pr_url: str | None
     created_at: float
     finished_at: float | None
@@ -93,5 +93,6 @@ class PublishView(BaseModel):
     configured: bool  # PUBLISHER_AUTH_TOKEN is set on the coordinator.
     last_seen: float | None  # None: no publisher has called since the coordinator started.
     online: bool
+    folders: list[str] | None = None  # Repo folders the running publisher sees; None: not running.
     ready: list[ReadyPart]
     jobs: list[Job]

@@ -18,6 +18,10 @@ class TransientRunnerError(RunnerError):
     """Connection trouble, a timeout or a server error: worth trying again."""
 
 
+class PromptTooLong(RunnerError):
+    """The prompt does not fit in the model's context. The same prompt will never fit here."""
+
+
 class Runner(Protocol):
     async def list_models(self) -> list[str]:
         """Installed models. Raises RunnerError if the backend is unreachable."""
@@ -32,12 +36,18 @@ class Runner(Protocol):
     async def aclose(self) -> None: ...
 
 
+def _failure(detail: str, transient: bool) -> RunnerError:
+    """The exception for an error Ollama reported, as an HTTP status or inside the stream."""
+    if "context length" in detail.lower() or "context size" in detail.lower():
+        return PromptTooLong("the prompt is longer than this PC's model context; "
+                             "raise WORKER_CONTEXT_TOKENS or make the task smaller")
+    return (TransientRunnerError if transient else RunnerError)(f"Ollama {detail}")
+
+
 class OllamaRunner:
-    def __init__(self, base_url: str, num_ctx: int | None = None):
-        # Sent as options.num_ctx on every request; without it Ollama may use 4,096 tokens and
-        # silently drop the start of a longer prompt (context.py). None leaves it to Ollama.
-        # The same value every time, so Ollama does not reload the model between requests.
-        self.num_ctx = num_ctx or None
+    def __init__(self, base_url: str, context_tokens: int | None = None):
+        self._context_tokens = context_tokens  # None: whatever Ollama itself is set to.
+        self.streamed = 0  # Chunks of the answer being written. One task runs at a time.
         # The long read timeout covers cold model loads; lease checks cancel sooner.
         # trust_env=False keeps prompts away from any system HTTP proxy.
         self._http = httpx.AsyncClient(
@@ -58,15 +68,24 @@ class OllamaRunner:
             known = (await self._http.get("/api/tags", timeout=3)).json().get("models") or []
             sizes = {m["name"]: m["size"] for m in known}
             size = sizes.get(model) or sizes.get(f"{model}:latest")
-            return sum(m.get("size_vram") or 0 for m in loaded) // 1024**2, size and size // 1024**2
+            # On Windows Ollama can report far less than a loaded model really takes, which
+            # made the model look like another program's memory. Count at least its file size.
+            used = sum(max(m.get("size_vram") or 0, sizes.get(m.get("name")) or 0) for m in loaded)
+            return used // 1024**2, size and size // 1024**2
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             return 0, None
 
     async def generate(self, prompt: str, model: str, check: Callable[[], None]) -> str:
         parts: list[str] = []
-        body = {"model": model, "prompt": prompt, "stream": True}
-        if self.num_ctx:
-            body["options"] = {"num_ctx": self.num_ctx}
+        # Ollama keeps reasoning and tool calls apart from the text, so "" may not be all there was.
+        thinking, calls = [], []
+        self.streamed = 0
+        # By default Ollama drops the start of a prompt that does not fit, and of the text so far
+        # when an answer outgrows the context. Both off: it refuses the prompt, or stops the
+        # answer with done_reason "length".
+        body = {"model": model, "prompt": prompt, "stream": True, "truncate": False, "shift": False}
+        if self._context_tokens:
+            body["options"] = {"num_ctx": self._context_tokens}
         started = time.monotonic()  # Only used if Ollama does not time the generation.
         try:
             # Leaving this block (including by cancellation) closes the connection,
@@ -74,20 +93,26 @@ class OllamaRunner:
             async with self._http.stream("POST", "/api/generate", json=body) as response:
                 if response.is_error:
                     detail = (await response.aread()).decode(errors="replace")[:200]
-                    kind = TransientRunnerError if response.status_code >= 500 else RunnerError
-                    raise kind(f"Ollama HTTP {response.status_code}: {detail}")
+                    raise _failure(f"HTTP {response.status_code}: {detail}",
+                                   transient=response.status_code >= 500)
                 async for line in response.aiter_lines():
                     check()
                     if not line:
                         continue
                     chunk = json.loads(line)
                     if "error" in chunk:
-                        raise RunnerError(f"Ollama: {chunk['error']}")
+                        raise _failure(f"error: {chunk['error']}", transient=False)
                     parts.append(chunk.get("response", ""))
+                    self.streamed = len(parts)
+                    thinking.append(chunk.get("thinking") or "")
+                    calls += [c["function"] for c in chunk.get("tool_calls") or []
+                              if isinstance(c, dict) and isinstance(c.get("function"), dict)]
                     if chunk.get("done"):
-                        return Completion("".join(parts),
-                                          from_ollama(chunk, time.monotonic() - started),
-                                          truncated=chunk.get("done_reason") == "length")
+                        answer = Completion("".join(parts),
+                                            from_ollama(chunk, time.monotonic() - started),
+                                            truncated=chunk.get("done_reason") == "length")
+                        answer.thinking, answer.calls = "".join(thinking), tuple(calls)
+                        return answer
         except httpx.TransportError as exc:  # Refused, reset or timed out.
             raise TransientRunnerError(f"Ollama unreachable: {exc!r}") from exc
         except (httpx.HTTPError, ValueError) as exc:
