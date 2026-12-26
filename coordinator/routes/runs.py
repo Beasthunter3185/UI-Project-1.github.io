@@ -7,7 +7,7 @@ must also prove a live lease with X-Task-Id, X-Node-Id and X-Lease-Id.
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 
-from .. import artifacts, db, ingest, leases, outcomes, removal, routing, run_create
+from .. import artifacts, db, ingest, leases, outcomes, removal, routing, run_create, run_story
 from ..auth import require_any
 from ..models import Artifact, Run, RunCreate, RunDetail, RunIds, RunStage, UnblockRequest
 from .common import DASHBOARD, tx
@@ -54,6 +54,14 @@ def read_run(run_id: str, request: Request):
             **ingest.get_run(conn, run_id).model_dump(),
             tasks=[leases.to_task(row) for row in db.task_rows_for_run(conn, run_id)],
             artifacts=[Artifact(**dict(r)) for r in db.artifact_rows_for_run(conn, run_id)])
+
+
+@router.get("/runs/{run_id}/story", response_model=run_story.RunStory, dependencies=DASHBOARD)
+def read_story(run_id: str, request: Request):
+    """What happened in the run, in order and in plain words, and where it stopped."""
+    with tx(request) as conn:
+        ingest.get_run(conn, run_id)  # 404 for an unknown run.
+        return run_story.tell(conn, run_id)
 
 
 @router.post("/runs/{run_id}/unblock", response_model=Run, dependencies=DASHBOARD)

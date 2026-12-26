@@ -26,6 +26,7 @@ class Choices(BaseModel):
     node_id: str = Field(default_factory=_own_name)
     ollama_url: str = "http://127.0.0.1:11434"
     default_model: str = ""
+    num_ctx: str = ""  # Ollama's context window in tokens; blank keeps the worker's default.
     repos_root: str = ""
     allow_checks: bool = False
     hours: str = ""
@@ -58,7 +59,7 @@ class Store:
 
     def _values(self, c: Choices) -> dict:
         return {"coordinator_url": c.coordinator_url, "node_id": c.node_id, "ollama_url": c.ollama_url,
-                "default_model": c.default_model, "repos_root": c.repos_root,
+                "default_model": c.default_model, "num_ctx": c.num_ctx, "repos_root": c.repos_root,
                 "allow_checks": c.allow_checks and "1", "hours": c.hours,
                 "pause_on_battery": c.pause_on_battery and "1", "yield_gpu": c.yield_gpu and "1",
                 "output_dir": str(self.folder / "output")}

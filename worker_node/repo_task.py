@@ -9,7 +9,7 @@ from coordinator.gate_models import CheckResult, RepoAssignment
 from coordinator.loop_schema import DEFAULT_SUB_LOOP, ProgressReport
 from coordinator.models import Stage, Task
 
-from . import checks, edits
+from . import checks, context, edits
 from .paths import UnsafePath, inside
 from .schemas import TaskPayload
 from .worktrees import Worktree
@@ -33,8 +33,10 @@ class NotVerified(Exception):
 
 
 class RepoTask:
-    def __init__(self, repos_root, task: Task, repo: RepoAssignment, payload: TaskPayload):
+    def __init__(self, repos_root, task: Task, repo: RepoAssignment, payload: TaskPayload,
+                 num_ctx: int | None = None):
         self.task, self.repo, self.payload = task, repo, payload
+        self.num_ctx = num_ctx  # Ollama's window: file contents are cut to fit (context.py).
         self.tree = Worktree(repos_root, repo)
         self.base_files: list[str] = []
         self.shown: set[str] = set()
@@ -48,8 +50,18 @@ class RepoTask:
             attempt=self.task.attempt, last_completed_stage=Stage.ISOLATE,
             next_action="write the change", branch=self.tree.branch, base_sha=base)
 
+    def _scope(self) -> str:
+        if not self.allowed:
+            return ""
+        return ("\n\nYou may change, add or delete only these files. If you touch any other "
+                "file, tests included, the whole answer is refused:\n"
+                + "\n".join(f"- {path}" for path in self.allowed))
+
     def _context(self) -> str:
-        """The file list, plus the content of files the task names or this branch changed."""
+        """The file list, plus the content of files the task names or this branch changed.
+
+        File contents get only the room the task text, the critique and the list leave in
+        Ollama's window, so the task itself is never what gets cut."""
         files, tree = self.tree.tracked(), self.tree
         self.base_files = tree.tracked(tree.base_sha)
         asked = f"{self.payload.prompt}\n{self.payload.critique or ''}".lower()
@@ -59,7 +71,12 @@ class RepoTask:
             return any(re.search(rf"(?<![\w./-]){re.escape(n)}(?![\w-])", asked)
                        for n in {path.lower(), path.lower().rsplit("/", 1)[-1]})
 
-        out, left = "", MAX_CONTEXT
+        listed = "\n".join(files[:MAX_LISTED])
+        more = f"\n(and {len(files) - MAX_LISTED} more)" if len(files) > MAX_LISTED else ""
+        head = f"\n\nFiles in the repository:\n{listed}{more}"
+        # The critique is added after this by build_prompt, so it is counted here too.
+        used = self.payload.prompt + FORMAT + self._scope() + head + (self.payload.critique or "")
+        out, left = "", context.chars_left(self.num_ctx, used + " " * 200, MAX_CONTEXT)
         for path in sorted(files, key=lambda p: (p not in changed, p not in self.allowed)):
             if path not in changed and path not in self.allowed and not named(path):
                 continue
@@ -67,22 +84,16 @@ class RepoTask:
                 text = inside(tree.path, path).read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError, UnsafePath):
                 continue  # Not shown, so it cannot be replaced either.
-            if len(text) > left:
+            cost = len(text) + len(path) + 40  # The text and the lines around it.
+            if cost > left:
                 continue
-            left -= len(text)
+            left -= cost
             self.shown.add(path)
             out += f"\n\n=== FILE: {path} ===\n{text.rstrip()}\n=== END FILE ==="
-        listed = "\n".join(files[:MAX_LISTED])
-        more = f"\n(and {len(files) - MAX_LISTED} more)" if len(files) > MAX_LISTED else ""
-        return f"\n\nFiles in the repository:\n{listed}{more}{out}"
+        return head + out
 
     async def prompt(self) -> str:
-        scope = ""
-        if self.allowed:
-            scope = ("\n\nYou may change, add or delete only these files. If you touch any other "
-                     "file, tests included, the whole answer is refused:\n"
-                     + "\n".join(f"- {path}" for path in self.allowed))
-        return self.payload.prompt + FORMAT + scope + await asyncio.to_thread(self._context)
+        return self.payload.prompt + FORMAT + self._scope() + await asyncio.to_thread(self._context)
 
     def _check_scope(self, paths: list[str]) -> None:
         problem = file_scope.problem(paths, self.allowed)
