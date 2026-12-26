@@ -65,9 +65,14 @@
   async function loadRemoved() {
     if (!$("removed").open) return;
     try {
-      const runs = (await api("/runs?removed=true&limit=200")).filter((r) => r.removed_at);
+      const want = Lists.STEP + Lists.wanted("removed"), runs = [];
+      for (let page = 200; runs.length < want && page === 200;) {  // The coordinator gives at most 200 at once.
+        const found = await api(`/runs?removed=true&limit=${Math.min(200, want - runs.length)}&offset=${runs.length}`);
+        page = found.length; runs.push(...found.filter((r) => r.removed_at));
+      }
+      const older = Math.max(0, (App.removedRuns || 0) - runs.length);
       $("removedList").replaceChildren(...(runs.length ? runs.map((r) => entry(r, "Restore", () => send("restore", [r.run_id])))
-        : [el("p", "No removed runs.", "muted")]));
+        : [el("p", "No removed runs.", "muted")]), ...Lists.buttons("removed", older, loadRemoved));
     } catch (err) { $("removedList").replaceChildren(el("p", err.message, "err")); }
   }
 

@@ -5,18 +5,33 @@ function selectRun(id) {  // Pins the run until "Follow newest" is pressed.
 }
 function followNewest() { App.pinned = false; App.runId = null; return refreshAll(); }
 
+// Every unfinished run and the newest finished ones (coordinator/run_lists.py).
+async function loadRunList() {
+  try { return await api(`/runs/overview?more=${Lists.wanted("runs")}`); } catch (err) { if (!/^404/.test(err.message)) throw err; }
+  // An older coordinator: the newest 15, and the blocked ones apart. It may ignore the filter.
+  const [runs, blocked] = await Promise.all([api("/runs?limit=15"), api("/runs?stage=BLOCKED&limit=200")]);
+  return { runs, blocked: blocked.filter((r) => r.stage === "BLOCKED"), older: 0, removed: null, display: {} };
+}
+
 function renderRunList() {
   const rows = App.runs.map((r) => ({ id: r.run_id, topic: r.topic, state: r.stage === "BLOCKED" ? "BLOCKED" : `${r.stage}, ${r.status}`,
-    status: r.status, at: new Date(r.created_at * 1000).toLocaleString(), current: r.run_id === App.runId }));
-  renderIf("runs", { rows, pinned: App.pinned }, () => {
+    status: r.status, at: new Date(r.created_at * 1000).toLocaleString(), current: r.run_id === App.runId, stale: !!r.stale }));
+  const days = App.display.stale_days, older = App.olderRuns;
+  renderIf("runs", { rows, pinned: App.pinned, days, older, more: Lists.wanted("runs") }, () => {
     $("follow").hidden = !App.pinned;
     $("runList").replaceChildren(...(rows.length ? rows.map((r) => {
       const button = el("button", null, "pick");
       button.setAttribute("aria-current", r.current);
       button.append(row(r.topic, `${short(r.id)}, ${r.at}`, r.state, r.current ? "showing" : "", r.status));
       button.onclick = () => selectRun(r.id);
-      return button;
-    }) : [el("p", "No runs yet. Start one under Deploy.", "muted")]));
+      if (!r.stale) return button;
+      const box = el("div"), line = el("div", null, "row"), gone = el("button", "Remove");
+      gone.setAttribute("aria-label", `Remove: ${r.topic}`);
+      gone.onclick = () => removeById(r.id);
+      line.append(el("span", `Nothing has picked this up, and it had no activity for ${days} days or more. A PC may still start it.`, "muted"), gone);
+      box.append(button, line);
+      return box;
+    }) : [el("p", older ? "No recent runs." : "No runs yet. Start one under Deploy.", "muted")]), ...Lists.buttons("runs", older));
   });
 }
 

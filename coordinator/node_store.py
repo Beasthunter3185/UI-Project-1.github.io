@@ -29,8 +29,10 @@ def list_nodes(conn: sqlite3.Connection) -> list[NodeStatus]:
     # Lazy: enroll builds on leases, which builds on this module.
     from .enroll import access, hidden
     tokens, gone = access(conn), hidden(conn)
+    paired = dict(conn.execute("SELECT node_id, created_at FROM node_tokens").fetchall())
     return [NodeStatus(**_node(conn, row).model_dump(), online=row["last_seen"] > cutoff,
                        access=tokens.get(row["node_id"], "shared"),
+                       seen_at=max(row["last_seen"], row["registered_at"] or 0, paired.get(row["node_id"], 0)),
                        load=node_load.read(row["load"]) if row["last_seen"] > cutoff else None)
             for row in db.node_rows(conn) if row["node_id"] != routing.CLOUD_NODE
             and row["node_id"] not in gone]

@@ -7,7 +7,7 @@
   let st = OrbitalMotion.initial(), orbit = OrbitalOrbit.initial(), cloud = OrbitalCloud.initial(), focusId = null, posed = null, size = "", last = null, raf = 0;
 
   const now = () => Stage.coordinatorNow(App.limits, (performance.now() - App.limitsAt) / 1000, Date.now() / 1000);
-  const map = (width, height) => Orbital.mapState(Stage.stageInput(App, providers, now()),
+  const map = (width, height) => Orbital.mapState(Stage.stageInput(MapView.onStage(), providers, now()),
     { width, height, clock: { flow: 0, theta: st.theta }, reducedMotion: reduced.matches });
   const isStill = () => reduced.matches || !$("motion").checked || !!App.staleSince;
 
@@ -71,10 +71,10 @@
 
   function readout(scene) {
     const lines = MapView.on() ? MapView.lines() : scene.satellites.map((s) => [s.id, s.label, s.tier, s.text, s.all.map((l) => l.id).join(", ") || "no sub-loops"]);
-    const { satellites, loops } = MapView.on() ? {} : scene.hidden, more = [];   // The map draws them all.
+    const { satellites, loops } = MapView.on() ? {} : scene.hidden, more = [], away = App.nodes.length - MapView.onStage().nodes.length;   // The map draws them all.
     if (satellites) more.push(`${satellites} more node(s) or provider(s)`);
     if (loops) more.push(`${loops} more sub-loop(s)`);
-    renderIf("readout", { lines, more }, () => {
+    renderIf("readout", { lines, more, away }, () => {
       const active = document.activeElement, keep = $("readout").contains(active) ? active.dataset.id : null;
       const kids = lines.map(([id, ...cells]) => {
         const button = el("button", null, "pick");
@@ -83,8 +83,9 @@
         button.onclick = () => { setFocus(focusId === id ? null : id); $("p-stage").scrollTop = 0; };
         return button;
       });
-      if (!kids.length) kids.push(el("p", "No nodes or enabled providers yet. Start a worker, or add a provider under Deploy."));
+      if (!kids.length && !away) kids.push(el("p", "No nodes or enabled providers yet. Start a worker, or add a provider under Deploy."));
       if (more.length) kids.push(el("p", `Not drawn: ${more.join(", ")}. See Nodes & Tok/s.`, "muted"));
+      if (away) kids.push(el("p", `${away} ${away === 1 ? "PC" : "PCs"} not seen lately ${away === 1 ? "is" : "are"} listed under Nodes & Tok/s.`, "muted"));
       $("readout").replaceChildren(...kids);
       if (keep) kids.find((b) => b.dataset.id === keep)?.focus({ preventScroll: true });
     });

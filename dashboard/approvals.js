@@ -35,10 +35,19 @@
     };
   }
 
+  // One line per item (GET /notifications/short): "Closed" once it is closed, with both times.
   function noteText(n) {
-    const what = n.kind === "action_opened" ? "Needs you" : "Closed";
-    return what + ": " + n.trigger + (n.run_id ? " (run " + shortId(n.run_id) + ")" : "");
+    const day = (t) => new Date(t * 1000).toLocaleDateString(), clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const what = (n.closed_at ? "Closed" : "Needs you") + ": " + n.trigger + (n.run_id ? " (run " + shortId(n.run_id) + ")" : "");
+    if (!n.closed_at || !n.opened_at) return `${day(n.at)} ${clock(n.at)}  ${what}`;
+    const end = day(n.opened_at) === day(n.closed_at) ? "" : day(n.closed_at) + " ";
+    return `${day(n.opened_at)} ${clock(n.opened_at)} to ${end}${clock(n.closed_at)}  ${what}`;
   }
+
+  // What an older coordinator sends, in the same shape: there every row is its own line.
+  const fromRows = (old) => ({ unread: old.unread, older: 0, lines: old.items.map((n) => ({ trigger: n.trigger, run_id: n.run_id, detail: n.detail, at: n.created_at,
+    opened_at: n.kind === "action_opened" ? n.created_at : null, closed_at: n.kind === "action_opened" ? null : n.created_at,
+    unread: n.read_at ? [] : [n.notification_id] })) });
 
   function el(doc, tag, text, cls) {
     const node = doc.createElement(tag);
@@ -80,20 +89,19 @@
 
   function renderNotes(doc, host, notes, handlers) {
     host.replaceChildren();
-    if (!notes.items.length) { host.appendChild(el(doc, "div", "No notifications.", "muted")); return; }
-    host.appendChild(button(doc, "Mark all read", handlers.readAll));
-    for (const n of notes.items) {
+    if (!notes.lines.length) { host.appendChild(el(doc, "div", notes.older ? "No recent notifications." : "No notifications.", "muted")); return; }
+    if (notes.unread) host.appendChild(button(doc, `Mark all read (${notes.unread})`, handlers.readAll));
+    for (const n of notes.lines) {
       const row = el(doc, "div", null, "row");
-      const line = el(doc, "span", new Date(n.created_at * 1000).toLocaleString() + "  " + noteText(n),
-                      n.read_at ? "muted" : "");
+      const line = el(doc, "span", noteText(n), n.unread.length ? "" : "muted");
       row.appendChild(line);
-      if (!n.read_at) row.appendChild(button(doc, "Read", () => handlers.read(n)));
+      if (n.unread.length) row.appendChild(button(doc, "Read", () => handlers.read(n)));
       if ((notes.blocked || []).includes(n.run_id)) row.appendChild(button(doc, "Remove run", () => handlers.remove(n)));
       host.appendChild(row);
     }
   }
 
-  const api_ = { itemModel, noteText, renderNeeds, renderNotes };
+  const api_ = { itemModel, noteText, fromRows, renderNeeds, renderNotes };
 
   // --- glue (browser only): uses the globals from core.js, runs.js and shell.js ------------
   async function loadNeeds(items) {
@@ -148,12 +156,16 @@
   }
 
   async function loadNotes() {
-    const notes = { ...await api("/notifications?limit=50"), blocked: App.blocked.map((r) => r.run_id) };
-    renderIf("notes", notes, () => renderNotes(document, document.getElementById("notes"), notes, {
-      read: async (n) => { await api("/notifications/" + n.notification_id + "/read", { method: "POST" }); await loadNotes(); },
+    const found = await api(`/notifications/short?more=${Lists.wanted("notes")}`).catch(async (err) => {
+      if (!/^40[45]/.test(err.message)) throw err;
+      return fromRows(await api("/notifications?limit=50"));  // An older coordinator.
+    });
+    const notes = { ...found, blocked: App.blocked.map((r) => r.run_id), more: Lists.wanted("notes") }, host = document.getElementById("notes");
+    renderIf("notes", notes, () => { renderNotes(document, host, notes, {
+      read: async (n) => { await Promise.all(n.unread.map((id) => api("/notifications/" + id + "/read", { method: "POST" }))); await loadNotes(); },
       remove: (n) => removeById(n.run_id),
       readAll: async () => { await post("/notifications/read-all", {}); await loadNotes(); },
-    }));
+    }); host.append(...Lists.buttons("notes", notes.older, loadNotes)); });
   }
 
   if (typeof module !== "undefined" && module.exports) module.exports = api_;

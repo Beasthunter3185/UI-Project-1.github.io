@@ -95,8 +95,10 @@ assert(labels.includes("Approve") && labels.includes("Reject") && !labels.includ
 const empty = doc.createElement("div");
 A.renderNeeds(doc, empty, [], {});
 assert(empty.children[0]._text === "Nothing needs you.");
-A.renderNotes(doc, empty, { items: [{ kind: "action_opened", trigger: "reenter_key", run_id: null, created_at: 1, read_at: null, notification_id: 1 }] }, { read() {}, readAll() {} });
-assert(A.noteText({ kind: "action_resolved", trigger: "retries_exhausted", run_id: "abcdefghijkl" }) === "Closed: retries_exhausted (run abcdefgh)");
+A.renderNotes(doc, empty, { unread: 1, lines: [{ trigger: "reenter_key", run_id: null, at: 1, opened_at: 1, closed_at: null, unread: [1] }] }, { read() {}, readAll() {} });
+assert(A.noteText({ trigger: "retries_exhausted", run_id: "abcdefghijkl", at: 9, opened_at: 5, closed_at: 9 }).endsWith("Closed: retries_exhausted (run abcdefgh)"));
+const old = A.fromRows({ unread: 1, items: [{ kind: "action_opened", trigger: "t", created_at: 5, read_at: null, notification_id: 7 }, { kind: "action_resolved", trigger: "t", created_at: 4, read_at: 6, notification_id: 6 }] });
+assert(old.lines[0].unread[0] === 7 && /Needs you/.test(A.noteText(old.lines[0])) && !old.lines[1].unread.length && /Closed/.test(A.noteText(old.lines[1])));
 // presets
 const prov = (id, kind, extra) => Object.assign({ provider_id: id, kind, enabled: true, allowed_roles: [], free_only: false }, extra);
 let plan = P.presetPlan("local-heavy", []);

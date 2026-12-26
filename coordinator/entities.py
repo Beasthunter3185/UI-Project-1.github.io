@@ -92,6 +92,7 @@ class NodeStatus(Node):
     online: bool
     access: str = "shared"  # own, shared or withdrawn: which token it uses (enroll.py).
     load: Load | None = None  # Latest, only while online.
+    seen_at: float = 0  # Last contact, or when it was added or paired: a new PC is not an old one.
 
 
 class Lease(BaseModel):

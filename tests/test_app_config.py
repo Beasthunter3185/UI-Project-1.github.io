@@ -16,7 +16,8 @@ def test_defaults_and_partial_updates(env):
     assert view["settings"] == {
         "role_models": {}, "default_max_rounds": None, "default_checks": [],
         "allowed_checks": ["pytest", "node-check", "ruff", "svg-build"],
-        "dot_hold_seconds": 30, "dot_decay_seconds": 20}
+        "dot_hold_seconds": 30, "dot_decay_seconds": 20,
+        "display": view["facts"]["display_defaults"]}
     assert patch(client, {"default_max_rounds": 3, "dot_hold_seconds": 45}).status_code == 200
     assert patch(client, {"allowed_checks": ["pytest"]}).status_code == 200
     settings = get(client, "/config")["settings"]
@@ -25,10 +26,18 @@ def test_defaults_and_partial_updates(env):
     assert patch(client, {"default_max_rounds": None}).json()["settings"]["default_max_rounds"] is None
 
 
+def test_one_display_limit_leaves_the_others(env):
+    _, client, _ = env
+    before = get(client, "/config")["settings"]["display"]
+    assert patch(client, {"display": {"run_count": 3}}).status_code == 200
+    patch(client, {"display": {"note_days": 30}})
+    assert get(client, "/config")["settings"]["display"] == {**before, "run_count": 3, "note_days": 30}
+
+
 @pytest.mark.parametrize("body", [
     {"api_key": "sk-secret-value-123"}, {"WORKER_ALLOW_CHECKS": "1"}, {"allowed_checks": ["curl sk-secret-value-123"]},
     {"allowed_checks": []}, {"allowed_checks": ["pytest", "pytest"]}, {"default_max_rounds": 0},
-    {"dot_hold_seconds": 1e9}, {"role_models": {"hacker": []}},
+    {"dot_hold_seconds": 1e9}, {"display": {"run_count": 0}}, {"display": {"delete": 1}}, {"display": {"run_days": 2.5}}, {"role_models": {"hacker": []}},
     {"role_models": {"tester": [{"provider_id": "ollama", "api_key": "sk-secret-value-123"}]}},
     {"role_models": {"tester": [{"provider_id": "ollama", "base_url": "http://x"}]}},
     {"allowed_checks": ["ruff"], "default_checks": ["pytest"]}])

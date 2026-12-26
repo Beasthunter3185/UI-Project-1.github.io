@@ -9,19 +9,17 @@ before the next one starts.
 | 0 | Try the combined version | testing only | "Step 0: here is what I found" |
 | 1 | Reviews that block over a guess | built | "Step 1: here is what I found" |
 | 2 | Remove a PC, finished properly | built | "Step 2: here is what I found" |
-| 3 | Less clutter | medium | "Start step 3" |
+| 3 | Less clutter | built | "Step 3: here is what I found" |
 | 4a | Plan tab: versions, copy, restore | medium | "Start step 4a" |
 | 4b | Plan tab: guided steps | medium | "Start step 4b" |
 
 "Start step N" accepts the defaults under **Your decisions**. To change one, say so in the same message, for
-example "Start step 3, but show 20 finished runs".
+example "Start step 4b, but with one button".
 
 ## All open decisions
 
 | Decision | Default | Other choice |
 |---|---|---|
-| 3a. Limits for the lists | the same on all devices | per device |
-| 3b. "Needs you" and "Closed" about the same thing | one line | two lines, as today |
 | 4a-1. Unsaved plan edits | survive a reload, gone when the tab closes | stay on that device until saved |
 | 4b-1. Checking and handing off a plan | two buttons | one button that stops only at a warning |
 
@@ -91,44 +89,8 @@ gave no clear verdict cannot be accepted, because no reviewer judged the work.
 
 ## Step 3. Less clutter
 
-**Already there:** blocked runs have their own list, publish requests can be tidied, older attempts are folded, removed
-runs are loaded only when opened.
-
-**Missing (tested):** the run list is simply the newest 15, so with 16 newer runs an active one is not listed. Alerts
-loads the newest 50 notifications, so with 60 unread ones 10 cannot be seen. No list says that there is more.
-
-**You get:** short lists that say how many more there are, and that never hide something that needs you.
-
-**Build, in this order:**
-
-| Part | Change |
-|---|---|
-| 1. `coordinator/app_config.py` | One group `display`, checked against sensible limits: read notifications 7 days and 20; finished runs 14 days and 10; publish requests 5; offline PCs 7 days; Stage 24 hours; stale after 3 days. No database change. |
-| 2. `coordinator/run_lists.py` (new) | `GET /runs/overview`: all runs that are not finished, the finished ones within the limits, how many finished ones are left out, and which runs are stale. It replaces two of the dashboard's requests per refresh. `GET /runs` stays as it is. |
-| 3. Notifications | `GET /notifications?view=short`: all unread ones, the read ones within the limits, and the number left out. |
-| 4. Publish requests | Kept in view: waiting, running, and failed with no later success for the same work. Then the newest 5. The answer says how many are left out. |
-| 5. `dashboard/show-more.js` (new) | One small helper for "Show N more", used by runs, removed runs (pages of 20), notifications, requests and PCs. What you opened stays open while the page refreshes. |
-| 6. PCs | Offline for 7 days: folded under "N PCs not seen lately". The map shows PCs seen in the last 24 hours, holding work, or tied to an unfinished run. |
-| 7. `dashboard/display-settings.js` (new) | The limits under **Deploy**, with "Back to the defaults". |
-
-**Watch out for:**
-- The Stage picks the first unfinished run to show. Once old unfinished runs are always listed, a forgotten one could take
-  over the screen. Stale runs are therefore never picked by themselves.
-- Stale means: `open`, no activity for 3 days, and no plan waiting for your approval. It is a label with a Remove button;
-  the run is not hidden, because a PC may still pick it up.
-- A PC that was paired but never connected has no "last seen". It counts from its pairing, or a new PC would be folded at once.
-- `/config` needs a passkey for everything but the model order. `display` is added to that exception, with a test that no
-  other setting gets through with it.
-- `index.html` is at its limit of 250 lines. New parts are drawn by the scripts.
-- An older coordinator has no `/runs/overview`; the dashboard then falls back to today's two requests.
-
-**Tests:** 30 newer finished runs never push out an active, blocked or waiting one; 60 unread notifications are all listed;
-every "N more" matches the real number; a failed request leaves only after the same work was published; limits delete no
-row; the stale rule, with a pending plan; browser check at phone size.
-
-**Your decisions (default first):**
-- **3a.** The limits are the same on all devices. *Or set per device.*
-- **3b.** "Needs you" and "Closed" about the same thing become one line. *Or two lines, as today.*
+**Built, not yet tried by you.** Branch `step-3-less-clutter`, on top of step 2. How it works: `docs/short-lists.md`. No
+database change.
 
 **Try it:**
 - [ ] With more than 10 finished runs: 10 are listed, and "Show N more" gives the right number.

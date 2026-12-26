@@ -7,7 +7,7 @@ must also prove a live lease with X-Task-Id, X-Node-Id and X-Lease-Id.
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 
-from .. import artifacts, db, ingest, leases, outcomes, overrides, removal, routing, run_create, run_story
+from .. import artifacts, db, ingest, leases, outcomes, overrides, removal, routing, run_create, run_lists, run_story
 from ..auth import require_any
 from ..models import AcceptReview, Artifact, Run, RunCreate, RunDetail, RunIds, RunStage, UnblockRequest
 from .common import DASHBOARD, tx
@@ -27,6 +27,13 @@ def list_runs(request: Request, limit: int = Query(50, ge=1, le=200),
     """Newest first. Removed runs are listed only with removed=true."""
     with tx(request) as conn:
         return [Run.from_row(row) for row in db.run_rows(conn, limit, offset, stage, removed)]
+
+
+@router.get("/runs/overview", response_model=run_lists.Overview, dependencies=DASHBOARD)
+def run_overview(request: Request, more: int = Query(0, ge=0, le=100_000)):
+    """The dashboard's run list: every unfinished run, and the newest finished ones."""
+    with tx(request) as conn:
+        return run_lists.overview(conn, more)
 
 
 @router.post("/runs/remove", status_code=204, dependencies=DASHBOARD)

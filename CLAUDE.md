@@ -193,6 +193,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `stage.js` (pure: API to mapper input), `stage-view.js` (canvas, frame loop, focus), `inspector.js`. Motion lives in `docs/orbital/` on top of the unchanged mapper: `orbital-orbit.js` (uneven faux-Z slots), `orbital-motion.js`, `orbital-chain.js` and `orbital-cloud.js`; reduced motion or Motion off means no frame loop. Anything that moves with a rate stands still when it is null, except the dot cloud: it holds the highest rate of the last 30 s, then fades in number and speed. The cloud is decoration; never derive a label from it.
 - Plan tab: `plan-models.js`, `plan-sources.js`, `plan-draft.js`, `plan-chat.js` (loaded in that order). A poll must never redraw a plan form with unsaved changes (`PlanDraft.show`), and nothing there may approve a plan: that stays in Alerts.
 - **Folders** (`folders.js`, `save-code.js`, `code-files.js`): the browser's own folder picker (Chrome, Edge, https or localhost). A finished run without a repo is saved to a chosen folder or as a .zip; every path goes through `CodeFiles.safePath`, and existing files are replaced only after a question. The coordinator never learns the folder. In Deploy > GitHub the picker fills in the repo form from `.git/config`; never show or send what stands before `@` in an address.
+- **Short lists** (`docs/short-lists.md`, `run_lists.py`, `lists.js`, `display-settings.js`): limits are `app_config.Display`, for display only, and never delete anything. Whatever needs the operator is always listed (unfinished runs, open items, unread notifications, waiting or failed publish requests), and every shortened list says how many it leaves out. `GET /runs`, `/notifications` and `/publish` keep their old shape; the short ones are `/runs/overview`, `/notifications/short` and `/publish?short=true`. A run that is `quiet` never goes on show by itself. In `signin.py` only `role_models` and `display` may pass `/config` without a passkey.
 - DAG & Loops shows a run as parts (`parts.js`, pure) with earlier attempts folded; `openRows` keeps what the reader opened across polls.
 - **Removing a PC** (`node_removal.py`, `dashboard/removed-pcs.js`): `POST /nodes/{id}/remove` shuts it out and hides it; refused while it is online, holds a lease, or an unfinished run is tied to it (`runs.repo_node_id`). `/restore` shows it again, still shut out; only a new pairing lets it work. Both need a passkey, never `_FREE`. Rows are never deleted. Every query that lists or counts PCs must skip `enroll.hidden`.
 - A null or missing `tokens_per_sec` is shown as "tok/s n/a", never 0. Cooldowns count from `now` in `GET /limits`.
@@ -240,10 +241,7 @@ Plans, what already exists and the open decisions are in `docs/next-features.md`
 - Built on branch `step-2-remove-pc`, waiting for the operator's test (`docs/next-features.md`, step 2).
 
 **2. Less clutter**
-- Limits are for display only. They never delete rows; the server keeps its own pruning.
-- Never hide what needs the operator: BLOCKED or running runs, open action items, unread notifications, failed publish requests with no later success. Every shortened list says how many more there are and can show them.
-- Starting values, kept in `app_config`: notifications unread plus 7 days, at most 20; finished runs 14 days, at most 10; publish requests 5; removed runs in pages of 20; PCs offline for 7 days folded; Stage shows only PCs seen in the last 24 h or holding work.
-- A run that is `open` but has had no activity for 3 days is marked stale with a Remove button, not hidden: a PC could still pick it up.
+- Built on branch `step-3-less-clutter`, waiting for the operator's test (`docs/next-features.md`, step 3).
 
 **3. Plan tab that explains itself**
 - Show the steps (describe, parts, check, approve) and one main button for the next one. When a button is disabled, say why.

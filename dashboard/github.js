@@ -127,15 +127,15 @@
   async function loadGithub() {
     if (!$("github").open) return;
     try {
-      const [view, list] = await Promise.all([api("/publish"), api("/repos")]);
+      const [view, list] = await Promise.all([api(`/publish?short=true&more=${Lists.wanted("jobs")}`), api("/repos")]);
       folders = view.folders || null;
       fillRepos(list);
       $("ghState").textContent = badge(view);
       renderIf("ghReady", [view.ready, view.jobs.map((j) => [j.task_id, j.status])], () => $("ghReady").replaceChildren(
         ...(view.ready.length ? view.ready.map((p) => partCard(p, view.jobs)) : [el("p", "Nothing new to publish. Finished work on a repo appears here once.", "muted")])));
       $("ghClear").hidden = !view.jobs.some((j) => j.status === "failed" || (j.status === "done" && j.kind === "check"));
-      renderIf("ghJobs", view.jobs, () => $("ghJobs").replaceChildren(
-        ...(view.jobs.length ? view.jobs.map(jobRow) : [el("p", "No requests yet.", "muted")])));
+      renderIf("ghJobs", [view.jobs, view.older, Lists.wanted("jobs")], () => $("ghJobs").replaceChildren(
+        ...(view.jobs.length ? view.jobs.map(jobRow) : [el("p", "No requests yet.", "muted")]), ...Lists.buttons("jobs", view.older || 0, loadGithub)));
     } catch (err) {
       $("ghState").textContent = /^404/.test(err.message) ? "GitHub publishing needs the updated coordinator." : err.message;
     }

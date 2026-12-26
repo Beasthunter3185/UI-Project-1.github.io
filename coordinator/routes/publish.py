@@ -3,9 +3,9 @@
 
 import time
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
-from .. import publish
+from .. import app_config, publish
 from ..auth import require_publisher
 from ..publish_models import (CheckRequest, Job, PublisherClaim, PublisherReply, PublisherResult,
                               PublishRequest, PublishView)
@@ -16,16 +16,19 @@ PUBLISHER = [Depends(require_publisher)]
 
 
 @router.get("/publish", response_model=PublishView, dependencies=DASHBOARD)
-def overview(request: Request):
+def overview(request: Request, short: bool = False, more: int = Query(0, ge=0, le=100_000)):
+    """short: jobs within the display limit, plus those that still need the operator."""
     seen = getattr(request.app.state, "publisher_seen", None)  # In memory: a hint, not a state.
     online = seen is not None and time.time() - seen < publish.ONLINE_SECONDS
     folders = getattr(request.app.state, "publisher_folders", None) if online else None
     with tx(request) as conn:
         publish.expire(conn)
+        jobs, older = publish.short_jobs(conn, app_config.load(conn).display.job_count, more) \
+            if short else (publish.jobs(conn), 0)
         return PublishView(
             configured=bool(request.app.state.settings.publisher_auth_token), last_seen=seen,
             online=online, folders=folders, ready=publish.ready(conn),
-            jobs=publish.explain(conn, publish.jobs(conn), folders))
+            jobs=publish.explain(conn, jobs, folders), older=older)
 
 
 @router.post("/publish/check", response_model=Job, status_code=201, dependencies=DASHBOARD)

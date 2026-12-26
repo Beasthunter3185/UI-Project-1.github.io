@@ -73,6 +73,21 @@ def jobs(conn, limit: int = 20) -> list[Job]:
         "SELECT * FROM publish_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,))]
 
 
+def short_jobs(conn, count: int, more: int = 0) -> tuple[list[Job], int]:
+    """The newest requests, and any older one that still needs the operator: waiting, running, or
+    failed while the same work was not done later. Also how many are left out."""
+    newest = conn.execute("SELECT rowid, * FROM publish_jobs ORDER BY created_at DESC, rowid DESC").fetchall()
+    done, shown = set(), []
+    for index, row in enumerate(newest):
+        work = (row["kind"], row["repo_id"], row["task_id"])
+        needed = row["status"] in ("queued", "running") or (row["status"] == "failed" and work not in done)
+        if row["status"] == "done":
+            done.add(work)
+        if needed or index < count + more:
+            shown.append(Job(**{k: row[k] for k in Job.model_fields}))
+    return shown, len(newest) - len(shown)
+
+
 def explain(conn, found: list[Job], folders: list[str] | None) -> list[Job]:
     """Says why a queued request waits. folders: what the running publisher offers, None if none runs."""
     wanted = dict(conn.execute("SELECT j.job_id, r.root_path FROM publish_jobs j JOIN repos r USING (repo_id) "

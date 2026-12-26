@@ -1,10 +1,11 @@
 // Live Stage data: API replies -> mapper input and text. Pure; stage-view.js draws it.
 (function (root) {
-  // The run to show: the pinned one, else the newest unfinished one, else the newest.
+  // The run to show: the pinned one, else the newest unfinished one, else the newest. One without
+  // activity for days (quiet) is only a last resort: all unfinished runs are listed, however old.
   // `runs` comes newest first from GET /runs.
   function chooseRun(runs, pinnedId) {
     if (pinnedId) return pinnedId;
-    const found = runs.find((r) => r.status !== "completed") || runs[0];
+    const found = runs.find((r) => r.status !== "completed" && !r.quiet) || runs.find((r) => !r.quiet) || runs[0];
     return found ? found.run_id : null;
   }
 

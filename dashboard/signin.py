@@ -44,8 +44,8 @@ def needs_passkey(method: str, path: str, body) -> bool:
         return True
     if not isinstance(body, dict):
         return body is not None
-    if path == "/config":  # Model order only; the allowed checks are a permission.
-        return set(body) != {"role_models"}
+    if path == "/config":  # Model order and list lengths; the allowed checks are a permission.
+        return not body or not set(body) <= {"role_models", "display"}
     if path == "/runs":  # A run on a repo executes model-written code.
         return body.get("repo_id") is not None or body.get("stop_hook_policy") is not None
     # Lets cloud models read a private repo's plan.

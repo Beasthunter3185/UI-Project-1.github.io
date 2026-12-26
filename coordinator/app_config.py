@@ -33,6 +33,20 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class Display(_Strict):
+    """How much the dashboard's lists show at first. Never deletes anything, and the lists always
+    show what needs the operator, whatever stands here (run_lists.py)."""
+
+    note_days: Annotated[int, Field(ge=1, le=365)] = 7     # Read notifications.
+    note_count: Annotated[int, Field(ge=5, le=200)] = 20
+    run_days: Annotated[int, Field(ge=1, le=365)] = 14     # Finished runs.
+    run_count: Annotated[int, Field(ge=1, le=200)] = 10
+    job_count: Annotated[int, Field(ge=1, le=100)] = 5     # Publish requests.
+    node_days: Annotated[int, Field(ge=1, le=365)] = 7     # PCs under Nodes.
+    stage_hours: Annotated[int, Field(ge=1, le=720)] = 24  # PCs on the Stage.
+    stale_days: Annotated[int, Field(ge=1, le=365)] = 3    # Runs without activity.
+
+
 class Settings(_Strict):
     # Ordered models per role. planner writes schematics, critic argues with them.
     role_models: dict[RunRole | PlanRole, Choices] = Field(default_factory=dict)
@@ -41,6 +55,7 @@ class Settings(_Strict):
     default_checks: Checks = Field(default_factory=list)  # For parts that propose none.
     dot_hold_seconds: Hold = 30    # Stored for the Stage's dot cloud; it does not read them yet.
     dot_decay_seconds: Decay = 20
+    display: Display = Field(default_factory=Display)
 
     @model_validator(mode="after")
     def _defaults_are_allowed(self):
@@ -50,7 +65,8 @@ class Settings(_Strict):
 
 
 class SettingsUpdate(_Strict):
-    """Sent fields change. In role_models a sent role is replaced; an empty list clears it."""
+    """Sent fields change, also inside display. In role_models a sent role is replaced; an empty
+    list clears it."""
 
     role_models: dict[RunRole | PlanRole, Choices | Annotated[list, Field(max_length=0)]] \
         | None = None
@@ -59,6 +75,7 @@ class SettingsUpdate(_Strict):
     default_checks: Checks | None = None
     dot_hold_seconds: Hold | None = None
     dot_decay_seconds: Decay | None = None
+    display: Display | None = None
 
 
 def load(conn) -> Settings:
@@ -80,6 +97,8 @@ def merged(current: Settings, body: SettingsUpdate) -> Settings:
     if "role_models" in changes:
         roles = {**current.model_dump()["role_models"], **changes["role_models"]}
         changes["role_models"] = {role: choices for role, choices in roles.items() if choices}
+    if "display" in changes:
+        changes["display"] = {**current.model_dump()["display"], **changes["display"]}
     return Settings(**{**current.model_dump(), **changes})
 
 

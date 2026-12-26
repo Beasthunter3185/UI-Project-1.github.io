@@ -40,6 +40,7 @@ def _facts() -> dict:
         "schema_version": SCHEMA_VERSION,
         "known_checks": list(app_config.CHECK_NAMES),
         "max_models_per_role": MAX_CHOICES,
+        "display_defaults": app_config.Display().model_dump(),
         "pools": dict(limits.POOL_CAPS),
         "capabilities": {
             "cloud_planning": "needs a planner model list",

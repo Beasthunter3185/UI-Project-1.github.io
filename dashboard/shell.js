@@ -71,9 +71,9 @@
   }
 
   async function load() {
-    const [nodes, list, limits, items, runs, blocked] = await Promise.all(
-      ["/nodes", "/providers", "/limits", "/action-items", "/runs?limit=15",
-       "/runs?stage=BLOCKED&limit=200"].map((path) => api(path)));
+    const [nodes, list, limits, items, found] = await Promise.all(
+      [...["/nodes", "/providers", "/limits", "/action-items"].map((path) => api(path)), loadRunList()]);
+    const runs = found.runs;
     const waiting = await api("/nodes/waiting").catch(() => []);  // An older coordinator has none.
     const limitsAt = performance.now(), id = Stage.chooseRun(runs, App.pinned ? App.runId : null);
     const [run, held] = id ? await Promise.all([api(`/runs/${encodeURIComponent(id)}`),
@@ -83,7 +83,7 @@
     App.others = (await Promise.all(busy.map((r) => api(`/runs/${encodeURIComponent(r.run_id)}`).catch(() => null))))
       .flatMap((r) => (r ? r.tasks : []));
     Object.assign(App, { nodes, waiting, limits, limitsAt, items, runs, run, runId: id,
-      blocked: blocked.filter((r) => r.stage === "BLOCKED"),  // An older coordinator ignores the filter.
+      olderRuns: found.older, removedRuns: found.removed, display: found.display, blocked: found.blocked || runs.filter((r) => r.stage === "BLOCKED"),
       schema: held && held.schema, loaded: true, staleSince: null });
     syncProviders(list);
     noteNodeModels(nodes);

@@ -96,3 +96,4 @@ class PublishView(BaseModel):
     folders: list[str] | None = None  # Repo folders the running publisher sees; None: not running.
     ready: list[ReadyPart]
     jobs: list[Job]
+    older: int = 0  # Requests left out of jobs (only with short=true).

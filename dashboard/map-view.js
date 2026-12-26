@@ -40,10 +40,13 @@
   }
   const clockNow = () => Stage.coordinatorNow(App.limits, (performance.now() - App.limitsAt) / 1000, Date.now() / 1000);
 
+  // Only PCs seen lately or holding work; stage-view.js says how many are left out.
+  const onStage = () => ({ ...App, nodes: Lists.splitNodes(App, App.display.stage_hours || Lists.DEFAULTS.stage_hours, clockNow()).shown });
+
   // Called after every poll.
   function update() {
     if (!App.loaded) return;
-    const next = M.build(App, providers), events = M.packets(model, next);
+    const next = M.build(onStage(), providers), events = M.packets(model, next);
     model = next; ratesAt = App.limitsAt / 1000;
     const known = new Map(scene.nodes.map((n) => [n.id, n])), count = scene.nodes.length;
     scene.nodes = next.nodes.map((row, i) => known.get(row.id) || makeOrb(row, i));
@@ -225,5 +228,5 @@
   const lines = () => (model ? model.nodes : []).map((n) => [n.id, n.label, n.kind === "pc" ? "PC" : "cloud", n.status,
     n.tasks.map((t) => `${t.role}${t.loop ? " · " + t.loop : ""}`).join(", ") || "nothing running"]);
 
-  root.MapView = { lines, on, update, schedule, initMap, open: (id) => MapSheet.open(id, model) };
+  root.MapView = { lines, onStage, on, update, schedule, initMap, open: (id) => MapSheet.open(id, model) };
 })(window);

@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
 
-from .. import leases, notifications
+from .. import app_config, leases, notifications
 from .common import DASHBOARD, tx
 
 router = APIRouter(prefix="/notifications", dependencies=DASHBOARD)
@@ -20,6 +20,14 @@ def list_notifications(request: Request, unread: bool = False,
     with tx(request) as conn:
         return {"unread": notifications.unread_count(conn),
                 "items": notifications.list_items(conn, unread, limit)}
+
+
+@router.get("/short")
+def short_list(request: Request, more: int = Query(0, ge=0, le=500)):
+    """One line per action item: all unread ones, and read ones within the display limits."""
+    with tx(request) as conn:
+        limits = app_config.load(conn).display
+        return notifications.short(conn, limits.note_days, limits.note_count, more)
 
 
 @router.post("/read-all")
