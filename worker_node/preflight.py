@@ -129,7 +129,7 @@ async def _window(settings: WorkerSettings, http: httpx.AsyncClient, url: str,
     result = fit.estimate(model.get("size") or 0, per_token, n, vram_mb)
     if result.fits:
         return passed(name, f"{room}. About {result.needed_mb:,} of {vram_mb:,} MB graphics memory.")
-    return warned(name, f"{room} needs about {result.needed_mb:,} MB, more than the {vram_mb:,} MB "
+    return warned(name, f"{model['name']} with {n:,} tokens needs about {result.needed_mb:,} MB, more than the {vram_mb:,} MB "
                         "card, so Ollama will run part of it on the CPU, much more slowly.",
                   f"Set OLLAMA_NUM_CTX to {result.largest_window:,} or less, or use a smaller model."
                   if result.largest_window >= context.MIN_NUM_CTX else "Use a smaller model.")
