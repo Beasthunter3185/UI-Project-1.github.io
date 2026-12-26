@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field, HttpUrl, SecretStr, field_validator, mode
 
 from coordinator.models import HEARTBEAT_SECONDS, LEASE_TTL_SECONDS
 
+from .context import DEFAULT_NUM_CTX, MAX_NUM_CTX, MIN_NUM_CTX
+
 DEFAULT_OUTPUT_DIR = Path(__file__).with_name("output")
 
 
@@ -18,6 +20,9 @@ class WorkerSettings(BaseModel):
     node_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
     ollama_url: HttpUrl = HttpUrl("http://127.0.0.1:11434")
     default_model: str = Field(default="llama3.2", min_length=1, max_length=200)
+    # Ollama's context window in tokens, sent with every request (context.py). 0 sends none,
+    # leaving it to Ollama (for example to OLLAMA_CONTEXT_LENGTH on this PC).
+    num_ctx: int = Field(default=DEFAULT_NUM_CTX, ge=0, le=MAX_NUM_CTX)
     backend: str = Field(default="ollama", min_length=1, max_length=40)
     upload_retry_seconds: float = Field(default=2, ge=0)
     generate_attempts: int = Field(default=3, ge=1, le=5)
@@ -44,6 +49,13 @@ class WorkerSettings(BaseModel):
             raise ValueError("must look like 22-7")
         return value
 
+    @field_validator("num_ctx")
+    @classmethod
+    def usable_window(cls, value):
+        if 0 < value < MIN_NUM_CTX:
+            raise ValueError(f"must be 0 (Ollama decides) or at least {MIN_NUM_CTX}")
+        return value
+
     @field_validator("repos_root")
     @classmethod
     def real_folder(cls, value):
@@ -66,6 +78,7 @@ ENV_NAMES = {
     "node_id": "NODE_ID",
     "ollama_url": "OLLAMA_URL",
     "default_model": "OLLAMA_MODEL",
+    "num_ctx": "OLLAMA_NUM_CTX",
     "backend": "WORKER_BACKEND",
     "heartbeat_seconds": "HEARTBEAT_SECONDS",
     "lease_ttl_seconds": "LEASE_TTL_SECONDS",
