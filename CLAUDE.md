@@ -233,6 +233,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 
 ## Next Objectives (Target, not yet implemented)
 Asked for by the operator on 2026-12-23. Propose a plan and wait for the go-ahead before building any of them.
+Plans, what already exists and the open decisions are in `docs/next-features.md`. "Start step N" from the operator is the go-ahead for that step, with the defaults written there. One branch per step.
 
 **1. Remove a PC from the coordinator**
 - For PCs that are out of service. The operator needs a passkey, so never add the route to `_FREE` in `dashboard/signin.py`.
