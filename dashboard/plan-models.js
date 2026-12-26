@@ -8,11 +8,15 @@
     lists[role].map((c) => (c.model ? { provider_id: c.provider_id, model: c.model } : { provider_id: c.provider_id }))])) });
   const move = (list, i) => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; };
 
-  const pure = { request, move };
+  // What a new part has ticked: the saved defaults, else pytest. Without a repo nothing is run.
+  const startChecks = (repo, defaults, allowed) => (!repo ? [] : defaults.length ? defaults : allowed.filter((c) => c === "pytest"));
+
+  const pure = { request, move, startChecks };
   if (typeof module !== "undefined" && module.exports) { module.exports = pure; return; }
 
   // --- page ---------------------------------------------------------------------
   const lists = { planner: [], critic: [] };
+  let defaults = [], saved = [];  // Default checks, and the planner list as it is saved.
   let allowed = [];  // The checks a part may ask for (saved setting).
   let loading = null;  // Read once: polls must not replace what is being edited.
   const say = (text, bad) => { $("planModelsMsg").textContent = text; $("planModelsMsg").className = bad ? "err" : "muted"; };
@@ -58,18 +62,19 @@
 
   const count = () => { $("planModelsCount").textContent = lists.planner.length ? `(${lists.planner.length} set)` : "(none set)"; };
 
-  function fill(saved) {
-    for (const role of Object.keys(ROLES)) lists[role] = (saved[role] || []).map((c) => ({ ...c }));
+  function fill(stored) {
+    saved = stored.planner || [];
+    for (const role of Object.keys(ROLES)) lists[role] = (stored[role] || []).map((c) => ({ ...c }));
     draw(); count();
   }
 
   const load = () => (loading = loading || read());
   async function read() {
     try {
-      const settings = (await api("/config")).settings, saved = settings.role_models;
-      allowed = settings.allowed_checks;
-      fill(saved);
-      if (!saved.planner) $("planModels").open = true;  // Nothing can answer until this is set.
+      const settings = (await api("/config")).settings;
+      allowed = settings.allowed_checks; defaults = settings.default_checks || [];
+      fill(settings.role_models);
+      if (!saved.length) $("planModels").open = true;  // Nothing can answer until this is set.
     } catch (err) { loading = null; say(PlanChat.problem(err), true); }
   }
 
@@ -80,5 +85,5 @@
       say(["Saved.", ...(view.warnings || [])].join(" "));
     } catch (err) { say(PlanChat.problem(err), true); }
   };
-  root.PlanModels = { load, checks: () => allowed };
+  root.PlanModels = { load, checks: () => allowed, defaults: (repo) => startChecks(repo, defaults, allowed), canPlan: () => saved.length > 0 };
 })(typeof window !== "undefined" ? window : globalThis);

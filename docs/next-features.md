@@ -1,29 +1,30 @@
-# Next features, ready to start
+# Next features
 
 Plans for the four "Next Objectives" in `CLAUDE.md`, checked against the code on 2026-12-26, after step 1 (schema v23).
-**Steps that say "built" wait for your test; the others are plans.** Each step gets its own branch, so you can try it, debug it and accept it
+**All steps are built and wait for your test.** Each step gets its own branch, so you can try it, debug it and accept it
 before the next one starts.
 
-| Step | Feature | Size | Start it by saying |
+| Step | Feature | Size | When you have tried it, say |
 |---|---|---|---|
 | 0 | Try the combined version | testing only | "Step 0: here is what I found" |
 | 1 | Reviews that block over a guess | built | "Step 1: here is what I found" |
 | 2 | Remove a PC, finished properly | built | "Step 2: here is what I found" |
 | 3 | Less clutter | built | "Step 3: here is what I found" |
 | 4a | Plan tab: versions, copy, restore | built | "Step 4a: here is what I found" |
-| 4b | Plan tab: guided steps | medium | "Start step 4b" |
+| 4b | Plan tab: guided steps | built | "Step 4b: here is what I found" |
 
-"Start step N" accepts the defaults under **Your decisions**. To change one, say so in the same message, for
-example "Start step 4b, but with one button".
+Every step was built with its default. To change one, say so when you report on that step:
 
-## All open decisions
-
-| Decision | Default | Other choice |
+| Decision | Built as | Other choice |
 |---|---|---|
-| 4b-1. Checking and handing off a plan | two buttons | one button that stops only at a warning |
+| A PC with an unfinished run | cannot be removed until the run is finished or removed | offer to remove both at once |
+| Limits for the lists | the same on all devices | per device |
+| "Needs you" and "Closed" about the same thing | one line | two lines |
+| Unsaved plan edits | survive a reload, gone when the tab closes | stay on that device until saved |
+| Checking and handing off a plan | two buttons | one button that stops only at a warning |
 
-The order puts reviews first because a wrong BLOCK stops every later test run. Steps 2 and 3 do not depend
-on each other. 4b builds on 4a.
+Each branch holds the steps before it, so `step-4b-plan-steps` has everything. A problem in an early step is fixed on that
+step's branch and then carried into the later ones.
 
 ## How each step goes
 1. Branch from the last accepted step.
@@ -113,47 +114,8 @@ database change.
 
 ## Step 4b. Plan tab: guided steps
 
-**Already there:** the coordinator asks for the file names by itself when a repo is added and when a plan is frozen, so nothing
-is needed there but a clearer message. After hand-off there is a button to Alerts.
-
-**You get:** the steps **Describe, Parts, Check, Approve** at the top, one main button for the next one, and a reason next to
-every button that cannot be pressed.
-
-**Build, in this order:**
-
-| Part | Change |
-|---|---|
-| 1. `dashboard/plan-steps.js` (new) | One pure function: from the plan's state to the current step, the main button and the reason for each disabled button. No new state on the server. |
-| 2. Main button | See the list below. Other buttons stay, but look secondary. |
-| 3. New plan | Starts with one empty part. It is not a saved version, and leaving it asks nothing. |
-| 4. Checks | A new part in a repo has your saved default checks ticked, else `pytest`, if it is allowed. |
-| 5. File names | "No PC has read the file names yet. You can go on; a wrong path will not be noticed until then." A failed reading gets a **Try again** button. |
-
-| State | Main button |
-|---|---|
-| Nothing written yet | Write the plan |
-| A model is answering | none, "Writing..." |
-| Unsaved changes | Save changes |
-| Saved, being edited | Check the plan (today: Freeze the plan) |
-| Frozen | Hand off for approval |
-| Waiting in Alerts | Review it in Alerts |
-| Rejected | Edit again |
-| Approved | Show the run |
-
-**Watch out for:**
-- Without a planning model, "Write the plan" cannot work. The main button is then **Save changes** for the part you write
-  yourself, with a link to the planning models.
-- `pytest` fails in a repo without Python tests, so a run there could never pass. The tick is only a suggestion, and the
-  text next to it says so.
-- If a plan has several repos, a part must say which one it is for. That becomes a reason too, instead of an error later.
-- Approving stays in Alerts, with its digest. Nothing in the Plan tab may do it.
-
-**Tests:** the function for every state in the table, and that no button is ever disabled without a reason; a test that no
-script of the Plan tab calls `approve`; one plan from start to approval in a real browser at phone size, using only the main button.
-
-**Your decisions (default first):**
-- **4b-1.** Checking and handing off stay two buttons, so you see warnings in between. *Or one button that stops only
-  when there is a warning.*
+**Built, not yet tried by you.** Branch `step-4b-plan-steps`, on top of step 4a, so it holds everything. How it works: "The
+Plan tab" in `docs/schematics-and-model-lists.md`. No database change.
 
 **Try it:**
 - [ ] Make a plan on the phone from start to approval using only the main button.

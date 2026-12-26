@@ -258,6 +258,6 @@ def test_the_page_explains_a_listing():
     say = js("plan-sources.js", f"{json.dumps([None, {'status': 'pending'}, {'status': 'failed', 'reason': 'x'}, done])}"
              f".map((listing) => M.listingText({{...{json.dumps(source)}, listing}}, 3 * 86400000)[0])")
     assert "not read yet" in say[0] and "WORKER_ALLOW_CHECKS=1" in say[1] and say[2].endswith(": x")
-    assert say[3] == "Starts from the newest commit of main, read again when you freeze. Last read 3 days ago: abcdef1234, 7 files."
+    assert say[3] == "Starts from the newest commit of main, read again when you check the plan. Last read 3 days ago: abcdef1234, 7 files."
     assert js("plan-sources.js", 'M.markLines({"a.py": "new", "b.py": "exists", "c.py": "unknown"})') == [
         "New files, not in the repo now: a.py", "Not checked against the repo: c.py"]

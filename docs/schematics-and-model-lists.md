@@ -108,13 +108,18 @@ PC, and cloud reviewers need `allow_cloud_review`.
 
 ### The Plan tab (`dashboard/plan-*.js`)
 
+- The bar at the top shows where the plan stands (**Describe, Parts, Check, Approve**) and one main button for what
+  comes next (`plan-steps.js`). When a button cannot be pressed, the text next to it says why. **Check the plan** is
+  `freeze` in the API; handing off is a separate press, so warnings are seen in between. Approving stays in Alerts.
+- A new plan starts with one empty part, which is no version until it is saved. In a repo a new part has your saved
+  default checks ticked, else `pytest`. Take that away if the repo has no Python tests, because it fails without any.
 - Start a plan with a title and, if wanted, a repo. For a repo that does not allow cloud reviewers there is a
   switch to let cloud models read this chat. It is off by default and fixed once the plan is created. A plan
   without a repo has no such limit: any model in the list may read it, and the page says so.
 - Send, Write the plan and Critique the plan send whatever is typed first, then ask for one reply. Each reply
   shows who answered, which models were skipped and why, and how much old chat was left out.
 - The form is never redrawn while it has unsaved changes. If a newer version appears meanwhile, a note says so:
-  save to replace it, or discard to see it. Freezing needs a saved plan.
+  save to replace it, or discard to see it. Checking needs a saved plan.
 - Unsaved changes and the open plan survive a reload of the page, in the same browser tab only. They are gone when the
   tab closes, because a plan can be about a private repo.
 - Parts can be duplicated, moved and removed; **Undo** puts back the last removed one and what waited for it. In a repo

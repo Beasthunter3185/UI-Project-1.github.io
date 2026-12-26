@@ -44,7 +44,7 @@
     return out;
   }
 
-  const STATUS = { open: "Being planned", frozen: "Frozen, not started", handed_off: "Handed off", archived: "Archived" };
+  const STATUS = { open: "Being planned", frozen: "Checked, not handed off", handed_off: "Handed off", archived: "Archived" };
   const pure = { problem, unanswered, turn, STATUS };
   if (typeof module !== "undefined" && module.exports) { module.exports = pure; return; }
 
@@ -99,18 +99,16 @@
       say("planName", s.title);
       say("planInfo", `${STATUS[s.status]}. ${PlanSources.privacy(s.sources)}`);
     });
-    renderIf("planChat", [s.session_id, s.messages, names()], () => {
+    renderIf("planChat", [s.session_id, s.messages, names(), open], () => {
       const box = $("planChat");
       box.replaceChildren(...s.messages.map(drawTurn));
-      if (!s.messages.length) box.append(el("p", "Say what you want built, then send it or ask for a plan right away.", "muted"));
+      if (!s.messages.length && open) box.append(el("p", "Say what you want built, then send it or ask for a plan right away.", "muted"));
       box.scrollTop = box.scrollHeight;
     });
     const again = unanswered(s.messages);
     $("planAsk").hidden = !open;
     $("planRetry").hidden = !again;
     say("planRetry", again === "draft" ? "Write the plan again" : again === "critique" ? "Critique again" : "Get a reply");
-    for (const id of ["planSend", "planWrite", "planCritique", "planRetry"]) $(id).disabled = busy || waiting;
-    $("planCritique").disabled = busy || waiting || !s.latest_version;
     PlanSources.show(s, repos);
     PlanDraft.show(s, waiting); PlanVersions.show(s); PlanLibrary.show(s);
   }
@@ -145,7 +143,7 @@
     $("planText").value = "";
     for (const box of ["planChat", "planDraft", "planSources"]) $(box).replaceChildren();
     drawn.planHead = drawn.planChat = drawn.planSources = null;
-    $("p-plan").scrollTop = 0;
+    $("p-plan").scrollTop = 0; PlanSteps.refresh();
     return loadPlan();
   }
 
@@ -155,7 +153,7 @@
     busy = true; say("planErr", "");
     if (session) drawOpen();
     try { await work("/schematics/" + encodeURIComponent(openId)); } catch (err) { say("planErr", problem(err)); }
-    busy = false;
+    busy = false; PlanSteps.refresh();  // Also when the refresh below fails.
     await loadPlan();
   }
 
@@ -163,7 +161,6 @@
   const ask = (mode, needsText) => act(async (path) => {
     const content = $("planText").value.trim();
     if (!content && needsText) throw new Error("Write a message first.");
-    if (mode !== "chat" && !PlanDraft.clean()) throw new Error("Save your changes to the plan first.");
     if (content) { await post(path + "/messages", { content }); $("planText").value = ""; }
     await post(path + "/generate", { mode });
   });
@@ -188,5 +185,5 @@
   $("planBack").onclick = () => openPlan(null);
   const close = () => { PlanDraft.forget(); openId = session = null; PlanKeep.setOpen(null); };
 
-  Object.assign(root, { PlanChat: { ...pure, act, open: openPlan, close }, loadPlan });
+  Object.assign(root, { PlanChat: { ...pure, act, ask, busy: () => busy, open: openPlan, close }, loadPlan });
 })(typeof window !== "undefined" ? window : globalThis);

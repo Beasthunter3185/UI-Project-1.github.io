@@ -15,11 +15,11 @@
   function listingText(source, now) {
     const l = source.listing, from = source.base_ref || source.default_branch;
     if (!l) return [`Starts from ${from}. File names not read yet, so wrong paths will not show.`, false];
-    if (l.status === "pending") return ["Waiting for a PC that offers this repo. It must be on, idle, up to date and started with WORKER_ALLOW_CHECKS=1.", false];
+    if (l.status === "pending") return ["No PC has read the file names yet. You can go on; a wrong path will not be noticed until then. The PC that offers this repo must be on, idle, up to date and started with WORKER_ALLOW_CHECKS=1.", false];
     if (l.status === "failed") return ["Could not read file names: " + l.reason, true];
     const hours = Math.floor((now / 1000 - l.finished_at) / 3600);
     const age = hours < 1 ? "just now" : hours < 48 ? hours + " h ago" : Math.floor(hours / 24) + " days ago";
-    return [`Starts from the newest commit of ${from}, read again when you freeze. Last read ${age}: ${l.sha.slice(0, 10)}, ${l.total} files.`
+    return [`Starts from the newest commit of ${from}, read again when you check the plan. Last read ${age}: ${l.sha.slice(0, 10)}, ${l.total} files.`
       + (l.complete ? "" : " Only some of the names were kept."), false];
   }
 
@@ -46,12 +46,11 @@
     const line = el("div", null, "row"), base = el("input"), at = (path, end = "") => `${path}/sources/${encodeURIComponent(s.repo_id)}${end}`;
     base.value = s.base_ref || ""; base.placeholder = s.default_branch; base.className = "short";
     base.setAttribute("aria-label", `Branch or commit ${s.name} starts from`);
-    const read = button(s.listing && s.listing.status !== "failed" ? "Read file names again" : "Read file names", () => PlanChat.act(async (path) => {
+    const read = button(!s.listing ? "Read file names" : s.listing.status === "failed" ? "Try again" : "Read file names again", () => PlanChat.act(async (path) => {
       const wanted = base.value.trim() || null;
       if (wanted !== (s.base_ref || null)) await post(at(path), { base_ref: wanted }, "PATCH");
       await post(at(path, "/listing"), {});
     }));
-    read.disabled = !!s.listing && s.listing.status === "pending";
     line.append(el("span", "Start from", "muted"), base, read);
     box.append(line);
     return box;

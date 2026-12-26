@@ -6,10 +6,10 @@
   const lines = (text) => text.split("\n").map((l) => l.trim()).filter(Boolean);
   const ids = (text) => text.split(/[\s,]+/).filter(Boolean);
 
-  function newPart(parts) {
+  function newPart(parts, checks = []) {
     let n = parts.length + 1;
     while (parts.some((p) => p.id === "part-" + n)) n += 1;
-    return { id: "part-" + n, goal: "", files: [], invariants: [], risks: [], checks: [], depends_on: [],
+    return { id: "part-" + n, goal: "", files: [], invariants: [], risks: [], checks: [...checks], depends_on: [],
              roles: ["developer", "tester", "contrarian"], role_models: {} };
   }
 
@@ -117,14 +117,15 @@
     }));
     if (repo) for (const c of new Set([...PlanModels.checks(), ...part.checks])) checks.append(check(c, part.checks.includes(c), (on) => set("checks")(toggle(part.checks, c, on))));
     box.append(fields, wide, roles);
-    if (repo) box.append(el("small", "Checks to run. If no part picks any, your saved default checks are used."), checks);
+    if (repo) box.append(el("small", "Checks to run. If no part picks any, your saved default checks are used."), checks,
+      ...(part.checks.includes("pytest") ? [el("small", "pytest needs Python tests in the repo. Without any it fails, so take the tick away then.")] : []));
     box.append(PlanSources.partFacts(part, session, (role, choices) => {
       const { [role]: _, ...rest } = part.role_models || {};
       part.role_models = choices.length ? { ...rest, [role]: choices } : rest;
       touched(); draw();
     }));
     const tools = el("div", null, "row"), at = plan.parts.indexOf(part);
-    const tool = (text, action, off) => { const b = button(text, action); b.disabled = !!off; b.setAttribute("aria-label", `${text}: ${part.id}`); tools.append(b); };
+    const tool = (text, action, off) => { if (off) return; const b = button(text, action); b.setAttribute("aria-label", `${text}: ${part.id}`); tools.append(b); };
     const step = (text, by) => () => {  // The button moves with its part, and so does the focus.
       change(() => move(plan, part, by))();
       [...$("planDraft").querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === `${text}: ${part.id}`)?.focus();
@@ -142,7 +143,7 @@
     const { edit, repo, touched, draw } = form, last = edit.removed[edit.removed.length - 1];
     if (!last) return [];
     const line = el("div", null, "row"), back = button("Undo", () => { undo(edit.plan, edit.removed, repo); touched(); draw(); });
-    back.disabled = edit.plan.parts.length >= MAX;
+    if (edit.plan.parts.length >= MAX) return [];
     line.append(el("span", `Removed ${last.part.id}.`, "muted"), back);
     return [line];
   }
