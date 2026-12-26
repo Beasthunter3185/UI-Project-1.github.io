@@ -56,7 +56,8 @@
     const ended = (...states) => new Map(all.filter((t) => states.includes(t.status))
       .map((t) => [t.task_id, t.provider_id || t.claimed_by]));
     return { runId: state.run ? state.run.run_id : null, nodes, items, lamps,
-      done: ended("done", "failed"), finished: ended("done") };
+      done: ended("done", "failed"),
+      finished: new Map([...ended("done")].filter(([id]) => !all.some((t) => t.task_id === id && t.verdict === "BLOCK"))) };
   }
 
   // What changed between two polls: a task picked up is a packet in, a task let go is a packet out.
@@ -70,7 +71,8 @@
       const has = new Set(n.tasks.map((t) => t.id));
       const quick = [...after.done].some(([id, owner]) => owner === n.id && !before.done.has(id) && !had.has(id));
       if (quick || [...had].some((id) => !has.has(id))) out.push({ id: n.id, type: "send" });
-      // Only a cloud model's completed task ends in a burst, never a released or failed one.
+      // Only a cloud model's completed task ends in a burst, never a released or failed one,
+      // nor a blocked review that the operator accepted later.
       if (n.kind === "cloud" && [...after.finished].some(([id, owner]) => owner === n.id && !before.finished.has(id))) out.push({ id: n.id, type: "burst" });
       if ([...has].some((id) => !had.has(id))) out.push({ id: n.id, type: "receive" });
     }

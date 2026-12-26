@@ -22,6 +22,7 @@ WHAT_ITEMS_MEAN = {
     "retries_exhausted": "a task used up its retries",
     "node_offline_mid_loop": "a PC went offline in the middle of a task",
     "reenter_key": "a provider key must be entered again",
+    "review_blocked": "a reviewer blocked the work and you decide",
     "repo_setup_suggested": "a repo setup is suggested",
 }
 

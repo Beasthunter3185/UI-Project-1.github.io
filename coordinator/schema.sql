@@ -169,13 +169,34 @@ CREATE TABLE IF NOT EXISTS action_items (
     run_id      TEXT REFERENCES runs(run_id),
     trigger     TEXT NOT NULL CHECK (trigger IN ('reenter_key', 'node_offline_mid_loop',
                 'schema_needs_approval', 'retries_exhausted',
-                'repo_setup_suggested')),
+                'repo_setup_suggested', 'review_blocked')),
     ref         TEXT NOT NULL DEFAULT '',     -- task_id, or provider_id for reenter_key
     detail      TEXT NOT NULL DEFAULT '',
     status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
     created_at  REAL NOT NULL,
     resolved_at REAL
 );
+
+-- A reviewer's BLOCK that the operator overruled (overrides.py). Append-only, like checkpoints.
+CREATE TABLE IF NOT EXISTS review_overrides (
+    override_id  INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id       TEXT NOT NULL REFERENCES runs(run_id),
+    task_id      TEXT NOT NULL REFERENCES tasks(task_id),  -- the review
+    work_task_id TEXT NOT NULL REFERENCES tasks(task_id),  -- what it reviewed
+    role         TEXT,
+    attempt      INTEGER NOT NULL,           -- of the review; a later attempt is judged afresh
+    reason       TEXT NOT NULL,
+    created_at   REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_review_overrides_run ON review_overrides(run_id, override_id);
+CREATE TRIGGER IF NOT EXISTS review_overrides_no_update BEFORE UPDATE ON review_overrides
+BEGIN
+    SELECT RAISE(ABORT, 'review_overrides is append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS review_overrides_no_delete BEFORE DELETE ON review_overrides
+BEGIN
+    SELECT RAISE(ABORT, 'review_overrides is append-only');
+END;
 
 -- What the operator was told about action items, and whether it was read. Pruned in code.
 CREATE TABLE IF NOT EXISTS notifications (

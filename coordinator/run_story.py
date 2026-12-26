@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from . import db
+from . import db, leases, overrides
 from .routing import CLOUD_NODE
 
 Tone = Literal["ok", "info", "warn", "fail"]
@@ -34,6 +34,7 @@ ITEMS = {
     "retries_exhausted": "a task used up its retries",
     "node_offline_mid_loop": "a PC went offline in the middle of a task",
     "reenter_key": "a provider key must be entered again",
+    "review_blocked": "a reviewer blocked the work and you decide",
     "repo_setup_suggested": "a repo setup is suggested",
 }
 STAGE_WORDS = {"RUN": "Started work on the {role} step", "GOVERN": "Checking the {role} step's result"}
@@ -123,7 +124,7 @@ class _Teller:
         if kind == "task.verdict":
             verdict = d.get("verdict") or "?"
             tone = {"PASS": "ok", "WARN": "warn"}.get(verdict, "fail")
-            reason = _line(d.get("reason"))
+            reason = _line(d.get("problem") or d.get("reason"))
             return step(node, f"The {role} step's result: {verdict}" + (f" ({reason})" if reason else ""), tone,
                         f"{verdict}" + (f", {reason}" if reason else ""))
         if kind == "task.rework":
@@ -148,6 +149,8 @@ class _Teller:
             blocked = d["stage"] == "BLOCKED"
             return step("coordinator", "The run is BLOCKED" if blocked else "The run is finished",
                         "fail" if blocked else "ok")
+        if kind == "review.accepted":
+            return step("you", f"Accepted the work although the {role} blocked it: {_line(d.get('reason'))}", "warn")
         if kind == "run.unblocked":
             note = _line(d.get("note"), 120)
             return step("you", "Unblocked the run" + (f": {note}" if note else ""), "info")
@@ -185,9 +188,13 @@ def _headline(run, tasks: dict, steps: list[Step], teller: _Teller) -> tuple[str
     if run["removed_at"]:
         return "Removed: this run is stopped and hidden.", "Restore it to carry on.", None
     if stage == "REACH":
-        return f"Finished: all {total} step(s) are done.", "", None
+        over = sum(t["status"] == "done" and t["verdict"] == "BLOCK" for t in tasks.values())
+        note = f" You accepted {over} that a reviewer had blocked." if over else ""
+        return f"Finished: all {total} step(s) are done.{note}", "", None
     if stage == "BLOCKED":
-        cause = next((s for s in reversed(steps) if s.tone == "fail" and s.task_id), None)
+        bad = [s for s in reversed(steps) if s.tone == "fail" and s.task_id]
+        # An accepted review also failed once, but it is not what holds the run now.
+        cause = next((s for s in bad if tasks.get(s.task_id, {}).get("status") == "failed"), bad[0] if bad else None)
         if cause is None:
             return "Stopped: the run is BLOCKED.", "Check the Alerts tab, then Unblock.", None
         where = f"attempt {cause.attempt} on {cause.who}" if cause.attempt else f"on {cause.who}"
@@ -210,6 +217,9 @@ def tell(conn, run_id: str) -> RunStory:
     steps = [s for row in _events(conn, run_id)
              if (s := teller.tell(row["ts"], row["type"], json.loads(row["data"]))) is not None]
     headline, next_step, stopped = _headline(run, teller.tasks, steps, teller)
+    if stopped and any(b.task_id == stopped.task_id for b in overrides.blocked(
+            conn, run, [leases.to_task(row) for row in db.task_rows_for_run(conn, run_id)])):
+        next_step = "Read the review. Accept anyway overrules it; Unblock only asks the reviewer again."
     return RunStory(run_id=run_id, topic=run["topic"], stage=run["stage"], status=run["status"],
                     headline=headline, next_step=next_step, stopped_at=stopped,
                     steps=steps[-MAX_STEPS:], usage=_usage(conn, run_id, teller),

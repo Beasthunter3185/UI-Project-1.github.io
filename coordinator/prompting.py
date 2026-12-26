@@ -8,9 +8,10 @@ _REVIEW_PROMPT = """
 
 Judge only what the original request asks for. Ideas beyond it are not failures.
 - PASS: it does what was asked.
-- WARN: it does what was asked, and you have optional improvements.
+- WARN: it does what was asked, and you have optional improvements, a doubt, or had to guess what was meant.
 - FAIL: a stated requirement is missed, or you can name an input and the wrong result it gives.
-- BLOCK: a person has to decide (unsafe, contradictory or missing information).
+- BLOCK: only a person can settle it. Name the exact danger, or the two stated requirements that conflict.
+Never BLOCK or FAIL because the request might have meant something else. Say that under WARN.
 For FAIL or BLOCK, first write the line PROBLEMS: and then each problem on its own numbered line.
 End with one line, with nothing after the verdict: VERDICT: PASS, WARN, FAIL or BLOCK."""
 NO_VERDICT = "review gave no verdict line"

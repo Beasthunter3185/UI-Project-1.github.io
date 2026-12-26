@@ -51,6 +51,35 @@ assert.doesNotMatch(S.reason(run([task({})]), [gate("FAILED a::b")], []).next, /
 // Nothing known: still a sentence and a next step. Reviews are not mistaken for the developer.
 why = S.reason(run([task({ role: "tester", payload: { review: true } }), task({})]), [], []);
 assert.match(why.text, /failed after its retries/); assert.match(why.next, /Unblock or Remove/);
+
+// A reviewer's BLOCK is explained as one, with the way out that really applies.
+const review = { task_id: "t1", role: "contrarian", status: "failed", verdict: "BLOCK", payload: { review: true } };
+const done = task({ status: "done", verdict: "PASS" });
+const held = { ...run([done, review]), blocked_reviews: [{ task_id: "t1", attempt: 1, role: "contrarian", part: "main", problem: "a guess" }] };
+why = S.reason(held, [], []);
+assert.match(why.text, /contrarian blocked the work: a guess/); assert.match(why.next, /accept the work anyway/);
+why = S.reason({ ...held, blocked_reviews: [] }, [], []);
+assert.match(why.text, /without a usable verdict/); assert.doesNotMatch(why.next, /accept/);
+
+const A = require("./dashboard/accept-review.js"), P = require("./dashboard/approvals.js");
+const item = { action_id: "a", trigger: "review_blocked", run_id: "r/1", ref: "t1", detail: "x" };
+assert.equal(P.itemModel(item, held).review.attempt, 1);
+assert.equal(P.itemModel(item, held).canDismiss, true);
+assert.equal(P.itemModel(item, { blocked_reviews: [] }).review, null);
+assert.equal(P.itemModel(item, null).review, null);   // The run could not be read: no button.
+assert.deepEqual(A.request("r/1", held.blocked_reviews[0], " it is right "),
+  { path: "/runs/r%2F1/accept-review", body: { task_id: "t1", attempt: 1, reason: "it is right" } });
+assert.notEqual(A.missing("   short   "), ""); assert.equal(A.missing("long enough"), "");
+assert.equal(A.problem(new Error('409: {"detail":"run is not blocked"}')), "run is not blocked");
+assert.match(A.problem(new Error('404: {"detail":"Not Found"}')), /needs an update/);
+const over = { accepted_reviews: [{ task_id: "t1", attempt: 1, reason: "r" }] }, was = { ...review, status: "done", attempt: 1 };
+assert.equal(A.acceptedFor(over, was).reason, "r");
+assert.equal(A.acceptedFor(over, { ...was, attempt: 2 }), null);
+assert.equal(A.acceptedFor(over, { ...was, status: "queued" }), null);
+
+const M = require("./dashboard/map-model.js");
+const cloud = (t) => M.build({ nodes: [], run: { run_id: "r", tasks: [{ ...t, provider_id: "p" }] } }, []).finished.size;
+assert.equal(cloud(was), 0); assert.equal(cloud({ ...was, verdict: "PASS" }), 1);
 assert.deepEqual(S.rows([{ level: "warn", title: "t", detail: "d" }]), [{ level: "warn", label: "heads-up", text: "t", detail: "d" }]);
 """
 

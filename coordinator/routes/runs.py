@@ -7,9 +7,9 @@ must also prove a live lease with X-Task-Id, X-Node-Id and X-Lease-Id.
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 
-from .. import artifacts, db, ingest, leases, outcomes, removal, routing, run_create, run_story
+from .. import artifacts, db, ingest, leases, outcomes, overrides, removal, routing, run_create, run_story
 from ..auth import require_any
-from ..models import Artifact, Run, RunCreate, RunDetail, RunIds, RunStage, UnblockRequest
+from ..models import AcceptReview, Artifact, Run, RunCreate, RunDetail, RunIds, RunStage, UnblockRequest
 from .common import DASHBOARD, tx
 
 router = APIRouter()
@@ -46,13 +46,23 @@ def restore_runs(body: RunIds, request: Request):
     return Response(status_code=204)
 
 
-@router.get("/runs/{run_id}", response_model=RunDetail, dependencies=DASHBOARD)
+class RunView(RunDetail):
+    """What the dashboard shows of one run."""
+
+    blocked_reviews: list[overrides.BlockedReview]  # May be accepted anyway.
+    accepted_reviews: list[overrides.AcceptedReview]
+
+
+@router.get("/runs/{run_id}", response_model=RunView, dependencies=DASHBOARD)
 def read_run(run_id: str, request: Request):
     with tx(request) as conn:
         leases.expire_stale(conn)
-        return RunDetail(
-            **ingest.get_run(conn, run_id).model_dump(),
-            tasks=[leases.to_task(row) for row in db.task_rows_for_run(conn, run_id)],
+        run = ingest.get_run(conn, run_id)
+        tasks = [leases.to_task(row) for row in db.task_rows_for_run(conn, run_id)]
+        return RunView(
+            **run.model_dump(), tasks=tasks,
+            blocked_reviews=overrides.blocked(conn, db.run_row(conn, run_id), tasks),
+            accepted_reviews=overrides.accepted(conn, run_id),
             artifacts=[Artifact(**dict(r)) for r in db.artifact_rows_for_run(conn, run_id)])
 
 
@@ -69,6 +79,15 @@ def unblock_run(run_id: str, body: UnblockRequest, request: Request):
     with tx(request) as conn:
         removal.require_present(conn, run_id)
         outcomes.unblock(conn, run_id, body.note, body.add_retries)
+        return ingest.get_run(conn, run_id)
+
+
+@router.post("/runs/{run_id}/accept-review", response_model=Run, dependencies=DASHBOARD)
+def accept_review(run_id: str, body: AcceptReview, request: Request):
+    """Overrule a reviewer's BLOCK. Behind sign-in this needs a passkey (dashboard/signin.py)."""
+    with tx(request) as conn:
+        removal.require_present(conn, run_id)
+        overrides.accept(conn, run_id, body.task_id, body.attempt, body.reason)
         return ingest.get_run(conn, run_id)
 
 

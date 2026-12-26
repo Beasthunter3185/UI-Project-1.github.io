@@ -3,17 +3,21 @@
 // sub-loop goal can come from a model.
 (function (root) {
   const PlanCard = typeof module !== "undefined" && module.exports ? require("./plan-card.js") : root.PlanCard;
+  const Accept = typeof module !== "undefined" && module.exports ? require("./accept-review.js") : root.AcceptReview;
   const TRIGGER_HELP = {
     schema_needs_approval: "A plan is waiting for your approval before any work starts.",
     reenter_key: "A provider key was lost (keys held in memory are wiped on restart). Re-enter it under Deploy, Provider keys.",
     retries_exhausted: "A task used up its retries and the run is blocked. Open the run, then press Unblock in the bar at the top.",
     node_offline_mid_loop: "A worker stopped while holding a task. It is queued again.",
+    review_blocked: "A reviewer stopped this run. Open the run to read the review. If the reviewer is wrong, accept the work anyway. Unblock only asks the reviewer again. If the reviewer is right, remove the run and start a new one with a clearer task.",
     repo_setup_suggested: "A repository could be bound to this run. Nothing is created unless you do it.",
   };
 
   const shortId = (id) => (id ? String(id).slice(0, 8) : "");
 
-  function itemModel(item, schemaStatus) {
+  // held: the run's plan for a plan item, the run itself for a blocked review.
+  function itemModel(item, held) {
+    const schemaStatus = item.trigger === "review_blocked" ? null : held;
     const isPlan = item.trigger === "schema_needs_approval";
     const pending = isPlan && schemaStatus && schemaStatus.status === "pending";
     const plan = pending && schemaStatus.schema ? PlanCard.model(schemaStatus) : null;
@@ -26,6 +30,7 @@
       canDecide: !!pending,
       // A pending plan is decided with approve/reject; dismissing it is refused by the server.
       canDismiss: !pending,
+      review: item.trigger === "review_blocked" ? Accept.reviewOf(held, item.ref) : null,
       plan, subLoops: plan ? plan.parts : [],
     };
   }
@@ -62,6 +67,7 @@
         row.appendChild(button(doc, "Approve", () => handlers.approve(m)));
         row.appendChild(button(doc, "Reject", () => handlers.reject(m)));
       }
+      if (m.review) row.appendChild(button(doc, "Accept anyway", () => handlers.accept(m)));
       if (m.canDismiss) row.appendChild(button(doc, "Dismiss", () => handlers.dismiss(m)));
       if (m.runId) {
         row.appendChild(button(doc, "Open run", () => handlers.openRun(m)));
@@ -106,9 +112,8 @@
     const models = [];
     for (const item of items) {
       let held = null;
-      if (item.trigger === "schema_needs_approval" && item.run_id) {
-        held = await api("/runs/" + encodeURIComponent(item.run_id) + "/loop-schema").catch(() => null);
-      }
+      const end = { schema_needs_approval: "/loop-schema", review_blocked: "" }[item.trigger];
+      if (end !== undefined && item.run_id) held = await api("/runs/" + encodeURIComponent(item.run_id) + end).catch(() => null);
       models.push(itemModel(item, held));
     }
     return models;
@@ -123,6 +128,7 @@
         if (note === null) return;
         return decide(m, "reject", { note: note.slice(0, 500) });
       },
+      accept: (m) => Accept.ask(m.runId, m.review),
       dismiss: async (m) => {
         await api("/action-items/" + encodeURIComponent(m.id) + "/resolve", { method: "POST" })
           .catch((e) => alert(e.message));

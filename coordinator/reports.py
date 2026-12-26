@@ -5,7 +5,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
-from . import artifacts, db, run_story
+from . import artifacts, db, overrides, run_story
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +53,7 @@ def render_summary(conn, run) -> str:
     history = [json.loads(row["data"]) for row in conn.execute(
         "SELECT data FROM events WHERE type = 'task.verdict' "
         "AND json_extract(data, '$.run_id') = ? ORDER BY id", (run_id,))]
+    taken = overrides.accepted(conn, run_id)
     fields = [(name, run[name]) for name in ("run_id", "status", "stage", "max_retries")]
     fields += [(name, run[name]) for name in _GIT_FIELDS if run[name]]
     fields += [("created", _time(run["created_at"])), ("updated", _time(run["updated_at"]))]
@@ -71,6 +72,9 @@ def render_summary(conn, run) -> str:
              "", "## Operator notes", "",
              *_table(["Unblocked", "Note"], [[_time(u["at"]), u["note"]]
                                              for u in _unblocks(conn, run_id)]),
+             *(["", "## Accepted reviews", "", *_table(
+                 ["Time", "Reviewer", "Attempt", "Your reason"],
+                 [[_time(o.created_at), o.role, o.attempt, o.reason] for o in taken])] if taken else []),
              "", "## Artifacts", "",
              *_table(["Role", "Kind", "File", "Bytes", "SHA-256", "Path"],
                      [[a["role"], a["kind"], a["filename"], a["size_bytes"], a["sha256"],

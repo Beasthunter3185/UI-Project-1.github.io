@@ -117,3 +117,6 @@ nav button[aria-selected=true] { color: var(--ink); font-weight: 600; border-top
 .pre-row.ok .pre-tag { color: var(--active); } .pre-row.warn .pre-tag { color: var(--gated); } .pre-row.fail .pre-tag { color: var(--blocked); }
 details.feedback { margin: 6px 0 0; border-top: 0; } .feedback > summary { min-height: 0; padding: 2px 0; font-weight: 400; font-size: 12px; color: var(--muted); }
 .feedback pre { max-height: 320px; overflow: auto; padding: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+dialog.ask { width: min(520px, calc(100vw - 32px)); max-height: 90vh; overflow: auto; padding: 16px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+dialog.ask::backdrop { background: rgb(0 0 0 / .6); } .ask h2 { margin-top: 0; } .ask label { display: grid; gap: 4px; }
+.ask blockquote { margin: 8px 0 12px; padding-left: 12px; border-left: 2px solid var(--gated); overflow-wrap: anywhere; } .why button { margin-top: 10px; }

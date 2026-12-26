@@ -4,7 +4,7 @@ import json
 import time
 import uuid
 
-from . import actions, db, gates, hierarchy, leases
+from . import actions, db, gates, handoff_notes, hierarchy, leases, runtime_keys
 from .loop_schema import Trigger
 from .models import (LEASE_TTL_SECONDS, Lease, ReviewInput, RunStage, Stage, Task,
                      TaskStatus, UploadLease, Verdict)
@@ -89,8 +89,12 @@ def record_verdict(conn, task_id: str, node_id: str, lease_id: str, verdict: Ver
         gates.require_passed(conn, task)
     conn.execute("UPDATE tasks SET verdict = ?, outages = CASE WHEN ? = 'FAIL' THEN outages "
                  "ELSE 0 END WHERE task_id = ?", (verdict, verdict, task_id))
+    problem = ""  # The reviewer's own words, kept only when a person has to read them.
+    if verdict == Verdict.BLOCK and task.payload.get("review") is True and critique.strip():
+        problem = runtime_keys.snippet(handoff_notes.problems(critique), 240)
     db.add_event(conn, "task.verdict", task_id=task_id, run_id=task.run_id, node_id=node_id,
-                 role=task.role, verdict=verdict, attempt=task.attempt, reason=reason)
+                 role=task.role, verdict=verdict, attempt=task.attempt, reason=reason,
+                 **({"problem": problem} if verdict == Verdict.BLOCK else {}))
     rejected = verdict in (Verdict.FAIL, Verdict.BLOCK)
     rework = (rejected and task.payload.get("review") is True and task.parent_task_id
               and critique.strip()
@@ -108,10 +112,13 @@ def record_verdict(conn, task_id: str, node_id: str, lease_id: str, verdict: Ver
             _reopen(conn, task, "attempt_failed")
         else:
             leases.finish(conn, task_id, TaskStatus.FAILED)
-            db.add_event(conn, "task.failed", task_id=task_id, node_id=node_id, reason=reason)
+            db.add_event(conn, "task.failed", task_id=task_id, node_id=node_id, reason=problem or reason)
             if verdict == Verdict.FAIL:  # BLOCK is not a used-up retry budget.
                 actions.open_item(conn, Trigger.RETRIES_EXHAUSTED, task.run_id, task_id,
                                   f"{task.role or 'task'} failed after its retries")
+            elif task.payload.get("review") is True:
+                actions.open_item(conn, Trigger.REVIEW_BLOCKED, task.run_id, task_id,
+                                  f"{task.role or 'review'}: {problem or runtime_keys.snippet(reason)}")
     sync_run(conn, task.run_id)
     return leases.get_task(conn, task_id)
 
@@ -137,7 +144,8 @@ def unblock(conn, run_id: str, note: str = "", add_retries: int = 0) -> None:
         for review in _reviews_of(conn, task):
             if review.status == TaskStatus.DONE:
                 _reopen(conn, review, "unblocked")
-    actions.resolve_where(conn, Trigger.RETRIES_EXHAUSTED, run_id=run_id)
+    for trigger in (Trigger.RETRIES_EXHAUSTED, Trigger.REVIEW_BLOCKED):
+        actions.resolve_where(conn, trigger, run_id=run_id)
     db.add_event(conn, "run.unblocked", run_id=run_id, note=note, add_retries=add_retries,
                  requeued=[t.task_id for t in requeued])
     # Compare with the state before the reset, so the change is announced.

@@ -26,6 +26,12 @@
     if (!run || run.stage !== "BLOCKED") return null;
     const task = developers(run.tasks).find((t) => t.status === "failed") || run.tasks.find((t) => t.status === "failed");
     if (!task) return { tone: "fail", text: "The run is blocked.", next: "Open Alerts to see what it needs." };
+    if (task.verdict === "BLOCK" && task.payload && task.payload.review) {
+      const review = (run.blocked_reviews || []).find((r) => r.task_id === task.task_id);
+      return review ? { tone: "warn", text: `The ${review.role || "reviewer"} blocked the work: ${review.problem}`,
+        next: "Read the review below. If the reviewer is wrong, accept the work anyway. Unblock only asks the reviewer again. If the reviewer is right, Remove this run and make a new one with a clearer task." }
+        : { tone: "fail", text: `The ${task.role || "review"} step ended without a usable verdict.`, next: "Unblock asks the reviewer again. If it keeps happening, pick another model for that role." };
+    }
     const bad = lastFailure(gates, task), before = new Set((items || []).flatMap((i) => i.names || []));
     const critique = (task.payload && task.payload.critique) || "";
     const behind = (items || []).some((i) => i.id === "github" && i.level === "warn");

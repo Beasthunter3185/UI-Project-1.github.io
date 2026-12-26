@@ -25,7 +25,8 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - A review with no readable verdict is asked once for the line, then `BLOCK`s; it never passes and never sends its parent back.
 - Verdicts are `PASS`/`WARN`/`BLOCK`/`FAIL`. Only `FAIL` counts against `runs.max_retries` (`tasks.failures`); lease expiry and toggle-off do not.
 - A review (`payload.review`, `parent_task_id`) is claimable only once its parent is done. Its `FAIL` requeues the parent with `payload.critique`; the parent's `failures` is the shared rework budget.
-- Only `POST /runs/{run_id}/unblock` leaves `BLOCKED`.
+- Only `POST /runs/{run_id}/unblock` (runs the failed tasks again) and `/accept-review` (below) leave `BLOCKED`.
+- **Accept anyway** (`overrides.py`, schema v23): the operator overrules a reviewer's own `BLOCK`, for the attempt that was read, with a reason. Never for a `FAIL`, an unreadable verdict or a refused cloud call, and never past `gates.require_passed`. The review keeps `BLOCK` and becomes done; `review_overrides` is append-only. The route needs a passkey: never add it to `_FREE`.
 - A lease on a finished task is upload-only (`/tasks/{id}/upload-lease`): use `leases.require_running` for anything that changes a task.
 - Run git fields are metadata only: never store credentials (`names.RepoRef`). Only `publisher/` pushes.
 - Run stage/status come from `runstate.sync_run`; call it whenever a task changes. `BLOCKED`/`needs_review` is sticky; all tasks done is `REACH`/`completed`.
@@ -142,7 +143,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 ## Loop Schema, Checkpoints, Action Items (`docs/loop-schema-and-checkpoints.md`)
 - `loop_schema.py` holds the payload models and branch rules (`wip/<run_id>/<sub_loop>`, `ckpt/<run_id>/<sub_loop>-a<attempt>`, `quarantine/<run_id>`). The coordinator never runs git: the worker commits and reports `branch`/`base_sha` via `POST /tasks/{id}/progress`.
 - `checkpoints` is append-only (UPDATE/DELETE triggers abort). `leases.advance` writes one row per stage change. Never edit rows; add a new one.
-- `action_items` (`actions.py`, `GET /action-items`) is the "needs you" list: `reenter_key`, `node_offline_mid_loop`, `schema_needs_approval`, `retries_exhausted`, `repo_setup_suggested`. Opening or resolving one never changes a run's stage: `BLOCKED` is still left only by `unblock`.
+- `action_items` (`actions.py`, `GET /action-items`) is the "needs you" list: `reenter_key`, `node_offline_mid_loop`, `schema_needs_approval`, `retries_exhausted`, `review_blocked`, `repo_setup_suggested`. Opening or resolving one never changes a run's stage.
 - `fanout.py`: `POST /runs/{id}/loop-schema` (+ `/approve`, `/reject`, `GET`) holds a schema as `spec.loop_schema` behind an open `schema_needs_approval` item, then fans out one developer task per sub-loop with `payload.{sub_loop_id, goal, depends_on, chain_roles}`. `db.REVIEW_WAITS` holds a task until its `depends_on` sub-loops are done; `chain.next_role` honors `chain_roles`. Dismissing the item via `/action-items` is a 409. `unblock` is unchanged (JSON body required).
 - **Approval digest** (`plan_view.py`): `GET .../loop-schema` returns a `digest` and the facts on the card; `approve` with a different one is a 409, with no body it is not checked. Anything new that an approval sets in motion must be added to `plan_view.digest` and shown on the card (`dashboard/plan-card.js`).
 - `scope_overlap.py`: in a repo plan, parts that run side by side may not list the same file (checked at submit and at freeze).
@@ -201,7 +202,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v22).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v23).
 - **Dashboard:** also on that machine (`agent-dashboard.service`), on `127.0.0.1` behind Tailscale Serve with sign-in. Devices open its `https` name; a local copy on a PC is only a fallback.
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
@@ -214,7 +215,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
   - `wip/<run_id>/<sub_loop_id>` for in-progress commits
   - `ckpt/<run_id>/<sub_loop_id>-a<attempt>` for verified snapshots
   - `quarantine/<run_id>` on exhausted retries (respect protected-branch rules)
-- **Action-item triggers:** `retries_exhausted`, `node_offline_mid_loop`, `reenter_key`, `schema_needs_approval`, `repo_setup_suggested`. The last is stored and listed (schema v9 widened the `CHECK`); **Target (not yet implemented):** nothing opens it yet. It only suggests: the operator approves any repo binding, and nothing creates a repository on its own.
+- **Action-item triggers:** `retries_exhausted`, `review_blocked`, `node_offline_mid_loop`, `reenter_key`, `schema_needs_approval`, `repo_setup_suggested`. That last one is stored and listed (schema v9 widened the `CHECK`); **Target (not yet implemented):** nothing opens it yet. It only suggests: the operator approves any repo binding, and nothing creates a repository on its own.
 - **Sticky `BLOCKED`:** Unblocking via `POST /runs/{run_id}/unblock` must not silently erase audit history; resolve action items explicitly via `/action-items`.
 
 ## OpenRouter & Provider Guardrails
@@ -255,8 +256,7 @@ Plans, what already exists and the open decisions are in `docs/next-features.md`
 - Unsaved edits survive a reload of the page. Freezing and handing off may become one button, but approval stays in Alerts with its digest.
 
 **4. Reviews that block over a guess** (goes with permissions and decision levels)
-- Say in `prompting.py` what each verdict means: WARN for doubts, FAIL for a fixable bug, BLOCK only for a concrete problem that a person must decide. First live case: a contrarian blocked a correct one-line fix because `add` might have been meant to subtract.
-- "Accept anyway" for a blocked review: passkey, written reason, shown in the history and in the pull request. It overrules a reviewer only, never `gates.require_passed`. `unblock` keeps its meaning: it runs the failed task again.
+- Built on branch `step-1-accept-review`, waiting for the operator's test (`docs/next-features.md`, step 1). First live case: a contrarian blocked a correct one-line fix because `add` might have been meant to subtract.
 
 ## Verification Commands
 - OpenAPI check: `curl -s -H "Authorization: Bearer $DASHBOARD_AUTH_TOKEN" http://127.0.0.1:8000/openapi.json`

@@ -1,13 +1,13 @@
 # Next features, ready to start
 
 Plans for the four "Next Objectives" in `CLAUDE.md`, checked against the code on 2026-12-26 (schema v22).
-**Nothing here is built yet.** Each step gets its own branch, so you can try it, debug it and accept it
+**Step 1 is built and waits for your test. The others are plans.** Each step gets its own branch, so you can try it, debug it and accept it
 before the next one starts.
 
 | Step | Feature | Size | Start it by saying |
 |---|---|---|---|
 | 0 | Try the combined version | testing only | "Step 0: here is what I found" |
-| 1 | Reviews that block over a guess | medium | "Start step 1" |
+| 1 | Reviews that block over a guess | built | "Step 1: here is what I found" |
 | 2 | Remove a PC, finished properly | small | "Start step 2" |
 | 3 | Less clutter | medium | "Start step 3" |
 | 4a | Plan tab: versions, copy, restore | medium | "Start step 4a" |
@@ -49,37 +49,19 @@ Fix what fails here before step 1.
 
 ## Step 1. Reviews that block over a guess
 
-**Already there:** each verdict is explained to the reviewer (`prompting.py`), and the contrarian may fail work
-only for a real fault. **Still missing:**
-- BLOCK may still be used for "missing information", which invites a guess.
-- When a reviewer blocks, you get no alert and no "Needs you" item. Only the run itself says BLOCKED.
-- Unblock runs the review again, so the same guess can block again. You cannot overrule it.
+**Built, not yet tried by you.** Branch `step-1-accept-review`. How it works: "Accept anyway" in
+`docs/loop-schema-and-checkpoints.md`. The database goes to v23, so back up `state.db` first. Update the workers
+too: they hold the text that tells reviewers when to block.
 
-**You get:** BLOCK only for a concrete problem the reviewer can name, an alert when it happens, and an
-**Accept anyway** button that asks for a written reason and your passkey.
-
-**Build:**
-1. `prompting.py`: a doubt or an unclear request is WARN. BLOCK must name the exact conflict or danger.
-2. `POST /runs/{id}/accept-review` with `task_id` and `reason` (10 to 500 characters). Allowed only when the run
-   is BLOCKED, the task is a review that ended in BLOCK, and the reviewed work is done with its checks passed.
-3. New append-only table `review_overrides` (schema v23). The review keeps its BLOCK verdict and is marked
-   done, then the next reviewer is queued. `chain.on_done` refuses a BLOCK today, so this needs its own path.
-4. Show the reason in the run story, `summary.md` and the pull request text (`publish._body`). It is redacted
-   like other text, and the box says that it becomes public in a public repo.
-5. A notification when a review blocks, and the button in **DAG & Loops** and in the Alerts list of blocked runs.
-6. Leave the route out of `_FREE`, so it needs a passkey, with a test for that.
-
-**Rule change to approve:** `CLAUDE.md` says only `unblock` leaves BLOCKED. This adds a second way out, for a
-reviewer's BLOCK only. Failed checks can never be accepted: `gates.require_passed` stays as it is.
-
-**Your decisions (default first):**
-- Accept only a BLOCK, not work that a reviewer failed until the retries ran out. *Or both.*
-- The next reviewer still runs after you accept. *Or accepting ends all reviews of that part.*
+Two things differ from the plan: a reason may have at most 300 characters, like all other reasons, and a review that
+gave no clear verdict cannot be accepted, because no reviewer judged the work.
 
 **Try it:**
-- [ ] "Fix add in calc.py", where `add` subtracts: the contrarian does not block it over a guess.
-- [ ] A review that blocks: an alert appears, and Accept anyway asks for a reason and the passkey.
-- [ ] After accepting, the run goes on, and the reason is in the story and in the pull request.
+- [ ] "Fix add in calc.py", where `add` subtracts: the contrarian does not block it over a guess. Try it a few
+      times; a model can still ignore the instruction.
+- [ ] A review that blocks: Alerts shows the reviewer's words, and Accept anyway asks for a reason and the passkey.
+- [ ] The same on the phone, with the passkey.
+- [ ] After accepting, the run goes on, and the reason is in the story and in the draft pull request.
 - [ ] A run whose tests failed has no Accept anyway button.
 
 ---

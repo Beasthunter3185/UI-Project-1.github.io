@@ -31,10 +31,10 @@ async function buildTimeline(run) {
     const task = byTask.get(art.task_id);
     if (!task || (art.kind !== "output" && art.kind !== "history")) continue;
     const result = await fetchOutput(run.run_id, art);
-    entries.push({ art, task, result, final: art.kind === "output" });
+    entries.push({ art, task, result, final: art.kind === "output", accepted: art.kind === "output" && AcceptReview.acceptedFor(run, task) });
   }
   for (const t of run.tasks) {   // Queued or running work with no output yet.
-    if (!entries.some((e) => e.task.task_id === t.task_id)) entries.push({ art: null, task: t, result: null, final: true });
+    if (!entries.some((e) => e.task.task_id === t.task_id)) entries.push({ art: null, task: t, result: null, final: true, accepted: AcceptReview.acceptedFor(run, t) });
   }
   for (const e of entries) e.part = Parts.partOf(e.task, byTask);
   for (const part of new Set(entries.map((e) => e.part))) {
@@ -112,7 +112,8 @@ function entryCard(e, open) {
   // The newest output shows the recorded verdict; an older one only has its own last line.
   const verdict = e.final ? e.task.verdict : (e.task.role === "developer" ? null : reviewVerdict(text));
   if (verdict) head.append(el("span", verdict, "pill " + verdict));
-  else head.append(el("span", e.final ? e.task.status : "superseded", "pill"));
+  if (e.accepted) head.append(el("span", "accepted by you", "pill WARN"));
+  if (!verdict) head.append(el("span", e.final ? e.task.status : "superseded", "pill"));
   if (e.final && e.task.status === "leased" && e.task.verdict) head.append(el("span", "working", "muted"));
   head.append(el("span", [e.task.claimed_by || "unclaimed", e.result ? e.result.model : e.task.model].filter(Boolean).join(", "), "muted"));
   if (e.final && e.art && e.task.claimed_at) head.append(el("span", `${Math.max(0, e.art.created_at - e.task.claimed_at).toFixed(1)}s`, "muted"));
@@ -125,6 +126,7 @@ function entryCard(e, open) {
     why.append(pre);
     card.append(why);
   }
+  if (e.accepted) card.append(el("p", "You accepted the work anyway: " + e.accepted.reason, "muted"));
   const body = el("div", null, "body");
   if (e.result) {
     const btn = el("button", "Copy Output");

@@ -104,4 +104,4 @@ def test_scoper_output_and_triggers():
         ScoperOutput(topic="t", summary="s", loop_schema={"run_id": RUN, "sub_loops": []})
     assert {t.value for t in Trigger} == {"reenter_key", "node_offline_mid_loop",
                                           "schema_needs_approval", "retries_exhausted",
-                                          "repo_setup_suggested"}
+                                          "repo_setup_suggested", "review_blocked"}

@@ -10,7 +10,8 @@ a schematic (`schematics-and-model-lists.md`), which also describes the sub-loop
 - The coordinator stores metadata only. It never runs git, never commits, never pushes.
   The worker (`pc-worker-1`) owns the worktree: it makes the commits and reports
   `branch`, `base_sha` and artifact refs back with `POST /tasks/{id}/progress`.
-- `BLOCKED` / `needs_review` stays sticky. Only `POST /runs/{id}/unblock` leaves it.
+- `BLOCKED` / `needs_review` stays sticky. Only `POST /runs/{id}/unblock` and
+  `/accept-review` (see Accept anyway) leave it.
   Action items make the situation visible; they never change a run's state.
 - No payload carries keys, lease ids, or provider response bodies.
 - Unknown fields are rejected (`extra="forbid"`).
@@ -232,6 +233,7 @@ At most one open item per (run, trigger, ref). Resolve one with
 | `node_offline_mid_loop` | a worker's lease expired, or it re-registered, while holding a task | task_id | the task is leased again |
 | `schema_needs_approval` | a submitted Loop Schema with `requires_approval` waits | run_id | `loop-schema/approve` or `/reject` (dismissing a pending one via `/action-items` is a 409) |
 | `retries_exhausted` | a FAIL used up `runs.max_retries` or the review rework budget | task_id | `POST /runs/{id}/unblock`, or dismissed |
+| `review_blocked` | a review ended in `BLOCK`; the detail quotes the reviewer | task_id of the review | accepted, `unblock`, or dismissed |
 | `repo_setup_suggested` | storage implemented (schema v9); **no producer yet**. Meant for a run with no `repo` that the operator might want bound | run_id | the operator approves or dismisses it |
 
 `repo_setup_suggested` only suggests. Nothing creates a repository without an explicit
@@ -244,6 +246,22 @@ drop the old table. It detects the old shape from the stored DDL, so repeating i
 
 Switching compute OFF on purpose is not an offline event. A `BLOCK` verdict does not
 open `retries_exhausted` (it is not a spent retry budget); the run is `needs_review` as before.
+
+## Accept anyway (schema v23)
+
+`POST /runs/{id}/accept-review` with `{"task_id", "attempt", "reason"}` (reason 10 to 300 characters) overrules
+a reviewer that blocked good work. `GET /runs/{id}` lists what can be accepted in `blocked_reviews` and what was
+accepted in `accepted_reviews`. In the dashboard: **Accept anyway** in Alerts, on the map and in DAG & Loops.
+
+- Refused (409) unless the run is BLOCKED, a reviewer really answered `BLOCK`, the attempt is the one named, and
+  the reviewed work is done with its checks passed. A `FAIL`, a review without a readable verdict and a refused
+  cloud call cannot be accepted.
+- The review keeps its `BLOCK` verdict and counts as done; the next reviewer still runs. If another task of the
+  run has failed, the run stays BLOCKED.
+- If the work is redone later, it is reviewed afresh: an acceptance covers one attempt only.
+- The reason is stored in `review_overrides` (append-only) and shown in the run story, `summary.md` and the pull
+  request text. Known keys are removed from it first.
+- Behind sign-in it needs a passkey. `unblock` still means: run the failed task again.
 
 ## OpenRouter `free_only`
 

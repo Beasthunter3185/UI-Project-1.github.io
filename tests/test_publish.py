@@ -11,10 +11,10 @@ from conftest import DASH, WORKER
 from fastapi.testclient import TestClient
 from repo_helpers import GOOD, Runner, enable, make_repo, register, repo_run, sh, work
 
-from coordinator import publish
+from coordinator import leases, publish
 from coordinator.config import Settings, load_settings
 from coordinator.main import create_app
-from coordinator.publish_models import PublisherJob, github_name
+from coordinator.publish_models import PublisherJob, ReadyPart, github_name
 from publisher import bare
 from publisher.__main__ import Publisher, poll
 from publisher.github import GitHub
@@ -318,3 +318,21 @@ def test_a_removed_repo_leaves_no_puzzle(client):
     client.post("/publish/check", json={"repo_id": repo_id}, headers=DASH).raise_for_status()
     assert client.delete(f"/repos/{repo_id}", headers=DASH).status_code == 204
     assert "removed" in client.get("/publish", headers=DASH).json()["jobs"][0]["message"]
+
+
+def test_the_pull_request_says_what_you_accepted(app, client, tmp_path):
+    make_repo(tmp_path / "repos")
+    enable(client, roles=("developer", "tester"))
+    run_id = repo_run(client, register(client, url=URL))
+    work(app, tmp_path, Runner(GOOD))
+    work(app, tmp_path, Runner("PROBLEMS:\n1. Maybe subtract.\nVERDICT: BLOCK"))
+    [review] = client.get(f"/runs/{run_id}", headers=DASH).json()["blocked_reviews"]
+    client.post(f"/runs/{run_id}/accept-review", headers=DASH, json={
+        "task_id": review["task_id"], "attempt": 1, "reason": "Adding is right, @octo `see` #12"})
+    work_id = client.get(f"/runs/{run_id}", headers=DASH).json()["tasks"][0]["task_id"]
+    with app.state.db.transaction() as conn:
+        task = leases.get_task(conn, work_id)
+        part = ReadyPart(task_id=task.task_id, run_id=run_id, topic="t", part="main", repo_name="demo",
+                         github="octo/demo", default_branch="main", branch="b", head_sha="0" * 40)
+        body = publish._body(conn, part, task)
+    assert "The tester blocked this work. The operator accepted it anyway: `Adding is right, @octo 'see' #12`" in body

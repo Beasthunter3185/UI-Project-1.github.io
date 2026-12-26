@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from .entities import Backend, Lease, Stage, Task, Verdict, WorkerNodeId
 from .file_scope import AllowedFiles
@@ -84,6 +84,12 @@ class RunCreate(Request):
 class UnblockRequest(Request):
     note: str = Field(default="", max_length=500)
     add_retries: int = Field(default=0, ge=0, le=10)
+
+
+class AcceptReview(Request):
+    task_id: str = Field(min_length=1, max_length=64)
+    attempt: int = Field(ge=1)  # The one that was read; a newer review is not accepted unseen.
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=10, max_length=300)]
 
 
 class RunIds(Request):

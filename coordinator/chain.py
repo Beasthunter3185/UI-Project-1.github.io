@@ -62,13 +62,15 @@ def next_role(task: Task) -> str | None:
     return next((r for r in ORDER[ORDER.index(task.role) + 1:] if r in wanted), None)
 
 
-def on_done(conn, task: Task) -> None:
-    """Call in the transaction that finished `task`; queues the next reviewer."""
+def on_done(conn, task: Task, accepted: bool = False) -> None:
+    """Call in the transaction that finished `task`; queues the next reviewer.
+
+    accepted: the operator overruled this review's BLOCK (overrides.py)."""
     follow = next_role(task)
     config = orchestration(conn, task.run_id)
     # PASS or WARN moves on; a task with no
-    # verdict reached REACH and counts as PASS. FAIL/BLOCK never get here.
-    if not follow or not config or task.verdict not in (None, Verdict.PASS, Verdict.WARN):
+    # verdict reached REACH and counts as PASS. FAIL never gets here, BLOCK only when accepted.
+    if not follow or not config or not (accepted or task.verdict in (None, Verdict.PASS, Verdict.WARN)):
         return
     # Both reviewers judge the developer's output; a rework FAIL goes to the developer.
     parent_id = task.parent_task_id if task.role == "tester" and task.parent_task_id \

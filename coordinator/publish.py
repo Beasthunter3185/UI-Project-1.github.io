@@ -8,7 +8,7 @@ commit can be asked for. Functions take a connection inside Database.transaction
 import time
 import uuid
 
-from . import db, gates, leases, removal, repos, runtime_keys
+from . import db, gates, leases, overrides, removal, repos, runtime_keys
 from .errors import LeaseError, NotFound
 from .loop_schema import DEFAULT_SUB_LOOP, ckpt_branch
 from .publish_models import Job, PublisherJob, PublisherResult, ReadyPart, github_name
@@ -176,8 +176,12 @@ def _body(conn, part: ReadyPart, task) -> str:
     checks = conn.execute("SELECT check_name, status FROM gate_results WHERE task_id = ? AND attempt = ? "
                           "ORDER BY gate_id", (task.task_id, task.attempt)).fetchall()
     lines = [f"Part `{part.part}` of agent run `{part.run_id}`, written by AI agents.", "",
-             "Checks on the agent's PC: " + ", ".join(f"{c['check_name']} {c['status']}" for c in checks) + ".",
-             "", "Please read the changes before you merge."]
+             "Checks on the agent's PC: " + ", ".join(f"{c['check_name']} {c['status']}" for c in checks) + "."]
+    for o in overrides.of_work(conn, task.task_id):
+        # As code, so that nothing in it can mention someone, link or hide text on GitHub.
+        lines += ["", f"The {o.role or 'reviewer'} blocked this work. The operator accepted it anyway: "
+                      f"`{o.reason.replace('`', chr(39))}`"]
+    lines += ["", "Please read the changes before you merge."]
     return "\n".join(lines)
 
 

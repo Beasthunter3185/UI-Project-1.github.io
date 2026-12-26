@@ -2,6 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
+Version 23 adds review_overrides (new table) and the review_blocked trigger (rebuild, as for 9).
 Version 22 adds baselines (schema_repos.sql, new table only).
 Version 21 adds repos.tools and runs.tools (tools.py; plain ADD COLUMNs).
 Version 20 adds enrollments and node_tokens (schema_enroll.sql) and nodes.load.
@@ -26,7 +27,7 @@ SCHEMATICS_PATH = Path(__file__).with_name("schema_schematics.sql")
 SOURCES_PATH = Path(__file__).with_name("schema_sources.sql")
 PUBLISH_PATH = Path(__file__).with_name("schema_publish.sql")
 ENROLL_PATH = Path(__file__).with_name("schema_enroll.sql")
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -100,10 +101,10 @@ FROM action_items_v8
 
 
 def _actions_need_rebuild(conn: sqlite3.Connection) -> bool:
-    """True while action_items still has the v8 CHECK list. Reads the real DDL, not user_version."""
+    """True while action_items still has an older CHECK list. Reads the real DDL, not user_version."""
     row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' "
                        "AND name = 'action_items'").fetchone()
-    return row is not None and "repo_setup_suggested" not in row[0]
+    return row is not None and "review_blocked" not in row[0]
 
 
 def _columns(conn: sqlite3.Connection, table: str) -> set[str]:

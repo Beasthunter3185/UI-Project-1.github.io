@@ -30,6 +30,11 @@ const Briefing = (() => {
     if (why) {
       const card = el("div", null, "card why " + why.tone);
       card.append(el("b", "Why it stopped"), el("p", why.text), el("p", why.next, "muted"));
+      for (const review of run.blocked_reviews || []) {
+        const accept = el("button", review.part === "main" ? "Accept anyway" : `Accept ${review.part} anyway (${review.role})`);
+        accept.onclick = () => AcceptReview.ask(run.run_id, review);
+        card.append(accept);
+      }
       out.append(card);
     }
     if (!items.length) return;
