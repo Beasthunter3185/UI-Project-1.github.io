@@ -15,7 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent
 PROXIED_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 # The only extra files served: fixed names, never built from the request path.
 ASSET_NAMES = ("dashboard.css", "icon.svg", "app.webmanifest", "core.js", "signin.js", "stage.js", "inspector.js", "stage-view.js", "models.js", "providers.js", "folders.js", "github.js", "tools.js", "presets.js", "hierarchy.js",
-               "deploy.js", "pairing.js", "nodes.js", "parts.js", "timeline.js", "code-files.js", "save-code.js", "runs.js", "cleanup.js", "plan-card.js", "approvals.js",
+               "deploy.js", "pairing.js", "nodes.js", "parts.js", "timeline.js", "code-files.js", "save-code.js", "runs.js", "cleanup.js", "story.js", "briefing.js", "plan-card.js", "approvals.js",
                "plan-models.js", "plan-sources.js", "plan-draft.js", "plan-chat.js", "map-model.js",
                "map-physics.js", "map-light.js", "map-draw.js", "map-sheet.js", "map-view.js", "shell.js")
 KINDS = {".css": "text/css", ".js": "application/javascript", ".svg": "image/svg+xml",

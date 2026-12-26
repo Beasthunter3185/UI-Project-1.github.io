@@ -2,6 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
+Version 22 adds baselines (schema_repos.sql, new table only).
 Version 21 adds repos.tools and runs.tools (tools.py; plain ADD COLUMNs).
 Version 20 adds enrollments and node_tokens (schema_enroll.sql) and nodes.load.
 Version 19 adds publish_jobs (schema_publish.sql, new table only).
@@ -25,7 +26,7 @@ SCHEMATICS_PATH = Path(__file__).with_name("schema_schematics.sql")
 SOURCES_PATH = Path(__file__).with_name("schema_sources.sql")
 PUBLISH_PATH = Path(__file__).with_name("schema_publish.sql")
 ENROLL_PATH = Path(__file__).with_name("schema_enroll.sql")
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {

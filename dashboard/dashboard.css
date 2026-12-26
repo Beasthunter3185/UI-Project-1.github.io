@@ -109,3 +109,10 @@ nav button[aria-selected=true] { color: var(--ink); font-weight: 600; border-top
   #mapSheet { left: auto; right: 16px; top: 16px; bottom: auto; width: 320px; max-height: calc(100% - 32px); border: 1px solid var(--line); border-radius: 4px; }
   #inspector { left: auto; right: 16px; top: 16px; bottom: auto; width: 288px; padding: 10px 14px 14px; border: 1px solid var(--line); border-radius: 4px; }
 }
+/* Run briefing: "why it stopped" and "before it starts" (briefing.js). Colours are the stage's own. */
+.why.fail { border-color: var(--blocked); } .why.warn { border-color: var(--gated); } .why p { margin: 4px 0 0; }
+.pre-row { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 2px 8px; padding: 4px 0; font-size: 13px; overflow-wrap: anywhere; } .pre-row small { grid-column: 2; }
+.pre-tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.pre-row.ok .pre-tag { color: var(--active); } .pre-row.warn .pre-tag { color: var(--gated); } .pre-row.fail .pre-tag { color: var(--blocked); }
+details.feedback { margin: 6px 0 0; border-top: 0; } .feedback > summary { min-height: 0; padding: 2px 0; font-weight: 400; font-size: 12px; color: var(--muted); }
+.feedback pre { max-height: 320px; overflow: auto; padding: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

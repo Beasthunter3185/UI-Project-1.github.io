@@ -67,6 +67,13 @@ class RepoTask:
             attempt=self.task.attempt, last_completed_stage=Stage.ISOLATE,
             next_action="write the change", branch=self.tree.branch, base_sha=base)
 
+    async def at_base(self) -> bool:
+        """True on a first try: the branch still sits on the commit it started from."""
+        return await asyncio.to_thread(self.tree.head) == self.tree.base_sha
+
+    async def describe_base(self) -> tuple[str, float | None]:
+        return await asyncio.to_thread(self.tree.describe, self.tree.base_sha)
+
     def _context(self) -> str:
         """The file list, plus the content of files the task names or this branch changed."""
         files, tree = self.tree.tracked(), self.tree

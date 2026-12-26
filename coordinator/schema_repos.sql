@@ -42,3 +42,17 @@ CREATE TRIGGER IF NOT EXISTS gate_results_no_delete BEFORE DELETE ON gate_result
 BEGIN
     SELECT RAISE(ABORT, 'gate results are append-only');
 END;
+
+-- Version 22: how the checks stand on the commit a run starts from, before any change. The
+-- worker reports it once per run and commit; the first report is final. Names and one short
+-- summary line only: never test output, so a private repo's code cannot end up here.
+CREATE TABLE IF NOT EXISTS baselines (
+    run_id       TEXT NOT NULL REFERENCES runs(run_id),
+    base_sha     TEXT NOT NULL,
+    node_id      TEXT NOT NULL,
+    subject      TEXT NOT NULL DEFAULT '',   -- first line of the commit message
+    committed_at REAL,
+    checks       TEXT NOT NULL,              -- JSON list of {name, status, failing[], summary}
+    reported_at  REAL NOT NULL,
+    PRIMARY KEY (run_id, base_sha)
+);

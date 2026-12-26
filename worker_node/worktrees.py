@@ -101,6 +101,12 @@ class Worktree:
         with self._lock:
             return commit_of(self.path, "HEAD")
 
+    def describe(self, sha: str) -> tuple[str, float | None]:
+        """The first line of a commit's message and when it was made."""
+        with self._lock:
+            stamp, _, subject = git(self.path, "log", "-1", "--format=%ct%x00%s", sha).partition("\0")
+        return subject.strip()[:300], float(stamp) if stamp.strip().isdigit() else None
+
     def diff(self, head: str) -> str:
         with self._lock:
             return git(self.path, "diff", "--no-ext-diff", "--no-textconv", "--no-color",

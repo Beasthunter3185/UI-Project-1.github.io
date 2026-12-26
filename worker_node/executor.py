@@ -11,7 +11,7 @@ from coordinator.prompting import NO_VERDICT, build_prompt, judge, verdict_quest
 from coordinator.role_models import is_cloud_model
 from coordinator.usage import Completion
 
-from . import listing, live_report, lookups, replies, tools
+from . import baseline, listing, live_report, lookups, replies, tools
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .jobs import Job, Jobs
@@ -128,6 +128,9 @@ class Executor:
         work, response = RepoTask(self.settings.repos_root, task, repo, payload), ""
         try:
             await self.client.progress(job.task_id, job.lease_id, await work.prepare())
+            if not payload.critique and task.failures == 0:  # A first try, before anything changes.
+                await baseline.report(work, self.client, job)
+                self.jobs.check(job)
             await self._advance(job, Stage.RUN)
             self.outbox.discard(task.task_id)
             prompt = build_prompt(await work.prompt(), payload.critique, False, "")

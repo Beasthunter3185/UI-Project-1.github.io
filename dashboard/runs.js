@@ -29,7 +29,8 @@ async function renderRuns() {
   $("runInfo").textContent = `${short(run.run_id)}, ${run.tasks.length} task(s), up to ${run.max_retries} retries`;
   $("runJson").href = `/api/runs/${encodeURIComponent(run.run_id)}`;
   if ($("p-dag").hidden) return;  // Outputs are downloaded only while they can be seen.
-  const signature = JSON.stringify([run.run_id, run.tasks.map((t) => [t.task_id, t.status, t.attempt, t.verdict, t.claimed_by]), run.artifacts.map((a) => a.sha256)]);
+  const signature = JSON.stringify([run.run_id, run.tasks.map((t) => [t.task_id, t.status, t.attempt, t.failures, t.verdict, t.claimed_by]), run.artifacts.map((a) => a.sha256)]);
+  await Briefing.show(run, signature).catch(() => {});  // Optional reads: never stops the timeline.
   if (drawn.timeline === signature) return;
   drawn.timeline = signature;
   await buildTimeline(run);

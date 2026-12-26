@@ -118,7 +118,12 @@ function entryCard(e, open) {
   if (e.final && e.art && e.task.claimed_at) head.append(el("span", `${Math.max(0, e.art.created_at - e.task.claimed_at).toFixed(1)}s`, "muted"));
   card.append(head);
   if (e.final && e.task.role === "developer" && e.task.payload && e.task.payload.critique) {
-    card.append(el("div", "Reviewer feedback behind this rework: " + e.task.payload.critique.slice(0, 600), "muted"));
+    // All of it, not the first lines: the failing test is usually at the end.
+    const why = fold(key + ":feedback", "feedback", false), text = e.task.payload.critique;
+    why.append(el("summary", "Feedback behind this rework: " + text.replace(/\s+/g, " ").slice(0, 140) + (text.length > 140 ? "…" : "")));
+    const pre = el("pre"); pre.textContent = text;
+    why.append(pre);
+    card.append(why);
   }
   const body = el("div", null, "body");
   if (e.result) {
@@ -133,7 +138,8 @@ function entryCard(e, open) {
 // One part: its newest attempt as a short list, earlier ones folded away.
 function partBox(run, part, alone) {
   const mine = timelineEntries.filter((e) => e.part === part.id);
-  const last = Math.max(1, ...mine.map((e) => e.cycle));
+  // Results alone undercount: an attempt that never got as far as a result still used a try.
+  const last = Math.max(1, ...mine.map((e) => e.cycle), ...Story.developers(part.tasks).map(Story.attempts));
   const box = fold(`${run}:${part.id}`, "part", alone || part.state !== "done");
   box.style.marginLeft = `${Math.min(part.depth, 4) * 16}px`;
   const head = el("summary");

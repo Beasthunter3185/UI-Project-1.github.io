@@ -257,3 +257,8 @@ Asked for by the operator on 2026-12-23. Propose a plan and wait for the go-ahea
 - Action items: `curl -s -H "Authorization: Bearer $DASHBOARD_AUTH_TOKEN" http://127.0.0.1:8000/action-items`
 - Service logs: `sudo journalctl -u agent-coordinator.service -n 80 --no-pager`
 
+
+## Preflight and Run Story (`docs/preflight.md`, schema v22)
+- `baselines` holds the start-commit check results (first report final; names/summary pass `runtime_keys.snippet`). Never block or cost a retry for a failing baseline. Workers report it only on a first, unreviewed attempt and ignore a 404.
+- `github_ref.py` is the only outbound call here: strict `https://github.com/o/n`, no token, short cache, `None` on any error.
+- `story.js` and `briefing.js` are optional reads: a failing fetch must never stop the timeline. Server text goes in with `textContent` only.

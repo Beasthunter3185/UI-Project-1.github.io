@@ -162,6 +162,16 @@ class CoordinatorClient:
             raise CoordinatorError(f"{path}: {exc!r}") from exc
         self._check(response, path)
 
+    async def report_baseline(self, task_id: str, lease_id: str, report) -> None:
+        """Optional, like usage: an older coordinator answers 404 and nothing is lost."""
+        path = f"/tasks/{task_id}/baseline"
+        try:
+            response = await self._http.post(path, json=report.model_dump(mode="json"))
+        except httpx.HTTPError as exc:
+            raise CoordinatorError(f"{path}: {exc!r}") from exc
+        if response.status_code != 404:
+            self._check(response, path)
+
     async def reply(self, task_id: str, lease_id: str, text: str, model: str,
                     truncated: bool) -> Task:
         body = ReplyRequest(node_id=self.node_id, lease_id=lease_id, text=text[:200_000],
