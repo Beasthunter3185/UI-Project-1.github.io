@@ -194,7 +194,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Plan tab: `plan-models.js`, `plan-sources.js`, `plan-draft.js`, `plan-chat.js` (loaded in that order). A poll must never redraw a plan form with unsaved changes (`PlanDraft.show`), and nothing there may approve a plan: that stays in Alerts.
 - **Folders** (`folders.js`, `save-code.js`, `code-files.js`): the browser's own folder picker (Chrome, Edge, https or localhost). A finished run without a repo is saved to a chosen folder or as a .zip; every path goes through `CodeFiles.safePath`, and existing files are replaced only after a question. The coordinator never learns the folder. In Deploy > GitHub the picker fills in the repo form from `.git/config`; never show or send what stands before `@` in an address.
 - DAG & Loops shows a run as parts (`parts.js`, pure) with earlier attempts folded; `openRows` keeps what the reader opened across polls.
-- `POST /nodes/{id}/remove` (offline or shut-out PCs only) shuts a PC out and hides it from `GET /nodes`; history stays and pairing again brings it back.
+- **Removing a PC** (`node_removal.py`, `dashboard/removed-pcs.js`): `POST /nodes/{id}/remove` shuts it out and hides it; refused while it is online, holds a lease, or an unfinished run is tied to it (`runs.repo_node_id`). `/restore` shows it again, still shut out; only a new pairing lets it work. Both need a passkey, never `_FREE`. Rows are never deleted. Every query that lists or counts PCs must skip `enroll.hidden`.
 - A null or missing `tokens_per_sec` is shown as "tok/s n/a", never 0. Cooldowns count from `now` in `GET /limits`.
 - Run bar: on phones two buttons; while BLOCKED, Unblock and Remove replace New run, and Stop joins them only while there is PC work to stop. "Stop PC work" turns compute off on every node; it does not stop cloud calls. To cancel one run, remove it.
 - **Removing runs** (`removal.py`, `dashboard/cleanup.js`, schema v15): `POST /runs/remove` and `/runs/restore` take `{run_ids}`. Removing sets `runs.removed_at`, releases leases and closes action items; it never deletes rows or files and never changes the stage. `GET /runs` hides removed runs unless `removed=true` (also `stage=`). Any new claim query must skip `removed_at`, and any new route that changes a run must call `removal.require_present`.
@@ -237,11 +237,7 @@ Asked for by the operator on 2026-12-23. Propose a plan and wait for the go-ahea
 Plans, what already exists and the open decisions are in `docs/next-features.md`. "Start step N" from the operator is the go-ahead for that step, with the defaults written there. One branch per step.
 
 **1. Remove a PC from the coordinator**
-- For PCs that are out of service. The operator needs a passkey, so never add the route to `_FREE` in `dashboard/signin.py`.
-- Hide, never delete: `tasks.claimed_by`, `leases` and `events` refer to `nodes`, and history must keep its names. Same pattern as `runs.removed_at`, with a "Removed PCs" list and restore.
-- Refuse while the PC is online, holds a lease, or holds the branches of an unfinished run (`runs.repo_node_id`); say which one.
-- Removing also withdraws access, for shared-token PCs too, so an old worker cannot put itself back. Only a newly approved pairing (or restore plus pairing) brings the name back.
-- A removed PC appears nowhere else: Stage, Nodes, pickers, "Needs you", capacity. Every new query that lists or counts PCs must skip it.
+- Built on branch `step-2-remove-pc`, waiting for the operator's test (`docs/next-features.md`, step 2).
 
 **2. Less clutter**
 - Limits are for display only. They never delete rows; the server keeps its own pruning.

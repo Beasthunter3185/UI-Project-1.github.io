@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from . import baseline, db, github_ref
+from . import baseline, db, enroll, github_ref
 from .entities import NODE_ONLINE_TTL_SECONDS
 
 Level = Literal["ok", "warn", "fail", "info"]
@@ -40,7 +40,7 @@ def facts(conn, run_id: str) -> dict | None:
         (time.time() - NODE_ONLINE_TTL_SECONDS,)).fetchone()
     started = conn.execute("SELECT base_sha FROM tasks WHERE run_id = ? AND base_sha IS NOT NULL LIMIT 1",
                            (run_id,)).fetchone()
-    return {"run": dict(run), "repo": dict(repo), "node": node and dict(node), "ready": ready is not None,
+    return {"run": dict(run), "repo": dict(repo), "node": node and dict(node), "removed": bool(node) and node["node_id"] in enroll.hidden(conn), "ready": ready is not None,
             "base": started and started["base_sha"], "baseline": baseline.read(conn, run_id)}
 
 
@@ -67,6 +67,9 @@ def _pc(f: dict) -> PreflightItem:
                                  detail="Turn compute on for a PC that has the developer role approved.")
         return PreflightItem(id="pc", level="info", title=f"Waiting for a PC that has the folder {folder}",
                              detail="A repo run goes to a PC whose repos folder contains it, and stays there.")
+    if f.get("removed"):
+        return PreflightItem(id="pc", level="fail", title=f"{node['node_id']} was removed",
+                             detail="This run's branches are on that PC. Restore it under Nodes and pair it again, or remove this run.")
     if node["last_seen"] < time.time() - NODE_ONLINE_TTL_SECONDS:
         return PreflightItem(id="pc", level="fail", title=f"{node['node_id']} is offline",
                              detail="This run stays on the PC that started it. Open the worker on that PC.")

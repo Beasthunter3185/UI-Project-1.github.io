@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request, Response
 
-from .. import enroll
+from .. import enroll, node_removal
 from ..enroll import Approval, EnrollRequest, EnrollStatus, Pending
 from .common import DASHBOARD, tx
 from .nodes import _external
@@ -58,5 +58,25 @@ def withdraw(node_id: str, request: Request):
 @router.post("/nodes/{node_id}/remove", status_code=204, dependencies=DASHBOARD)
 def remove(node_id: str, request: Request):
     with tx(request) as conn:
-        enroll.remove(conn, _external(node_id))
+        node_removal.remove(conn, _external(node_id))
+    return Response(status_code=204)
+
+
+@router.get("/nodes/removed", response_model=list[node_removal.RemovedNode], dependencies=DASHBOARD)
+def removed(request: Request):
+    with tx(request) as conn:
+        return node_removal.removed(conn)
+
+
+@router.get("/nodes/{node_id}/removal", response_model=node_removal.Removal, dependencies=DASHBOARD)
+def before_removal(node_id: str, request: Request):
+    """Whether this PC can be removed, and what would be left on it."""
+    with tx(request) as conn:
+        return node_removal.ask(conn, _external(node_id))
+
+
+@router.post("/nodes/{node_id}/restore", status_code=204, dependencies=DASHBOARD)
+def restore(node_id: str, request: Request):
+    with tx(request) as conn:
+        node_removal.restore(conn, _external(node_id))
     return Response(status_code=204)

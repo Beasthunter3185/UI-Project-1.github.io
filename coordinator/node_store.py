@@ -27,13 +27,13 @@ def get_node(conn: sqlite3.Connection, node_id: str) -> Node:
 def list_nodes(conn: sqlite3.Connection) -> list[NodeStatus]:
     cutoff = time.time() - NODE_ONLINE_TTL_SECONDS
     # Lazy: enroll builds on leases, which builds on this module.
-    from .enroll import access
-    tokens = access(conn)
+    from .enroll import access, hidden
+    tokens, gone = access(conn), hidden(conn)
     return [NodeStatus(**_node(conn, row).model_dump(), online=row["last_seen"] > cutoff,
                        access=tokens.get(row["node_id"], "shared"),
                        load=node_load.read(row["load"]) if row["last_seen"] > cutoff else None)
             for row in db.node_rows(conn) if row["node_id"] != routing.CLOUD_NODE
-            and tokens.get(row["node_id"]) != "removed"]
+            and row["node_id"] not in gone]
 
 
 def gpu_vram(hardware: dict) -> int | None:

@@ -56,6 +56,7 @@
     box.append(el("b", `${p.node_id} asks to join`), el("small", `${hardwareText(p.hardware)}. From ${p.address || "an unknown address"}.`), code,
       el("p", "Let it join only if that PC's screen shows the same code.", "muted"));
     if (p.replaces) box.append(el("p", `A PC named ${p.node_id} exists. This one takes its place and the old one is shut out.`, "err"));
+    if (p.returns) box.append(el("p", `${p.node_id} was removed earlier. Letting it join brings it back.`, "muted"));
     box.append(el("p", "Work it may do:", "muted"), roles, buttons);
     return box;
   }
@@ -76,9 +77,7 @@
     buttons.append(save); if (n.access !== "withdrawn") buttons.append(out);
     if (!n.online || n.access === "withdrawn") {
       const gone = el("button", "Remove");
-      gone.onclick = () => {
-        if (confirm(`Remove ${n.id} from the list? It is also shut out. Its history is kept, and it can ask to join again.`)) act(gone, () => api(`${path}/remove`, { method: "POST" }));
-      };
+      gone.onclick = () => RemovedPcs.remove(n.id);
       buttons.append(gone);
     }
     box.append(el("summary", "Roles and access"), roles, buttons);

@@ -16,9 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from . import db, leases
 from .errors import LeaseError, NotFound
 from .names import Roles
-from .models import NODE_ONLINE_TTL_SECONDS, WorkerNodeId
+from .models import WorkerNodeId
 
 EXPIRE_SECONDS, MAX_OPEN = 900, 5
+REMOVED = "removed:"  # Starts the token hash of a removed PC. No token hashes to it (node_removal.py).
 _ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # No 0/O or 1/I/L.
 NodeName = Annotated[WorkerNodeId, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
 
@@ -51,6 +52,7 @@ class Pending(BaseModel):
     address: str | None
     created_at: float
     replaces: bool  # A PC with this name exists; approving gives its place to this one.
+    returns: bool = False  # That PC was removed, so this only brings it back.
 
 
 class Approval(BaseModel):
@@ -113,10 +115,12 @@ def status(conn, request_id: str) -> EnrollStatus:
 
 def pending(conn) -> list[Pending]:
     _expire(conn)
+    gone = hidden(conn)
     rows = conn.execute("SELECT * FROM enrollments WHERE status = 'pending' ORDER BY created_at").fetchall()
     return [Pending(**{**dict(r), "hardware": json.loads(r["hardware"])},
                     code=pairing_code(r["request_id"], r["token_hash"]),
-                    replaces=db.node_row(conn, r["node_id"]) is not None) for r in rows]
+                    replaces=db.node_row(conn, r["node_id"]) is not None and r["node_id"] not in gone,
+                    returns=r["node_id"] in gone) for r in rows]
 
 
 def _decide(conn, request_id: str, outcome: str):
@@ -155,26 +159,16 @@ def withdraw(conn, node_id: str) -> None:
     db.add_event(conn, "node.withdrawn", node_id=node_id)
 
 
-def remove(conn, node_id: str) -> None:
-    """Shut a PC out and hide it. Its history stays; joining again brings it back."""
-    row = db.node_row(conn, node_id)
-    if row is None:
-        raise leases.NotFound("unknown node")
-    if (access(conn).get(node_id) not in ("withdrawn", "removed")
-            and row["last_seen"] > time.time() - NODE_ONLINE_TTL_SECONDS):
-        raise leases.LeaseError("this PC is online; shut it out or close its worker first")
-    withdraw(conn, node_id)
-    # No token hashes to this, so it opens nothing; the prefix is what hides the node.
-    conn.execute("UPDATE node_tokens SET token_hash = ? WHERE node_id = ?",
-                 ("removed:" + uuid.uuid4().hex, node_id))
-    db.add_event(conn, "node.removed", node_id=node_id)
-
-
 def access(conn) -> dict[str, str]:
     """node_id -> own, withdrawn or removed. A node that is missing here uses the shared token."""
-    return {r["node_id"]: ("removed" if r["token_hash"].startswith("removed:") else
+    return {r["node_id"]: ("removed" if r["token_hash"].startswith(REMOVED) else
                            "withdrawn" if r["revoked_at"] else "own")
             for r in conn.execute("SELECT node_id, token_hash, revoked_at FROM node_tokens")}
+
+
+def hidden(conn) -> set[str]:
+    """Removed PCs. Everything that lists or counts PCs must leave these out."""
+    return {node_id for node_id, how in access(conn).items() if how == "removed"}
 
 
 def node_of(conn, token: str) -> str | None:

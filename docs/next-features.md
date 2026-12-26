@@ -1,14 +1,14 @@
 # Next features, ready to start
 
 Plans for the four "Next Objectives" in `CLAUDE.md`, checked against the code on 2026-12-26, after step 1 (schema v23).
-**Step 1 is built and waits for your test. The others are plans.** Each step gets its own branch, so you can try it, debug it and accept it
+**Steps that say "built" wait for your test; the others are plans.** Each step gets its own branch, so you can try it, debug it and accept it
 before the next one starts.
 
 | Step | Feature | Size | Start it by saying |
 |---|---|---|---|
 | 0 | Try the combined version | testing only | "Step 0: here is what I found" |
 | 1 | Reviews that block over a guess | built | "Step 1: here is what I found" |
-| 2 | Remove a PC, finished properly | small | "Start step 2" |
+| 2 | Remove a PC, finished properly | built | "Step 2: here is what I found" |
 | 3 | Less clutter | medium | "Start step 3" |
 | 4a | Plan tab: versions, copy, restore | medium | "Start step 4a" |
 | 4b | Plan tab: guided steps | medium | "Start step 4b" |
@@ -20,7 +20,6 @@ example "Start step 3, but show 20 finished runs".
 
 | Decision | Default | Other choice |
 |---|---|---|
-| 2a. A PC with an unfinished run | cannot be removed until the run is finished or removed | offer to remove both at once |
 | 3a. Limits for the lists | the same on all devices | per device |
 | 3b. "Needs you" and "Closed" about the same thing | one line | two lines, as today |
 | 4a-1. Unsaved plan edits | survive a reload, gone when the tab closes | stay on that device until saved |
@@ -79,38 +78,8 @@ gave no clear verdict cannot be accepted, because no reviewer judged the work.
 
 ## Step 2. Remove a PC, finished properly
 
-**Already there:** **Remove** under a PC that is offline or shut out. It withdraws access (shared token too), hides the
-PC, keeps its history and needs a passkey. A removed PC has compute off, so work is never offered to it.
-
-**Missing (tested):** a PC can be removed while an unfinished repo run is tied to it, and that run then waits for good.
-There is no list of removed PCs and no way back except pairing again. The tools list still names removed PCs.
-
-**You get:** a refusal that names the runs in the way, a **Removed PCs** list with **Restore**, and removed PCs gone from
-every other screen.
-
-**Build:**
-
-| Part | Change |
-|---|---|
-| `coordinator/enroll.py` | `remove` first lets old leases expire, then refuses if the PC holds a lease or a run that is not completed and not removed has it as `repo_node_id`. The message names up to 3 runs and counts the rest. A BLOCKED run counts as unfinished. New `restore` and `removed`. |
-| `coordinator/routes/enroll.py` | `GET /nodes/removed` and `POST /nodes/{id}/restore`. Restore turns the removed mark back into "shut out"; the PC works again only after a new pairing. Roles are kept as a suggestion, compute stays off. |
-| `coordinator/tools.py` | `offered` skips removed PCs, through one shared helper that later queries use too. |
-| `coordinator/preflight.py` | A run tied to a PC that was removed earlier says so, instead of "offline". |
-| Action items | Removing closes the "went offline" items of tasks that this PC dropped (`tasks.dropped_by`). |
-| `dashboard/pairing.js` | The refusal in plain words, the Removed PCs list (loaded only when opened), and a better text when a removed PC asks to join again: it says "takes its place" today. |
-
-**Watch out for:**
-- Finished work that is not on GitHub yet lies in the repo folder of the PC that did it. The question before removing
-  names that work. It does not refuse: you may not want to publish it.
-- No database change. `restore` and `remove` stay out of `_FREE`, so both need the passkey.
-- Nothing is deleted: runs, leases and events keep the PC's name.
-
-**Tests:** refused for a lease, a running run and a blocked run; allowed once that run is finished or removed; restore gives
-"shut out" and an old token still gets 403; pairing after restore works; a removed PC appears in no other reply;
-`GET /nodes/removed` works with the dashboard token only.
-
-**Your decisions (default first):**
-- **2a.** A tied run blocks removal; you remove or finish that run first. *Or offer to remove both at once.*
+**Built, not yet tried by you.** Branch `step-2-remove-pc`, on top of step 1. How it works: "Taking a PC out of service" in
+`docs/worker-app.md`. No database change.
 
 **Try it:**
 - [ ] Remove an old PC: gone from Stage, Nodes and the tools list, but old runs still name it.

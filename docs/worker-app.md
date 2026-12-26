@@ -67,3 +67,13 @@ and the settings stay. Removing it is done in Windows' list of apps.
 - The worker starts when you sign in to Windows, not before.
 - It runs under your account, not under a separate limited one.
 - The coordinator itself is not in the setup.
+
+## Taking a PC out of service
+
+Close its worker, then press **Remove** under the PC in **Nodes & Tok/s** (Roles and access). The PC is shut out and
+hidden, and its history keeps its name. It is refused while the PC is online, holds a task, or an unfinished repo run can
+only go on there; the message names those runs. If finished work in its repo folder was not published from here, the
+question says so.
+
+**Removed PCs** below the list shows what was removed. **Restore** lists a PC again, still shut out: it works again once
+it has asked to join and you let it. Behind sign-in, both need your passkey.

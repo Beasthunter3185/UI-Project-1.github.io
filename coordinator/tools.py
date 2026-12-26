@@ -29,8 +29,12 @@ class Tool(_Reported):
 
 
 def offered(conn) -> list[Tool]:
+    from .enroll import hidden  # Lazy: enroll builds on leases.
+    gone = hidden(conn)
     found: dict[str, Tool] = {}
     for row in conn.execute("SELECT node_id, hardware FROM nodes ORDER BY node_id").fetchall():
+        if row["node_id"] in gone:
+            continue
         told = json.loads(row["hardware"]).get("tools")
         for raw in told[:50] if isinstance(told, list) else []:
             try:
