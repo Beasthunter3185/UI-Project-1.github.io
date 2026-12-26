@@ -10,7 +10,7 @@ from coordinator.models import ListingJob, ReviewInput, Stage, Task, Verdict
 from coordinator.prompting import build_prompt, judge
 from coordinator.role_models import is_cloud_model
 
-from . import listing, replies
+from . import context, listing, replies
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .jobs import Job, Jobs
@@ -70,6 +70,9 @@ class Executor:
 
     async def _answer(self, job: Job, task: Task, prompt: str, model: str, *question) -> str:
         """_generate, but an answer survives a lost connection. question: what must be unchanged."""
+        problem = context.overflow(self.settings.num_ctx, prompt)
+        if problem:  # Not refused: an older run may still get something useful. Logged to trace.
+            log.warning("task %s: %s", task.task_id, problem)
         return await self.answers.get(job, key(task.failures, model, *question),
                                       lambda check: self._generate(job, prompt, model, check))
 
@@ -118,7 +121,7 @@ class Executor:
         await self._advance(job, Stage.ISOLATE)
         payload = TaskPayload.model_validate(task.payload)
         model = self.choose_model(payload)
-        work = RepoTask(self.settings.repos_root, task, repo, payload)
+        work = RepoTask(self.settings.repos_root, task, repo, payload, self.settings.num_ctx)
         try:
             await self.client.progress(job.task_id, job.lease_id, await work.prepare())
             await self._advance(job, Stage.RUN)

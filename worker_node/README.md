@@ -19,6 +19,7 @@ worker cannot connect.
 | `NODE_ID` | yes | | Unique per PC: letters, digits, `.`, `_`, `-` |
 | `OLLAMA_URL` | no | `http://127.0.0.1:11434` | Local Ollama server |
 | `OLLAMA_MODEL` | no | `llama3.2` | Used when a task names no model |
+| `OLLAMA_NUM_CTX` | no | `16384` | Tokens Ollama reads per request. `0` leaves it to Ollama. See "Context window" |
 | `WORKER_BACKEND` | no | `ollama` | Backend name reported to the coordinator |
 | `HEARTBEAT_SECONDS` | no | `20` | Must be shorter than the lease TTL |
 | `LEASE_TTL_SECONDS` | no | `60` | At most 60 |
@@ -40,6 +41,20 @@ $env:NODE_ID = "desktop-pc"
 $env:OLLAMA_URL = "http://127.0.0.1:11434"
 python -m worker_node
 ```
+
+## Context window
+
+Ollama reads only a fixed number of tokens per request (its *context window*). Unless told
+otherwise it uses 4,096 tokens on graphics cards under 24 GB, and when a prompt is longer it
+silently drops the **start**, which is where the task and the answer format are. The worker
+therefore sends `num_ctx` with every request (`OLLAMA_NUM_CTX`, default 16,384) and, for repo
+tasks, shows only as many files as fit after the task text, keeping a quarter of the window
+(at least 2,048 tokens) for the answer. A prompt that still looks too long is logged as a warning.
+
+A bigger window uses more graphics memory. 16,384 suits an 8B model on a 16 GB card. On a
+20 GB card with a small model you can try `32768`; if Ollama starts using the CPU
+(`ollama ps` shows less than 100% GPU), go back down. `python -m worker_node.preflight`
+checks the setting. With the worker app, put `"num_ctx": "32768"` in its `settings.json`.
 
 ## Tasks and results
 

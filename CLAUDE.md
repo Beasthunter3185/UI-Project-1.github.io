@@ -38,6 +38,11 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `reassign.py`: after 10 minutes without a usable PC a queued PC task moves down its own model list through `hierarchy.step`, at no retry cost. Repo development never leaves a PC. A repo run changes PC only while none of its repo tasks is done.
 - Only worker restarts count as crashes (`tasks.drops`), and they delay a task but never fail it. `not_before` applies to PC claims too.
 
+## Preflight, Context Window, Run Story (`docs/preflight-and-run-story.md`)
+- `worker_node/preflight.py` and `coordinator/preflight.py` are read-only: never register a node, toggle compute or change a setting. They print names and plain reasons, never a token, key or setting value. Shared shape and printing: `coordinator/checkup.py`.
+- The worker sends `options.num_ctx` (`OLLAMA_NUM_CTX`, default 16,384, 0 = none) on every Ollama request, always the same value so Ollama does not reload the model. Repo prompts fit file contents into the room left after the task text (`worker_node/context.py`); the task is never the part that is cut.
+- `run_story.py` builds the story from `events`, `tasks` and `token_usage` only: no table of its own. Reasons are untrusted text: one line, <=300 chars; `summary.md` goes through `reports._cell`, the dashboard through `textContent`. A new event type that matters to a run should get a line in `_Teller.tell`.
+
 ## Auth
 - Two Bearer tokens that must differ: `WORKER_AUTH_TOKEN`, `DASHBOARD_AUTH_TOKEN`. Never log them.
 - A paired PC has its own worker token, valid for that PC only (`enroll.py`). `WORKER_AUTH_TOKEN=off` closes the shared one.

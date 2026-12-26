@@ -5,7 +5,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
-from . import artifacts, db
+from . import artifacts, db, run_story
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +39,14 @@ def _unblocks(conn, run_id: str) -> list[dict]:
         "AND json_extract(data, '$.run_id') = ? ORDER BY id", (run_id,))]
 
 
+def _story(conn, run_id: str) -> list[str]:
+    story = run_story.tell(conn, run_id)
+    marks = {"ok": "done", "info": "", "warn": "warning", "fail": "problem"}
+    head = [_cell(story.headline)] + ([f"Next: {_cell(story.next_step)}"] if story.next_step else [])
+    return [*head, "", *_table(["Time", "Who", "What", ""],
+                               [[_time(s.at), s.who, s.what, marks[s.tone]] for s in story.steps])]
+
+
 def render_summary(conn, run) -> str:
     run_id = run["run_id"]
     tasks = db.task_rows_for_run(conn, run_id)
@@ -50,6 +58,7 @@ def render_summary(conn, run) -> str:
     fields += [("created", _time(run["created_at"])), ("updated", _time(run["updated_at"]))]
     lines = [f"# {_cell(run['topic'])}", "",
              *_table(["Field", "Value"], [list(f) for f in fields]),
+             "", "## Run story", "", *_story(conn, run_id),
              "", "## Tasks", "",
              *_table(["Task", "Role", "Topic", "Status", "Verdict", "Attempts", "Failures", "Backend",
                       "Model"],

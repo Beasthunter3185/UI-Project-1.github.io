@@ -33,7 +33,11 @@ class Runner(Protocol):
 
 
 class OllamaRunner:
-    def __init__(self, base_url: str):
+    def __init__(self, base_url: str, num_ctx: int | None = None):
+        # Sent as options.num_ctx on every request; without it Ollama may use 4,096 tokens and
+        # silently drop the start of a longer prompt (context.py). None leaves it to Ollama.
+        # The same value every time, so Ollama does not reload the model between requests.
+        self.num_ctx = num_ctx or None
         # The long read timeout covers cold model loads; lease checks cancel sooner.
         # trust_env=False keeps prompts away from any system HTTP proxy.
         self._http = httpx.AsyncClient(
@@ -61,6 +65,8 @@ class OllamaRunner:
     async def generate(self, prompt: str, model: str, check: Callable[[], None]) -> str:
         parts: list[str] = []
         body = {"model": model, "prompt": prompt, "stream": True}
+        if self.num_ctx:
+            body["options"] = {"num_ctx": self.num_ctx}
         started = time.monotonic()  # Only used if Ollama does not time the generation.
         try:
             # Leaving this block (including by cancellation) closes the connection,

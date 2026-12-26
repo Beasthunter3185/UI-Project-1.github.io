@@ -25,7 +25,7 @@ def main() -> None:
             print(f"config error: {name} {error['msg']}".replace("  ", " "), file=sys.stderr)
         sys.exit(2)
 
-    agent = Agent(settings, OllamaRunner(str(settings.ollama_url)))
+    agent = Agent(settings, OllamaRunner(str(settings.ollama_url), settings.num_ctx))
     try:
         asyncio.run(agent.run())
     except* KeyboardInterrupt:
