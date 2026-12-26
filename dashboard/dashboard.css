@@ -96,3 +96,4 @@ nav button[aria-selected=true] { color: var(--ink); font-weight: 600; border-top
   #stageBox { height: 78%; }
   #inspector { left: auto; right: 16px; top: 16px; bottom: auto; width: 288px; padding: 10px 14px 14px; border: 1px solid var(--line); border-radius: 4px; }
 }
+.story { margin: 6px 0; padding-left: 20px; font-size: 13px; } .story li { margin: 2px 0; } .story-fail { color: var(--blocked); } .story-warn { color: var(--gated); }

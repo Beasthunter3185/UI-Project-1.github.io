@@ -34,6 +34,26 @@ function renderChain(run) {
   renderIf("chain", rows, () => $("chainList").replaceChildren(...(rows.length ? rows.map((r) => row(...r)) : [el("p", "No tasks yet.", "muted")])));
 }
 
+// The run story (GET /runs/{id}/story): the headline, what to do next, and every step in order.
+async function renderStory(run) {
+  const signature = JSON.stringify([run.run_id, run.updated_at, run.stage]);
+  if (drawn.story === signature) return;
+  drawn.story = signature;
+  let story;
+  try { story = await api(`/runs/${encodeURIComponent(run.run_id)}/story`); }
+  catch (e) { drawn.story = null; $("storyHead").textContent = "The story is not available (is the coordinator updated?)."; return; }
+  const head = $("storyHead");
+  head.replaceChildren(el("b", story.headline, story.stopped_at ? "failed" : ""));
+  if (story.next_step) head.append(el("br"), el("span", story.next_step, "muted"));
+  const marks = { ok: "done", warn: "warning", fail: "problem", info: "" };
+  $("storyList").replaceChildren(...story.steps.map((s) => {
+    const li = el("li", null, `story-${s.tone}`);
+    li.append(el("small", `${new Date(s.at * 1000).toLocaleTimeString()} ${s.who}: `), el("span", s.what));
+    if (marks[s.tone]) li.title = marks[s.tone];
+    return li;
+  }));
+}
+
 async function renderRuns() {
   renderRunList();
   renderSubLoops();
@@ -45,6 +65,7 @@ async function renderRuns() {
   $("runJson").href = `/api/runs/${encodeURIComponent(run.run_id)}`;
   renderChain(run);
   if ($("p-dag").hidden) return;  // Outputs are downloaded only while they can be seen.
+  await renderStory(run);
   const signature = JSON.stringify([run.run_id, run.tasks.map((t) => [t.task_id, t.status, t.attempt, t.verdict]), run.artifacts.map((a) => a.sha256)]);
   if (drawn.timeline === signature) return;
   drawn.timeline = signature;
