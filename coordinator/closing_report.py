@@ -93,13 +93,12 @@ def _checks(conn, work: list) -> list[str]:
     return lines
 
 
-def _model(conn, task) -> str:
-    """The model that really answered, if the worker said so: a task without one used the PC's default."""
-    used = conn.execute("SELECT model FROM token_usage WHERE task_id = ? AND attempt = ?", (task["task_id"], task["attempt"])).fetchone()
-    return task["model"] or (used and used["model"]) or "default model"
+def _model(conn, root: Path, task) -> str:
+    """The model that really answered: only the saved answer names it when a PC used its default."""
+    return _line(task["model"] or handoff_notes.saved(conn, root, task["run_id"], task["task_id"], "model") or "default model", 100)
 
 
-def _reviews(conn, run_id: str) -> tuple[list[str], int]:
+def _reviews(conn, root: Path, run_id: str) -> tuple[list[str], int]:
     taken = {(o.task_id, o.attempt): o.reason for o in overrides.accepted(conn, run_id)}
     lines, overruled = [], 0
     for r in db.task_rows_for_run(conn, run_id):
@@ -108,7 +107,7 @@ def _reviews(conn, run_id: str) -> tuple[list[str], int]:
             continue
         part = f" on {payload['sub_loop_id']}" if payload.get("sub_loop_id") else ""
         words = {Verdict.PASS: "passed it", Verdict.WARN: "passed it with a warning"}.get(r["verdict"], f"said {r['verdict']}")
-        text = f"{r['role'] or 'reviewer'}{part}: {words} ({_model(conn, r)})"
+        text = f"{r['role'] or 'reviewer'}{part}: {words} ({_model(conn, root, r)})"
         if (r["task_id"], r["attempt"]) in taken:
             overruled += 1
             text += f"; you accepted the work anyway: {_line(taken[r['task_id'], r['attempt']], 200)}"
@@ -122,7 +121,7 @@ def write(conn, root: Path, run_id: str) -> Report | None:
     if run["status"] != "completed":
         return None
     work = final_work(conn, run_id)
-    checks, (reviews, overruled) = _checks(conn, work), _reviews(conn, run_id)
+    checks, (reviews, overruled) = _checks(conn, work), _reviews(conn, root, run_id)
     untested = ["Nobody started the program and used it. Try the thing you asked for yourself."]
     if not checks:
         untested.append("No automatic check ran." if run["repo_id"] is None else "No check result is on record.")

@@ -37,6 +37,7 @@ def test_the_report_comes_from_the_records(env, tmp_path):
     assert "pytest passed" in said["Checks"] and "tester: passed it" in said["Reviews"]
     assert "passed it with a warning" in said["Reviews"]
     assert "Nobody started the program" in said["Not tested"]
+    assert "default model" not in said["Reviews"], said["Reviews"]  # The saved answer names it.
     assert "Failed before this run, passes now: pytest" in said["Checks"] and "pytest" not in said["Not tested"]
     start = next(i for i in get(client, f"/runs/{run_id}/preflight") if i["id"] == "tests:pytest")
     assert start["level"] == "ok" and "passes now" in start["title"]

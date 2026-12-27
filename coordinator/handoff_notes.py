@@ -45,7 +45,12 @@ def problems(critique: str) -> str:
 
 
 def _answer(conn, root: Path, run_id: str, task_id: str) -> str | None:
-    """A task's latest saved answer, hash-checked. None if it never reached this machine."""
+    """A task's latest saved answer. None if it never reached this machine."""
+    return saved(conn, root, run_id, task_id, "response")
+
+
+def saved(conn, root: Path, run_id: str, task_id: str, field: str) -> str | None:
+    """One field of a task's latest saved answer, hash-checked. None if it never reached this machine."""
     row = db.find_artifact(conn, run_id, task_id, "output", f"{task_id}.json")
     if not row:
         return None
@@ -53,7 +58,8 @@ def _answer(conn, root: Path, run_id: str, task_id: str) -> str | None:
         data = artifacts.resolve_inside(root, row["rel_path"]).read_bytes()
         if artifacts.sha256(data) != row["sha256"]:
             return None
-        return str(json.loads(data)["response"])
+        value = json.loads(data)[field]
+        return None if value is None else str(value)
     except (OSError, ValueError, KeyError, TypeError, artifacts.UnsafePath):
         return None
 
