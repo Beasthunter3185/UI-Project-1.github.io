@@ -1,4 +1,4 @@
-// Plan tab: keeps unsaved edits, and which plan was open, over a reload of the page. In this browser
+// Build tab, plans: keeps unsaved edits, and which plan was open, over a reload of the page. In this browser
 // tab only (sessionStorage): a plan can be about a private repo, so it is gone when the tab closes.
 (function (root) {
   const KEY = "acc.plan.";

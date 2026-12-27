@@ -1,4 +1,4 @@
-// Plan tab: the list of plans and the chat of the open one. plan-draft.js edits the plan itself.
+// Build tab, plans: the list of plans and the chat of the open one. plan-draft.js edits the plan itself.
 // Asking a model only ever adds text or a new plan version; nothing runs before Alerts.
 (function (root) {
   const LOCAL = "ollama";
@@ -45,7 +45,10 @@
   }
 
   const STATUS = { open: "Being planned", frozen: "Checked, not handed off", handed_off: "Handed off", archived: "Archived" };
-  const pure = { problem, unanswered, turn, STATUS };
+  // What to press next, for the list of plans.
+  const nextOf = (p) => ({ open: p.latest_version ? "Next: open it and check the plan" : "Next: open it and write the plan",
+    frozen: "Next: open it and hand it off", handed_off: "Approve it in Alerts if it still waits there" })[p.status] || "";
+  const pure = { nextOf, problem, unanswered, turn, STATUS };
   if (typeof module !== "undefined" && module.exports) { module.exports = pure; return; }
 
   // --- page ---------------------------------------------------------------------
@@ -56,17 +59,17 @@
 
   function drawHome(plans) {
     renderIf("planRepos", repos, () => {
-      const select = $("planRepo"), before = select.value;
+      const select = $("buildRepo"), before = select.value;
       select.replaceChildren(new Option("no repo, text only", ""), ...repos.map((r) => new Option(r.name, r.repo_id)));
       select.value = repoOf(before) ? before : "";
       showPrivacy();
     });
+    Build.show(repos);
     renderIf("plans", [plans, repos], () => {
       const shown = plans.filter((p) => p.status !== "archived");
       $("planList").replaceChildren(...shown.map((p) => {
         const pick = el("button", null, "pick"), repo = repoOf(p.repo_id);
-        pick.append(row(p.title, repo ? repo.name : "no repo", STATUS[p.status],
-          p.latest_version ? "version " + p.latest_version : "no plan written yet"));
+        pick.append(row(p.title, `${repo ? repo.name : "no repo"}, ${p.latest_version ? "version " + p.latest_version : "no plan written yet"}`, STATUS[p.status], nextOf(p)));
         pick.onclick = () => openPlan(p.session_id);
         return pick;
       }));
@@ -75,7 +78,7 @@
   }
 
   function showPrivacy() {
-    const repo = repoOf($("planRepo").value);
+    const repo = repoOf($("buildRepo").value);
     $("planCloudRow").hidden = !repo || repo.allow_cloud_review;  // Nothing to decide otherwise.
     say("planPrivacy", PlanSources.privacy(repo ? [{ ...repo, allow_cloud: $("planCloud").checked }] : []));
   }
@@ -117,7 +120,7 @@
   async function loadPlan() {
     $("planHome").hidden = !!openId; $("planOpen").hidden = !openId;
     const id = openId;
-    await PlanModels.load();  // Also gives the checks a part may ask for. Shows its own errors.
+    await Promise.all([ModelLists.load(), Settings.readKeys()]);  // Also gives the checks a part may ask for. Shows its own errors.
     try {
       if (!id) {
         const [plans, found] = await Promise.all([api("/schematics?limit=200&archived=false"), api("/repos")]);
@@ -132,18 +135,18 @@
       drawOpen();
     } catch (err) {
       if (id && /^404/.test(err.message)) { openId = null; PlanKeep.setOpen(null); return loadPlan(); }  // Kept from another coordinator.
-      say(id ? "planErr" : "planHomeErr", /^404/.test(err.message) && !id ? "Planning needs the updated coordinator." : problem(err));
+      say(id ? "planErr" : "buildErr", /^404/.test(err.message) && !id ? "Planning needs the updated coordinator." : problem(err));
     }
   }
 
   function openPlan(id) {
     if (id !== openId && !PlanDraft.leave()) return;
     openId = id; session = null; PlanKeep.setOpen(id);
-    for (const box of ["planErr", "planHomeErr", "planName", "planInfo"]) say(box, "");
+    for (const box of ["planErr", "buildErr", "planName", "planInfo"]) say(box, "");
     $("planText").value = "";
     for (const box of ["planChat", "planDraft", "planSources"]) $(box).replaceChildren();
     drawn.planHead = drawn.planChat = drawn.planSources = null;
-    $("p-plan").scrollTop = 0; PlanSteps.refresh();
+    $("p-build").scrollTop = 0; PlanSteps.refresh();
     return loadPlan();
   }
 
@@ -165,18 +168,19 @@
     await post(path + "/generate", { mode });
   });
 
-  $("planRepo").onchange = $("planCloud").onchange = showPrivacy;
+  $("buildRepo").onchange = () => { showPrivacy(); Build.show(repos); }; $("planCloud").onchange = showPrivacy;
   $("planCreate").onclick = async () => {
-    const title = $("planTitle").value.trim(), repo = repoOf($("planRepo").value);
-    say("planHomeErr", "");
-    if (!title) { say("planHomeErr", "Give the plan a title first."); $("planTitle").focus(); return; }
+    const text = $("topic").value.trim(), title = Build.title(text), repo = repoOf($("buildRepo").value);
+    say("buildErr", "");
+    if (!text) { say("buildErr", "Say what you want built first."); $("topic").focus(); return; }
     try {
       const made = await post("/schematics", { title, repo_id: repo ? repo.repo_id : null,
         allow_cloud: !!repo && !repo.allow_cloud_review && $("planCloud").checked });
-      $("planTitle").value = ""; $("planCloud").checked = false;
+      $("topic").value = ""; $("planCloud").checked = false;
       showPrivacy();
       await openPlan(made.session_id);
-    } catch (err) { say("planHomeErr", problem(err)); }
+      if (title !== text) $("planText").value = text;  // Too long for a title: it is the first message, ready to send.
+    } catch (err) { say("buildErr", problem(err)); }
   };
   $("planSend").onclick = () => ask("chat", true);
   $("planWrite").onclick = () => ask("draft");

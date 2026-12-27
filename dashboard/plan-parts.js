@@ -1,4 +1,4 @@
-// Plan tab: the parts of a plan: adding, duplicating, moving, removing with undo, and the form of one.
+// Build tab, plans: the parts of a plan: adding, duplicating, moving, removing with undo, and the form of one.
 // Loaded before plan-draft.js.
 (function (root) {
   // --- pure (tested under node) -------------------------------------------------
@@ -115,7 +115,7 @@
     for (const r of ["tester", "contrarian"]) roles.append(check("Review by " + r, part.roles.includes(r), (on) => {
       set("roles")(["developer", "tester", "contrarian"].filter((x) => (x === r ? on : part.roles.includes(x))));
     }));
-    if (repo) for (const c of new Set([...PlanModels.checks(), ...part.checks])) checks.append(check(c, part.checks.includes(c), (on) => set("checks")(toggle(part.checks, c, on))));
+    if (repo) for (const c of new Set([...ModelLists.checks(), ...part.checks])) checks.append(check(c, part.checks.includes(c), (on) => set("checks")(toggle(part.checks, c, on))));
     box.append(fields, wide, roles);
     if (repo) box.append(el("small", "Checks to run. If no part picks any, your saved default checks are used."), checks,
       ...(part.checks.includes("pytest") ? [el("small", "pytest needs Python tests in the repo. Without any it fails, so take the tick away then.")] : []));

@@ -13,9 +13,17 @@ async function loadRunList() {
   return { runs, blocked: blocked.filter((r) => r.stage === "BLOCKED"), older: 0, removed: null, display: {} };
 }
 
+// What to press for a run that is not finished; "" when it is or needs nothing.
+function nextOf(run, items, nodes) {
+  if (["completed", "rejected"].includes(run.status)) return "";
+  if (run.stage === "BLOCKED") return "Stopped. Open it to read why, then press Unblock or Remove run.";
+  if (items.some((i) => i.run_id === run.run_id && i.trigger === "schema_needs_approval")) return "Waiting for you: approve or reject its plan in Alerts.";
+  return nodes.some((n) => n.compute_enabled) ? "" : "If it waits for a PC: turn compute on under Nodes.";
+}
+
 function renderRunList() {
   const rows = App.runs.map((r) => ({ id: r.run_id, topic: r.topic, state: r.stage === "BLOCKED" ? "BLOCKED" : `${r.stage}, ${r.status}`,
-    status: r.status, at: new Date(r.created_at * 1000).toLocaleString(), current: r.run_id === App.runId, stale: !!r.stale }));
+    status: r.status, at: new Date(r.created_at * 1000).toLocaleString(), current: r.run_id === App.runId, stale: !!r.stale, next: nextOf(r, App.items, App.nodes) }));
   const days = App.display.stale_days, older = App.olderRuns;
   renderIf("runs", { rows, pinned: App.pinned, days, older, more: Lists.wanted("runs") }, () => {
     $("follow").hidden = !App.pinned;
@@ -24,6 +32,7 @@ function renderRunList() {
       button.setAttribute("aria-current", r.current);
       button.append(row(r.topic, `${short(r.id)}, ${r.at}`, r.state, r.current ? "showing" : "", r.status));
       button.onclick = () => selectRun(r.id);
+      if (r.next) button.append(el("small", r.next, "next"));
       if (!r.stale) return button;
       const box = el("div"), line = el("div", null, "row"), gone = el("button", "Remove");
       gone.setAttribute("aria-label", `Remove: ${r.topic}`);
@@ -31,7 +40,7 @@ function renderRunList() {
       line.append(el("span", `Nothing has picked this up, and it had no activity for ${days} days or more. A PC may still start it.`, "muted"), gone);
       box.append(button, line);
       return box;
-    }) : [el("p", older ? "No recent runs." : "No runs yet. Start one under Deploy.", "muted")]), ...Lists.buttons("runs", older));
+    }) : [el("p", older ? "No recent runs." : "No runs yet. Start one under Build.", "muted")]), ...Lists.buttons("runs", older));
   });
 }
 

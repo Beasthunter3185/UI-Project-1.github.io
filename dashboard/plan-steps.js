@@ -1,4 +1,4 @@
-// Plan tab: where a plan stands, the one main button for what comes next, and why a button cannot be
+// Build tab, plans: where a plan stands, the one main button for what comes next, and why a button cannot be
 // pressed. Worked out from what the page already knows; approving stays in Alerts.
 (function (root) {
   // --- pure (tested under node) -------------------------------------------------
@@ -71,7 +71,7 @@
   list.append(...marks); line.append(main, why); box.append(list, line);
   $("planInfo").after(box);
   $("planRetry").parentNode.after(chatWhy, set);
-  set.onclick = async () => { await PlanChat.open(null); if (!$("planHome").hidden) { $("planModels").open = true; $("planModels").scrollIntoView(); } };
+  set.onclick = () => { $("models").open = true; openTab("settings"); $("modelRoles").children[3].scrollIntoView(); };
   const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };  // Never touched by a poll that changes nothing.
 
   function refresh() {

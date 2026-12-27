@@ -148,7 +148,7 @@ class Window : Form
         catch (Exception error) { state.Text = "It could not start: " + error.Message; return; }
         Lock(true);
         start.Text = "Stop";
-        state.Text = "Running. Press Publish in the dashboard, Deploy, GitHub. You may minimize this window, but do not close it.";
+        state.Text = "Running. Press Publish in the dashboard, Settings, GitHub. You may minimize this window, but do not close it.";
     }
 
     static string Json(string text)

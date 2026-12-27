@@ -1,4 +1,4 @@
-// Sign-in and passkeys: confirms risky changes, and the section for it in the Deploy tab.
+// Sign-in and passkeys: confirms risky changes, and the section for it in the Settings tab.
 (function (root) {
   const toBytes = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   const toText = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -78,6 +78,7 @@
   function draw() {
     $("account").hidden = state.mode !== "signin";
     if (state.mode !== "signin") return;
+    $("accountState").textContent = state.passkeys.length === 1 ? "1 passkey" : `${state.passkeys.length} passkeys`;
     $("siUser").textContent = `Signed in as ${state.user}, through Tailscale.`;
     const rows = state.passkeys.map((p) => {
       const line = row(p.label, `added ${new Date(p.created_at * 1000).toLocaleDateString()}`, "",

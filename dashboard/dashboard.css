@@ -32,7 +32,7 @@ button.primary { background: var(--hub); color: var(--bg); border-color: var(--h
 #removed { margin-top: 16px; }
 #unblock { border-color: var(--blocked); font-weight: 600; }
 select, input, textarea { min-height: 44px; padding: 8px; width: 100%; min-width: 0; font-size: 16px; } /* 16px stops iOS zooming in. */
-input[type=checkbox] { width: 18px; min-height: 18px; height: 18px; margin: 0; accent-color: var(--hub); }
+input[type=checkbox] { flex: none; width: 18px; min-height: 18px; height: 18px; margin: 0; accent-color: var(--hub); }
 input[type=number] { width: 72px; } #keys input[type=number] { width: 140px; } input.short { width: 200px; }
 label.check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 :focus-visible { outline: 2px solid var(--hub); outline-offset: -2px; }
@@ -67,18 +67,13 @@ button.pick[aria-pressed=true] b { color: var(--hub); }
 .paircode { font: 600 26px/1.2 Consolas, monospace; letter-spacing: 2px; color: var(--hub); margin: 8px 0; }
 .item b { font-weight: 600; } .item button { margin-top: 8px; }
 button.pick { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; }
-button.pick:hover b { color: var(--hub); }
+button.pick:hover b { color: var(--hub); } .pick .next { margin: -4px 0 10px; color: var(--gated); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin: 12px 0; }
 .fields label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
-#routeTable { width: 100%; border-collapse: collapse; } #routeTable th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 400; }
-#routeTable td { padding: 4px 8px 4px 0; vertical-align: top; } #routeTable input { margin-top: 4px; }
-.presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 8px 0; max-width: 560px; }
-@media (max-width: 599px) { /* Role on its own line, so the two selects fit their text. */
-  #routeTable thead { display: none; } #routeTable tr { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; } #routeTable td { padding: 4px 0; }
-  #routeTable td:first-child { grid-column: 1 / -1; font-size: 12px; color: var(--muted); padding: 8px 0 0; } #routeTable select { padding: 8px 4px; }
-}
-#order { margin-top: 8px; } .order { padding: 8px 0; } .order > button { margin-top: 4px; }
+summary > .muted { margin-left: 6px; font-weight: 400; }
+#p-settings > .list > details { margin-top: 0; border-top: 0; border-bottom: 1px solid var(--line); } #p-settings > .list > details[open] { padding-bottom: 16px; }
+.order { padding: 8px 0; } .order > button { margin-top: 4px; }
 .tried { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 4px 0; } .tried[hidden] { display: none; } .tried small { flex: 1 1 200px; } .rung .tried { grid-column: 2 / -1; }
 .rung { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) auto auto; align-items: center; gap: 8px; margin: 6px 0; }
 @media (max-width: 599px) { .rung { grid-template-columns: 20px minmax(0, 1fr) auto; } .rung input { grid-column: 2; grid-row: 2; } .rung button:nth-of-type(1) { grid-column: 3; grid-row: 1; } .rung button:nth-of-type(2) { grid-column: 3; grid-row: 2; } }

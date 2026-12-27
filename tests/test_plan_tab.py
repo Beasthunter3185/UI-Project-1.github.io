@@ -153,8 +153,8 @@ def test_model_lists_are_saved_and_cleared(env):
     _, client, _ = env
     pid = provider(client)
     lists = {"planner": [{"provider_id": "ollama", "model": ""}, {"provider_id": pid, "model": "m"}], "critic": []}
-    body = js("plan-models.js", f"M.request({json.dumps(lists)})")
+    body = js("model-lists.js", f"M.request({json.dumps(lists)})")
     saved = call(client, "PATCH", "/config", body, 200)["settings"]["role_models"]
     assert [c["provider_id"] for c in saved["planner"]] == ["ollama", pid] and "critic" not in saved
-    cloudy = js("plan-models.js", "M.request({planner: [{provider_id: 'ollama', model: 'x-cloud'}], critic: []})")
+    cloudy = js("model-lists.js", "M.request({planner: [{provider_id: 'ollama', model: 'x-cloud'}], critic: []})")
     assert "not on the PC" in call(client, "PATCH", "/config", cloudy, 422)["detail"]

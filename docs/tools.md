@@ -8,7 +8,7 @@ starts switched off.
 
 1. **On the worker PC:** Agent Worker, step 6, **Add documentation lookup**. It uses Context7, a free online
    service. A key is optional; a free one from context7.com allows more questions.
-2. **In the dashboard:** tab **Deploy**, **Tools**, tick the repo.
+2. **In the dashboard:** tab **Settings**, **Tools**, tick the repo.
 3. Start a **new** run or hand off a plan. The approval card in Alerts names the tools.
 4. Afterwards the developer's result says what it looked up ("The developer first looked at: docs ...").
 
@@ -30,7 +30,7 @@ In step 6, **Add another tool**: a web address (`https://...`), or a program wit
 | Lock | Who opens it | Where |
 |---|---|---|
 | Installed, functions ticked | the PC's owner | the panel on that PC; never over the network |
-| On for this repo | the operator | dashboard, Deploy, Tools |
+| On for this repo | the operator | dashboard, Settings, Tools |
 | Part of the approved run | the operator | the approval card; part of its digest |
 
 - Switching a tool off counts from the next task on, also for runs approved with it.

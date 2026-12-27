@@ -64,7 +64,7 @@
     refresh();
     if (checks.some((c) => c.running)) timer = setTimeout(load, 3000);
   }
-  root.ModelCheck = { tag, refresh, load };
+  root.ModelCheck = { tag, refresh, load, all: () => checks };
   $("provTried").append(tag(() => [$("provSel").value, $("provModel").value.trim()]));
   $("provModel").addEventListener("change", refresh);
 })(typeof window !== "undefined" ? window : globalThis);

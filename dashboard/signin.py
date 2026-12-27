@@ -182,7 +182,7 @@ class Gate:
     def _verify_options(self, session: Session, _body: dict) -> dict:
         keys = self.store.of_user(session.user)
         if not keys:
-            raise Refused(409, "No passkey is set up yet. Do that under Deploy, Sign-in and passkeys.")
+            raise Refused(409, "No passkey is set up yet. Do that under Settings, Sign-in and passkeys.")
         return ceremony.verify_options(self.rp_id, self._ask(session, "verify"), keys)
 
     def _verify(self, session: Session, body: dict) -> dict:

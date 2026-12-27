@@ -1,4 +1,4 @@
-// Deploy tab: how much the lists show (app_config.Display). Display only; nothing is ever deleted.
+// Settings tab: how much the lists show (app_config.Display). Display only; nothing is ever deleted.
 (function (root) {
   const FIELDS = [["run_count", "Finished runs", 1, 200], ["run_days", "Finished runs, days back", 1, 365],
     ["note_count", "Read notifications", 5, 200], ["note_days", "Read notifications, days back", 1, 365],

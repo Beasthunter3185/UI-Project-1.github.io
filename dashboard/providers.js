@@ -1,4 +1,4 @@
-// Provider keys and settings (drawer in the Deploy tab).
+// Provider keys (Settings tab).
 // Credentials are write-only and live in coordinator memory.
 // Model ids retire without notice, so only ids that
 // scripts/check_provider_catalogs.py still finds live belong here; "" means "pick one
@@ -104,7 +104,7 @@ async function reloadProviders(id) {
   renderProviderSelect();
   if (id != null) $("provSel").value = id;
   showEnable(providerById($("provSel").value));
-  buildRouteTable();
+  ModelLists.draw(); Settings.stale();
 }
 
 async function saveProvider() {
@@ -112,7 +112,7 @@ async function saveProvider() {
   const form = { label: $("provLabel").value.trim(), kind: existing ? existing.kind : $("provKind").value, url: $("provUrl").value.trim(),
                  model: $("provModel").value.trim(), key: $("provKey").value, free: $("provFree").checked,
                  day: { daily_requests: Math.max(0, parseInt($("provDayR").value, 10) || 0), daily_tokens: Math.max(0, parseInt($("provDayT").value, 10) || 0) } };
-  if (!existing && !form.model) { provMsg("A new provider needs a default model. Use a current id; after saving, Refresh provider models lists the live ones.", true); return; }
+  if (!existing && !form.model) { provMsg("A new provider needs a default model. Use a current id; after saving, Read the model names again (under Models) lists the live ones.", true); return; }
   if (form.kind === "openrouter" && !form.free && (!existing || existing.free_only)
       && !confirm("Allow paid OpenRouter models for this provider? Runs could then cost money.")) return;
   let id = existing && existing.provider_id, saved = null;
@@ -162,7 +162,7 @@ async function clearKey() {
   try {
     await api(`/providers/${encodeURIComponent(id)}/credentials`, { method: "DELETE" });
     $("provKey").value = "";
-    setBadge(await api(`/providers/${encodeURIComponent(id)}/config`));
+    Settings.stale(); setBadge(await api(`/providers/${encodeURIComponent(id)}/config`));
     provMsg("Runtime key cleared.");
   } catch (err) { provMsg(err.message, true); }
 }

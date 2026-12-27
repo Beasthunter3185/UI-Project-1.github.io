@@ -29,7 +29,7 @@
     return reply;
   };
   $("docsAdd").onclick = async () => {
-    if (await busy($("docsAdd"), "Asking the documentation service.", "/tools/docs", { key: $("docsKey").value })) { $("docsKey").value = ""; $("toolNote").textContent = "Added. Now switch it on in the dashboard, tab Deploy, under Tools."; }
+    if (await busy($("docsAdd"), "Asking the documentation service.", "/tools/docs", { key: $("docsKey").value })) { $("docsKey").value = ""; $("toolNote").textContent = "Added. Now switch it on in the dashboard, tab Settings, under Tools."; }
   };
   $("toolLook").onclick = async () => {
     $("toolFound").hidden = true;
@@ -49,6 +49,6 @@
     const functions = [...document.querySelectorAll("#toolList input:checked")].map((i) => i.value);
     if (!await busy($("toolAdd"), "", "/tools/add", { functions })) return;
     $("toolFound").hidden = true; ["toolName", "toolTarget", "toolKey", "toolKeyName"].forEach((id) => { $(id).value = ""; });
-    $("toolNote").textContent = "Added. Now switch it on in the dashboard, tab Deploy, under Tools.";
+    $("toolNote").textContent = "Added. Now switch it on in the dashboard, tab Settings, under Tools.";
   };
 })();

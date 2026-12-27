@@ -108,14 +108,14 @@ off, so do this after every worker restart.
 
 ## 4. Try it
 
-In the **Deploy** tab, type a small task, pick **local-light** and press **Start run**. The worker
+In the **Build** tab, type a small task and press **Start now**. Without saved models it runs on your PC only. The worker
 notices it is switched on at its next heartbeat, so the first task can take up to 20 seconds to start.
 
 Results are under **DAG & Loops**, and as files in `runs\`.
 
 ## Cloud providers (optional)
 
-Local models need no key. To use a cloud provider, open **Deploy > Provider keys**. Keys entered there
+Local models need no key. To use a cloud provider, open **Settings > Provider keys**. Keys entered there
 are kept in memory and lost when the coordinator stops. To keep one, add a line to `.env.local.ps1` and
 restart the coordinator, then add the provider in the dashboard without a key:
 

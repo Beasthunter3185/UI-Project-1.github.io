@@ -66,7 +66,8 @@ def _rework(conn, review: Task, critique: str) -> None:
         for task_id in (review.task_id, parent.task_id):
             db.add_event(conn, "task.failed", task_id=task_id, reason="rework cap reached")
         actions.open_item(conn, Trigger.RETRIES_EXHAUSTED, parent.run_id, parent.task_id,
-                          "review rework budget used up")
+                          f"{review.role or 'review'} sent it back {parent.failures + 1} times. Last: "
+                          + runtime_keys.snippet(handoff_notes.problems(critique), 220))
         return
     # Every review of the old output is stale; claiming waits for the parent.
     for other in _reviews_of(conn, parent):
@@ -115,7 +116,8 @@ def record_verdict(conn, task_id: str, node_id: str, lease_id: str, verdict: Ver
             db.add_event(conn, "task.failed", task_id=task_id, node_id=node_id, reason=problem or reason)
             if verdict == Verdict.FAIL:  # BLOCK is not a used-up retry budget.
                 actions.open_item(conn, Trigger.RETRIES_EXHAUSTED, task.run_id, task_id,
-                                  f"{task.role or 'task'} failed after its retries")
+                                  f"{task.role or 'task'} failed after its retries. Last: "
+                                  + runtime_keys.snippet(reason, 220))
             elif task.repo_id:  # The PC could not start: only a different plan helps.
                 actions.open_item(conn, Trigger.RETRIES_EXHAUSTED, task.run_id, task_id,
                                   f"{task.role or 'task'}: {runtime_keys.snippet(reason)}")

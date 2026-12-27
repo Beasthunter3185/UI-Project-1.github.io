@@ -355,7 +355,7 @@ model list is trimmed to allowed ids.
   checks, warnings and each part's files and models (`dashboard/plan-card.js`), with Approve
   and Reject (note); anything else has Dismiss. Notifications are listed below, and the
   tab shows how many items are open. The page polls; nothing streams through the proxy.
-- Run presets (browser only): `local-heavy`, `local-light`, `free-cloud`; see CLAUDE.md.
+- Model choices (browser only): Private, Mixed, Fast (`dashboard/choices.js`).
 
 ## Token usage and tokens/sec (implemented, schema v12)
 

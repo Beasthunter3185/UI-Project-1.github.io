@@ -83,7 +83,7 @@
         button.onclick = () => { setFocus(focusId === id ? null : id); $("p-stage").scrollTop = 0; };
         return button;
       });
-      if (!kids.length && !away) kids.push(el("p", "No nodes or enabled providers yet. Start a worker, or add a provider under Deploy."));
+      if (!kids.length && !away) kids.push(el("p", "No nodes or enabled providers yet. Start a worker, or add a provider under Settings."));
       if (more.length) kids.push(el("p", `Not drawn: ${more.join(", ")}. See Nodes & Tok/s.`, "muted"));
       if (away) kids.push(el("p", `${away} ${away === 1 ? "PC" : "PCs"} not seen lately ${away === 1 ? "is" : "are"} listed under Nodes & Tok/s.`, "muted"));
       $("readout").replaceChildren(...kids);

@@ -154,7 +154,7 @@ PC, and cloud reviewers need `allow_cloud_review`.
 - **Rename** works only while the plan is being edited: the agents are told the title, so it is part of what you check.
 - **Copy as a new plan** takes the newest version, the repos and their start branches. The chat and the permission for
   cloud models are not copied.
-- Hand-off uses the model order saved on the Deploy tab. The run waits in Alerts as before.
+- Hand-off uses the model lists saved under **Settings > Models**, or one of the three choices for this run. It waits in Alerts as before.
 - The planner and critic lists are edited here (`PATCH /config`); an empty critic list means the planner's.
 
 ### Planning on Ollama (`schematic_local.py`)

@@ -22,10 +22,10 @@ their window again; Agent Command Center opens the dashboard.
 
 1. Check that **Agent Worker** says **Ready for work**. If it says **Ready, compute off**, open the
    dashboard, tab **Nodes**, and press **Turn compute on**.
-2. Open **Agent Command Center**. Make a plan in **Plan** and approve it in **Alerts**. Confirm with your
-   passkey when asked.
+2. Open **Agent Command Center**. In **Build**, say what you want built. **Start now** starts a small task;
+   **Plan it first** makes a plan, which you approve in **Alerts**. Confirm with your passkey when asked.
 3. To publish, open **Agent Publisher**, paste the GitHub token unless it is remembered, and press
-   **Start**. Then use **Deploy > GitHub** in the dashboard.
+   **Start**. Then use **Settings > GitHub** in the dashboard.
 4. When you are done, close Agent Publisher. The worker may keep running.
 
 ## After a restart of the PC
@@ -59,7 +59,7 @@ their window again; Agent Command Center opens the dashboard.
 
 A phone, tablet or other computer needs no setup file. Install Tailscale, sign in with the same account and
 open the dashboard's `https` address in the browser. For its own passkey, press **Get a code for another
-device** under **Deploy > Sign-in and passkeys** on a device that already has one.
+device** under **Settings > Sign-in and passkeys** on a device that already has one.
 
 ## Update or remove
 

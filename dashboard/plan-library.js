@@ -1,4 +1,4 @@
-// Plan tab: rename, copy, archive and restore a plan, and the list of archived ones. Loaded after plan-chat.js.
+// Build tab, plans: rename, copy, archive and restore a plan, and the list of archived ones. Loaded after plan-chat.js.
 (function (root) {
   const LIMIT = 200;
   const box = el("details"), list = el("div"), rename = PlanParts.button("Rename", askTitle), copy = PlanParts.button("Copy as a new plan", copyPlan);

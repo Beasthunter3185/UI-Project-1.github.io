@@ -68,7 +68,7 @@ def test_config_with_the_token_is_gitignored():
 
 
 NODE_SCRIPT = r"""
-const A = require(process.argv[2]), P = require(process.argv[3]);
+const A = require(process.argv[2]);
 const assert = require("assert");
 // A fake DOM that refuses innerHTML: everything must go through textContent.
 const doc = { createElement(tag) { return {
@@ -85,7 +85,7 @@ assert(m.canDecide && !m.canDismiss && m.subLoops.length === 2 && m.subLoops[1].
 const done = A.itemModel(item, { status: "approved" });
 assert(!done.canDecide && done.canDismiss);
 const other = A.itemModel({ action_id: "b", trigger: "reenter_key", run_id: null, detail: "" }, null);
-assert(!other.canDecide && other.canDismiss && other.title === "reenter_key");
+assert(!other.canDecide && other.canDismiss && other.title === "A provider key is missing");
 const host = doc.createElement("div");
 A.renderNeeds(doc, host, [m, other], { approve() {}, reject() {}, dismiss() {}, openRun() {} });
 const flat = (n) => [n._text, ...n.children.flatMap(flat)];
@@ -96,23 +96,9 @@ const empty = doc.createElement("div");
 A.renderNeeds(doc, empty, [], {});
 assert(empty.children[0]._text === "Nothing needs you.");
 A.renderNotes(doc, empty, { unread: 1, lines: [{ trigger: "reenter_key", run_id: null, at: 1, opened_at: 1, closed_at: null, unread: [1] }] }, { read() {}, readAll() {} });
-assert(A.noteText({ trigger: "retries_exhausted", run_id: "abcdefghijkl", at: 9, opened_at: 5, closed_at: 9 }).endsWith("Closed: retries_exhausted (run abcdefgh)"));
+assert(A.noteText({ trigger: "retries_exhausted", run_id: "abcdefghijkl", at: 9, opened_at: 5, closed_at: 9 }).endsWith("Closed: Stopped: the retries are used up (run abcdefgh)"));
 const old = A.fromRows({ unread: 1, items: [{ kind: "action_opened", trigger: "t", created_at: 5, read_at: null, notification_id: 7 }, { kind: "action_resolved", trigger: "t", created_at: 4, read_at: 6, notification_id: 6 }] });
 assert(old.lines[0].unread[0] === 7 && /Needs you/.test(A.noteText(old.lines[0])) && !old.lines[1].unread.length && /Closed/.test(A.noteText(old.lines[1])));
-// presets
-const prov = (id, kind, extra) => Object.assign({ provider_id: id, kind, enabled: true, allowed_roles: [], free_only: false }, extra);
-let plan = P.presetPlan("local-heavy", []);
-assert(plan.chain_reviews && plan.max_retries === 2 && P.ROLES.every((r) => plan.backends[r] === "ollama"));
-plan = P.presetPlan("local-light", []);
-assert(!plan.chain_reviews && plan.max_retries === 1);
-const legacy = prov("legacy", "openrouter", { enabled: false });
-const groq = prov("groq1", "groq"), free = prov("or1", "openrouter", { free_only: true });
-assert(P.presetPlan("free-cloud", [legacy, groq, free]).provider_id === "or1");
-assert(P.presetPlan("free-cloud", [legacy, groq]).provider_id === "groq1");
-assert(P.presetPlan("free-cloud", [legacy]).error);
-assert(P.presetPlan("free-cloud", [prov("c", "openai_compat")]).error);
-assert(P.presetPlan("free-cloud", [prov("g", "groq", { allowed_roles: ["developer"] })]).error);
-assert(P.presetPlan("nope", []).error);
 console.log("OK");
 """
 
@@ -121,7 +107,6 @@ console.log("OK");
 def test_pure_dashboard_logic_under_node(tmp_path):
     script = tmp_path / "smoke.js"
     script.write_text(NODE_SCRIPT, encoding="utf-8")
-    done = subprocess.run(["node", str(script), str(ROOT / "dashboard" / "approvals.js"),
-                           str(ROOT / "dashboard" / "presets.js")],
+    done = subprocess.run(["node", str(script), str(ROOT / "dashboard" / "approvals.js")],
                           capture_output=True, text=True, timeout=30)
     assert done.returncode == 0 and "OK" in done.stdout, done.stderr

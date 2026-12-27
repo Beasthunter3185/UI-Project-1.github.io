@@ -95,7 +95,7 @@ def test_what_stops_a_check():
 
 def test_a_new_plan_starts_with_one_part_and_sensible_checks(env):
     names = ["pytest", "ruff"]
-    assert js("plan-models.js", f"[M.startChecks(false, ['ruff'], {names}), M.startChecks(true, ['ruff'], {names}), "
+    assert js("model-lists.js", f"[M.startChecks(false, ['ruff'], {names}), M.startChecks(true, ['ruff'], {names}), "
               f"M.startChecks(true, [], {names}), M.startChecks(true, [], ['ruff'])]") == [[], ["ruff"], ["pytest"], []]
     made = js("plan-draft.js", "M.starter(['pytest'])")
     assert [(p["id"], p["goal"], p["checks"]) for p in made["parts"]] == [("part-1", "", ["pytest"])]

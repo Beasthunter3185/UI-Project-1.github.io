@@ -1,4 +1,4 @@
-// GitHub section of the Deploy tab: register a repo, check the connection, publish finished work.
+// GitHub section of the Settings tab: register a repo, check the connection, publish finished work.
 (function (root) {
   const badge = (v) => !v.configured ? "Off. The coordinator needs PUBLISHER_AUTH_TOKEN."
     : v.online ? "Publisher is running." : v.last_seen

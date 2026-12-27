@@ -74,7 +74,7 @@ Run these in the project folder. Back up `state.db` first if you also update the
    (the dashboard would refuse everyone, but there is no reason to expose it).
 
 5. **First passkey.** Run `python dashboard/admin.py passkey-code`, as the same user as the service. Open
-   the address on your device and enter the code under **Deploy > Sign-in and passkeys**.
+   the address on your device and enter the code under **Settings > Sign-in and passkeys**.
 
 ## On each device
 

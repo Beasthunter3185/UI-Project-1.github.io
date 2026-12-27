@@ -5,7 +5,7 @@ click, and you merge it yourself on GitHub.
 
 | Part | Does | Holds |
 |---|---|---|
-| Dashboard, **Deploy > GitHub** | You register repos and press Publish | no GitHub token |
+| Dashboard, **Settings > GitHub** | You register repos and press Publish | no GitHub token |
 | Coordinator | Stores the request and the result | no GitHub token |
 | Publisher (**Agent Publisher**, on the PC with the repo) | Pushes the branch, opens the pull request | the GitHub token |
 
@@ -50,7 +50,7 @@ It asks for the GitHub token and keeps it in memory only.
 
 ## Use it
 
-1. **Deploy > GitHub:** press **Choose folder** and pick the repo's own folder (Chrome or Edge, on the PC that
+1. **Settings > GitHub:** press **Choose folder** and pick the repo's own folder (Chrome or Edge, on the PC that
    has it); the address, name and main branch are filled in. Or type them. Save, then press **Check connection**. This signs in for
    writing but sends nothing.
 2. Run a plan for that repo until it is completed.

@@ -4,11 +4,13 @@
 (function (root) {
   const PlanCard = typeof module !== "undefined" && module.exports ? require("./plan-card.js") : root.PlanCard;
   const Accept = typeof module !== "undefined" && module.exports ? require("./accept-review.js") : root.AcceptReview;
+  const TITLES = { schema_needs_approval: "Approve or reject a plan", reenter_key: "A provider key is missing", retries_exhausted: "Stopped: the retries are used up",
+    node_offline_mid_loop: "A PC went away during a task", review_blocked: "Stopped by a reviewer", repo_setup_suggested: "A repo is suggested" };
   const TRIGGER_HELP = {
     schema_needs_approval: "A plan is waiting for your approval before any work starts.",
-    reenter_key: "A provider key was lost (keys held in memory are wiped on restart). Re-enter it under Deploy, Provider keys.",
-    retries_exhausted: "A task used up its retries and the run is blocked. Open the run, then press Unblock in the bar at the top.",
-    node_offline_mid_loop: "A worker stopped while holding a task. It is queued again.",
+    reenter_key: "A provider key was lost (keys held in memory are wiped on restart). Enter it again under Settings, Provider keys.",
+    retries_exhausted: "Read the last objection below. If one more round can fix it, open the run and press Unblock. If the task was not clear enough, remove the run and start again with a clearer one.",
+    node_offline_mid_loop: "The task is queued again and goes on when a PC is ready. Nothing to press, unless that PC should be back: then check it under Nodes.",
     review_blocked: "A reviewer stopped this run. Open the run to read the review. If the reviewer is wrong, accept the work anyway. Unblock only asks the reviewer again. If the reviewer is right, remove the run and start a new one with a clearer task.",
     repo_setup_suggested: "A repository could be bound to this run. Nothing is created unless you do it.",
   };
@@ -16,14 +18,14 @@
   const shortId = (id) => (id ? String(id).slice(0, 8) : "");
 
   // held: the run's plan for a plan item, the run itself for a blocked review.
-  function itemModel(item, held) {
+  function itemModel(item, held, topic) {
     const schemaStatus = item.trigger === "review_blocked" ? null : held;
     const isPlan = item.trigger === "schema_needs_approval";
     const pending = isPlan && schemaStatus && schemaStatus.status === "pending";
     const plan = pending && schemaStatus.schema ? PlanCard.model(schemaStatus) : null;
     return {
       id: item.action_id,
-      title: item.trigger + (item.run_id ? " \u00b7 run " + shortId(item.run_id) : ""),
+      title: (TITLES[item.trigger] || item.trigger) + (item.run_id ? ": " + (topic || "run " + shortId(item.run_id)) : ""),
       help: TRIGGER_HELP[item.trigger] || "",
       detail: item.detail || "",
       runId: item.run_id,
@@ -38,7 +40,7 @@
   // One line per item (GET /notifications/short): "Closed" once it is closed, with both times.
   function noteText(n) {
     const day = (t) => new Date(t * 1000).toLocaleDateString(), clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const what = (n.closed_at ? "Closed" : "Needs you") + ": " + n.trigger + (n.run_id ? " (run " + shortId(n.run_id) + ")" : "");
+    const what = (n.closed_at ? "Closed" : "Needs you") + ": " + (TITLES[n.trigger] || n.trigger) + (n.run_id ? " (run " + shortId(n.run_id) + ")" : "");
     if (!n.closed_at || !n.opened_at) return `${day(n.at)} ${clock(n.at)}  ${what}`;
     const end = day(n.opened_at) === day(n.closed_at) ? "" : day(n.closed_at) + " ";
     return `${day(n.opened_at)} ${clock(n.opened_at)} to ${end}${clock(n.closed_at)}  ${what}`;
@@ -122,7 +124,8 @@
       let held = null;
       const end = { schema_needs_approval: "/loop-schema", review_blocked: "" }[item.trigger];
       if (end !== undefined && item.run_id) held = await api("/runs/" + encodeURIComponent(item.run_id) + end).catch(() => null);
-      models.push(itemModel(item, held));
+      const run = [App.run, ...App.runs, ...App.blocked].find((r) => r && r.run_id === item.run_id);
+      models.push(itemModel(item, held, run && run.topic));
     }
     return models;
   }

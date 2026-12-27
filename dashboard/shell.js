@@ -51,7 +51,9 @@
   }
 
   const tabs = [...document.querySelectorAll("[role=tab]")];
-  function openTab(name, focus) {
+  const OLD = { plan: "build", deploy: "settings" };  // Names in older links and bookmarks.
+  function openTab(asked, focus) {
+    const name = OLD[asked] || asked;
     for (const t of tabs) {
       const on = t.id === "t-" + name;
       t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
@@ -60,14 +62,14 @@
     }
     history.replaceState(null, "", "#" + name);
     scheduleStage();
-    if (App.loaded && (name === "dag" || name === "plan" || name === "nodes")) refreshAll();  // Through the queue, so two runs never draw at once.
+    if (App.loaded && (name === "dag" || name === "build" || name === "settings" || name === "nodes")) refreshAll();  // Through the queue, so two runs never draw at once.
   }
 
   // Form selects are rebuilt only when the provider list really changed, not on every poll.
   function syncProviders(list) {
     providers = list;
     renderIf("providers", list.map((p) => [p.provider_id, p.label, p.kind, p.enabled, p.default_model, p.free_only]),
-      () => { renderProviderSelect(); buildRouteTable(); });
+      () => { renderProviderSelect(); ModelLists.draw(); });
   }
 
   async function load() {
@@ -97,8 +99,8 @@
     renderStage(); renderBar(); renderNodes();
     if (App.staleSince) return;
     renderBlocked();
-    if (!$("p-plan").hidden) loadPlan();
-    if (!$("p-deploy").hidden) { loadGithub(); loadTools(); }
+    if (!$("p-build").hidden) loadPlan();
+    if (!$("p-settings").hidden) { Settings.load().catch(() => {}); loadGithub(); loadTools(); }
     if (!$("p-nodes").hidden) loadPairing();
     await Promise.all([renderRuns(), loadNeeds(App.items), loadNotes()]).catch(() => {});
   }
@@ -122,19 +124,19 @@
       if (step) { e.preventDefault(); openTab(tabs[(i + step + tabs.length) % tabs.length].id.slice(2), true); }
     };
   });
-  $("unblock").onclick = unblock; $("removeRun").onclick = () => removeRuns([App.run]); $("stop").onclick = stopWork; $("newRun").onclick = () => { openTab("deploy"); $("topic").focus(); };
+  $("unblock").onclick = unblock; $("removeRun").onclick = () => removeRuns([App.run]); $("stop").onclick = stopWork; $("newRun").onclick = async () => { openTab("build"); await PlanChat.open(null); $("topic").focus(); };
 
   (async () => {
     initMap();
     initStage();
     const wanted = location.hash.slice(1);
-    openTab(tabs.some((t) => t.id === "t-" + wanted) ? wanted : "stage");
-    buildRouteTable(); renderProviderSelect(); showFreeToggle();
+    openTab(OLD[wanted] || tabs.some((t) => t.id === "t-" + wanted) ? wanted : "stage");
+    renderProviderSelect(); showFreeToggle();
     const cfg = await fetch("/config/poll").then((r) => r.json()).catch(() => ({}));
     await refreshAll();
     loadOllamaTags();
     ModelCheck.load();
-    loadSavedModels();   // After the providers, so their names are known.
+    ModelLists.load();   // After the providers, so their names are known.
     setInterval(() => { if (!document.hidden) refreshAll(true); }, cfg.poll_interval_ms || 4000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAll(true); scheduleStage(); });
   })();

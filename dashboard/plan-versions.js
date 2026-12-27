@@ -1,4 +1,4 @@
-// Plan tab: a plan as a read-only card, and the list of its versions. Bringing one back saves it as
+// Build tab, plans: a plan as a read-only card, and the list of its versions. Bringing one back saves it as
 // a new version, so nothing is ever overwritten.
 (function (root) {
   const line = (v) => [`Version ${v.version}`, `${v.author === "planner" ? "written by a model" : "saved by you"}, ${new Date(v.created_at * 1000).toLocaleString()}`,

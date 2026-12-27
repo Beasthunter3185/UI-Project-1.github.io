@@ -1,4 +1,4 @@
-// Plan tab: the repos of the open plan, their file names, and what a part shows about them.
+// Build tab, plans: the repos of the open plan, their file names, and what a part shows about them.
 // Loaded before plan-draft.js.
 (function (root) {
   // --- pure (tested under node) -------------------------------------------------

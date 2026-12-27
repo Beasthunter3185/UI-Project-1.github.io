@@ -71,26 +71,24 @@
       </details>
     </div></section>
 
-    <section role="tabpanel" id="p-plan" aria-labelledby="t-plan" hidden><div class="list">
+    <section role="tabpanel" id="p-build" aria-labelledby="t-build" hidden><div class="list">
       <div id="planHome">
-        <h2>New plan</h2>
-        <p class="muted">Talk an idea through with a model and shape it into parts. Nothing runs until you approve the finished plan in Alerts.</p>
-        <div class="fields">
-          <label>Title <input id="planTitle" maxlength="200" placeholder="What do you want built?" /></label>
-          <label>Repo <select id="planRepo"><option value="">no repo, text only</option></select></label>
-        </div>
-        <label class="check" id="planCloudRow" hidden><input type="checkbox" id="planCloud" /> Let cloud models read this plan's chat (cannot be changed later)</label>
+        <h2 id="buildAsk">What do you want built?</h2>
+        <textarea id="topic" rows="4" maxlength="8000" aria-labelledby="buildAsk" placeholder="Say it in your own words. For a repo, name the files if you know them."></textarea>
+        <div class="fields"><label>Repo <select id="buildRepo"><option value="">no repo, text only</option></select></label></div>
+        <div class="row"><button id="start" class="primary">Start now</button><button id="planCreate">Plan it first</button> <span id="buildErr" class="err" role="alert"></span></div>
+        <p class="muted">Start now is for one small task. Plan it first shapes bigger work into parts with a model; nothing runs until you approve the plan in Alerts.</p>
+        <label class="check" id="planCloudRow" hidden><input type="checkbox" id="planCloud" /> Let cloud models read the chat of this plan (cannot be changed later)</label>
         <p id="planPrivacy" class="muted"></p>
-        <div class="row"><button id="planCreate" class="primary">Start planning</button> <span id="planHomeErr" class="err" role="alert"></span></div>
+        <details id="options"><summary>Options <span id="optionsState" class="muted"></span></summary>
+          <div id="buildModels" class="fields wide"></div>
+          <label class="check"><input type="checkbox" id="chainReviews" checked /> Review with tester, then contrarian</label>
+          <div id="buildChecks"></div>
+          <label class="check">Retries <input type="number" id="maxRetries" min="0" max="10" value="2" /></label>
+          <p class="muted">These apply to Start now. A plan asks for them when you hand it off.</p><div id="codeFolder"></div>
+        </details>
         <h2>Plans</h2>
         <div id="planList"></div>
-        <details id="planModels">
-          <summary>Planning models <span id="planModelsCount" class="muted"></span></summary>
-          <p class="muted">Tried from the top. The next one is asked when a model cannot answer, or may not read the chat.</p>
-          <div id="planRoles"></div>
-          <div class="row"><button id="planModelsSave">Save planning models</button></div>
-          <div id="planModelsMsg" class="muted" role="status"></div>
-        </details>
       </div>
       <div id="planOpen" hidden>
         <div class="row"><button id="planBack">All plans</button><button id="planArchive">Archive</button></div>
@@ -113,42 +111,18 @@
       </div>
     </div></section>
 
-    <section role="tabpanel" id="p-deploy" aria-labelledby="t-deploy" hidden><div class="list">
-      <h2>New run</h2>
-      <div class="fields"><label>Task <textarea id="topic" rows="3" maxlength="200" placeholder="What should the agents build?"></textarea></label></div>
-      <div class="presets">
-        <button onclick="applyRunPreset('local-heavy')">local-heavy</button>
-        <button onclick="applyRunPreset('local-light')">local-light</button>
-        <button onclick="applyRunPreset('free-cloud')">free-cloud</button>
-        <button onclick="hybridPreset()">hybrid</button>
-      </div>
-      <table id="routeTable">
-        <thead><tr><th>Role</th><th>Runs on</th><th>Model</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <details id="order">
-        <summary>Fallback models <span id="orderCount" class="muted"></span></summary>
-        <p class="muted">If a model cannot answer (retired, rate limited, empty reply), or your PC is off when the task starts, the task moves to the next one in its list. A bad review never changes the model. Sub-loops use the same lists unless their plan sets its own.</p>
-        <div id="orderRoles"></div>
-        <div class="row">
-          <button id="saveOrder" onclick="saveOrder()">Save as default</button>
-          <button id="useOrder" onclick="useSavedOrder()">Use saved order</button>
-        </div>
-        <div id="orderMsg" class="muted" role="status"></div>
+    <section role="tabpanel" id="p-settings" aria-labelledby="t-settings" hidden><div class="list">
+      <details id="models">
+        <summary>Models <span id="modelsState" class="muted"></span></summary>
+        <p class="muted">One list per role, for simple runs and plans alike, tried from the top. If a model cannot answer (retired, at its limit, empty reply), or your PC is off when the task starts, the task moves to the next one. A bad review never changes the model.</p>
+        <div class="row" id="modelChoices"><span class="muted">Fill in:</span></div>
+        <div id="modelRoles"></div>
+        <div class="row"><button id="modelsSave" class="primary">Save</button><button onclick="loadOllamaTags(); refreshProviderModels()">Read the model names again</button></div>
+        <div id="modelsMsg" class="muted" role="status"></div><small id="modelStatus"></small>
+        <p class="muted">Reviews on a PC need the tester and contrarian roles approved for it under Nodes.</p>
       </details>
-      <label class="check"><input type="checkbox" id="autoFanOut" checked /> Start the developer task right away</label>
-      <label class="check"><input type="checkbox" id="chainReviews" checked /> Review with tester, then contrarian</label>
-      <label class="check">Retries <input type="number" id="maxRetries" min="0" max="10" value="2" /></label><div id="codeFolder"></div>
-      <div class="row"><button id="start" class="primary" onclick="createRun()">Start run</button> <span id="err" class="err" role="alert"></span></div>
-      <p class="muted">Reviews on a worker need the tester and contrarian roles approved for it.</p>
-      <div class="row">
-        <button onclick="loadOllamaTags()">Refresh Ollama models</button>
-        <button onclick="refreshProviderModels()">Refresh provider models</button>
-        <span id="modelStatus" class="muted"></span>
-      </div>
-
       <details id="keys">
-        <summary>Provider keys</summary>
+        <summary>Provider keys <span id="keysState" class="muted"></span></summary>
         <p class="muted">Keys saved here stay in the coordinator's memory only. They are lost on restart and never shown again.</p>
         <div class="fields">
           <label>Provider <select id="provSel" onchange="selectProvider()"></select></label>
@@ -180,7 +154,7 @@
       </details>
 
       <details id="github">
-        <summary>GitHub</summary>
+        <summary>GitHub <span id="githubState" class="muted"></span></summary>
         <p class="muted">Puts finished agent work on GitHub as its own branch. Only you start this, and only you merge. The GitHub token stays with the publisher program and is never entered here.</p>
         <p id="ghState" class="muted" role="status"></p>
         <div class="fields">
@@ -196,7 +170,7 @@
         <div id="ghReady"></div>
         <h3>Requests</h3><button id="ghClear" hidden>Clear failed requests and checks</button><div id="ghJobs"></div>
       </details>
-      <details id="tools"><summary>Tools</summary><p class="muted">Things an agent may look up while it works on a repo, such as documentation. A tool is installed on a PC, in its Worker app. Here you choose which repos may use it.</p><div id="toolList"></div><p id="toolMsg" class="muted" role="status"></p></details><details id="account" hidden><summary>Sign-in and passkeys</summary></details>
+      <details id="tools"><summary>Tools <span id="toolsState" class="muted"></span></summary><p class="muted">Things an agent may look up while it works on a repo, such as documentation. A tool is installed on a PC, in its Worker app. Here you choose which repos may use it.</p><div id="toolList"></div><p id="toolMsg" class="muted" role="status"></p></details><details id="account" hidden><summary>Sign-in and passkeys <span id="accountState" class="muted"></span></summary></details>
     </div></section>
 
     <section role="tabpanel" id="p-alerts" aria-labelledby="t-alerts" hidden><div class="list">
@@ -210,9 +184,9 @@
     <button role="tab" id="t-stage" aria-controls="p-stage">Stage</button>
     <button role="tab" id="t-nodes" aria-controls="p-nodes">Nodes &amp; Tok/s</button>
     <button role="tab" id="t-dag" aria-controls="p-dag">DAG &amp; Loops</button>
-    <button role="tab" id="t-plan" aria-controls="p-plan">Plan</button>
-    <button role="tab" id="t-deploy" aria-controls="p-deploy">Deploy</button>
+    <button role="tab" id="t-build" aria-controls="p-build">Build</button>
     <button role="tab" id="t-alerts" aria-controls="p-alerts">Alerts</button>
+    <button role="tab" id="t-settings" aria-controls="p-settings">Settings</button>
   </nav>
 
   <script src="/orbital-geometry.js"></script>
@@ -230,9 +204,8 @@
   <script src="/models.js"></script>
   <script src="/providers.js"></script>
   <script src="/folders.js"></script><script src="/github.js"></script><script src="/tools.js"></script>
-  <script src="/presets.js"></script><script src="/model-check.js"></script>
-  <script src="/hierarchy.js"></script>
-  <script src="/lists.js"></script><script src="/deploy.js"></script><script src="/display-settings.js"></script>
+  <script src="/model-check.js"></script><script src="/choices.js"></script><script src="/model-lists.js"></script>
+  <script src="/lists.js"></script><script src="/display-settings.js"></script><script src="/settings.js"></script><script src="/build.js"></script>
   <script src="/removed-pcs.js"></script><script src="/pairing.js"></script><script src="/nodes.js"></script>
   <script src="/parts.js"></script>
   <script src="/timeline.js"></script>
@@ -240,7 +213,6 @@
   <script src="/cleanup.js"></script><script src="/accept-review.js"></script><script src="/story.js"></script><script src="/briefing.js"></script>
   <script src="/plan-card.js"></script>
   <script src="/approvals.js"></script>
-  <script src="/plan-models.js"></script>
   <script src="/plan-sources.js"></script>
   <script src="/plan-parts.js"></script><script src="/plan-keep.js"></script><script src="/plan-versions.js"></script><script src="/plan-draft.js"></script><script src="/plan-steps.js"></script>
   <script src="/plan-chat.js"></script><script src="/plan-library.js"></script>

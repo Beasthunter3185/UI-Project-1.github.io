@@ -63,7 +63,7 @@ def check_providers(providers: list[dict], sources: dict[str, str]) -> list[Chec
         name = f"Cloud {p.get('label') or p['kind']}"
         if sources.get(p["provider_id"], "none") == "none":
             checks.append(failed(name, "Enabled, but it has no API key.",
-                                 "Enter the key on the Deploy tab, or disable this provider."))
+                                 "Enter the key on the Settings tab, or disable this provider."))
         else:
             checks.append(passed(name, f"Enabled with a key. Model: {p.get('default_model') or '?'}."))
     return checks
@@ -112,7 +112,7 @@ def check_run(run: dict, nodes: list[dict], providers: list[dict], sources: dict
         why = _can_run(task, ready, by_id, sources)
         if why:
             checks.append(failed(f"Queued {role}", f"Nothing can take it: {why}.",
-                                 "Fix that on the Nodes or Deploy tab."))
+                                 "Fix that on the Nodes or Settings tab."))
         else:
             checks.append(passed(f"Queued {role}", "Something can take it."))
     if run.get("repo_id"):

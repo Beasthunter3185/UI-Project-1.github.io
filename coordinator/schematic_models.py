@@ -8,7 +8,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstr
 from .gate_models import CheckName, StopHookPolicy
 from .loop_schema import Brief, LoopSchema, SubLoop
 from .names import BranchName, RelativeFile
-from .role_models import RunModels
+from .role_models import RunModels, TurnRole
 
 Mode = Literal["chat", "draft", "critique"]
 Line = Annotated[str, StringConstraints(min_length=1, max_length=300)]
@@ -103,6 +103,7 @@ class Freeze(_Strict):
 class HandOff(_Strict):
     max_retries: int = Field(default=2, ge=0, le=10)
     role_models: RunModels = Field(default_factory=dict)  # Else the saved lists, else local.
+    take_turns: list[TurnRole] | None = Field(default=None, max_length=2)  # None: the saved setting.
     # Repo sessions only. No policy: the checks the parts propose, else the saved defaults.
     base_ref: BranchName | None = None
     max_rounds: int | None = Field(default=None, ge=1, le=11)

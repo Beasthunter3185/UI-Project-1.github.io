@@ -52,7 +52,8 @@ def requests(conn, session_id: str, body: HandOff) -> list[tuple[str | None, Run
         raise ProviderConflict("base_ref, max_rounds and stop_hook_policy need a repo session")
     if body.base_ref and len(shares) > 1:
         raise ProviderConflict("base_ref fits one repo only; set it on each repo of the plan")
-    common = {"auto_fan_out": False, "max_retries": body.max_retries, "role_models": body.role_models}
+    common = {"auto_fan_out": False, "max_retries": body.max_retries, "role_models": body.role_models,
+              "take_turns": body.take_turns}
     wanted = []
     for source, parts in shares:
         if source is None:

@@ -265,6 +265,16 @@ not fit a cloud reviewer; then the rule of 6b decides, or the PC reads it.
 run says which check failed, and with 7b repairs it.
 
 ## Step 8. One place to start work: Build
+**Built** on branch `step-8-build-tab` (8a and 8b). No database change. Names in the apps' texts and guides are updated too; the
+**setup file for the PCs** still shows the old tab names until you build it again (cosmetic).
+- **Start now** also works on a repo. It asks first, needs your passkey, and runs the checks ticked under Options.
+- A text that is too long for a title goes along whole: to the developer and the reviewers, or as the first message of the plan.
+- The choices are also offered when you hand off a plan, for that run only.
+- Gone: the tick box "Start the developer task right away". A run without a first task is what a plan makes.
+- A cloud provider without a key is left out of Mixed and Fast, like one whose model failed its test.
+
+The plan it was built from:
+
 **Why:** **Deploy** and **Plan** both start work, choose models and add repos, and Deploy also holds all settings.
 
 **Already there:** the guided steps and saved versions of the Plan tab, presets, and the saved model order.

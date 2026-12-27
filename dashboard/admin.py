@@ -17,7 +17,7 @@ def main(args: list[str]) -> int:
         return 1
     if args == ["passkey-code"]:
         print(f"Setup code: {gate.store.new_code()}\nValid for 10 minutes and one passkey. "
-              "Enter it in the dashboard under Deploy > Sign-in and passkeys.")
+              "Enter it in the dashboard under Settings > Sign-in and passkeys.")
         return 0
     if args == ["reset-passkeys"]:
         print(f"Removed {gate.store.reset()} passkey(s). Next: python dashboard/admin.py passkey-code")

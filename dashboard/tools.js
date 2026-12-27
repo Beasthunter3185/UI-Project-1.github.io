@@ -1,4 +1,4 @@
-// Tools section of the Deploy tab: which installed tools the agents may use, per repo. Tools are
+// Tools section of the Settings tab: which installed tools the agents may use, per repo. Tools are
 // installed on a PC, in its Worker app; nothing here can add one. Everything starts off.
 (function (root) {
   // Installed tools, then those a repo still names although no PC reports them now.

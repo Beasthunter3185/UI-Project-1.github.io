@@ -1,4 +1,4 @@
-// Plan tab: the editable plan, checking it as a whole and handing it off. Loaded before plan-chat.js.
+// Build tab, plans: the editable plan, checking it as a whole and handing it off. Loaded before plan-chat.js.
 (function (root) {
   // --- pure (tested under node) -------------------------------------------------
   const Parts = typeof module !== "undefined" && module.exports ? require("./plan-parts.js") : root.PlanParts;
@@ -26,7 +26,7 @@
     wide.append(field("Summary", plan.summary, (v) => { plan.summary = v; }, 2, 2000));
     const last = el("div", null, "fields wide");
     last.append(field("Open questions, one per line. Remove the ones that are settled.", plan.open_questions.join("\n"), (v) => { plan.open_questions = lines(v); }, 2));
-    const add = button("Add a part", () => { plan.parts.push(newPart(plan.parts, PlanModels.defaults(repo))); touched(); draw(); });
+    const add = button("Add a part", () => { plan.parts.push(newPart(plan.parts, ModelLists.defaults(repo))); touched(); draw(); });
     add.disabled = plan.parts.length >= Parts.MAX;
     const save = el("div", null, "row"), discard = button("Discard changes", () => { forget(); draw(); });
     discard.id = "draftDiscard";
@@ -58,7 +58,7 @@
     if (!session || !edit) return null;
     const last = session.messages[session.messages.length - 1];
     return { status: session.status, handed, version: session.latest_version, dirty: edit.dirty, waiting, busy: PlanChat.busy(),
-      models: PlanModels.canPlan(), plan: edit.plan, repos: session.sources.length, accepted: !!accept && accept.checked, failed: !!last && last.status === "failed" };
+      models: ModelLists.canPlan(), plan: edit.plan, repos: session.sources.length, accepted: !!accept && accept.checked, failed: !!last && last.status === "failed" };
   }
 
   const saveEdit = () => PlanChat.act(async () => {
@@ -96,14 +96,15 @@
       return input;
     };
     const retries = number("Retries per run", 2, 0, 10), rounds = repo && number("Most rounds per part (empty: saved default)", "", 1, 11);
-    wanted = () => ({ max_retries: parseInt(retries.value, 10) || 0, ...(repo && rounds.value ? { max_rounds: parseInt(rounds.value, 10) } : {}) });
-    box.append(fields, el("p", "Handing off creates one run per repo, each waiting in Alerts. They start from the commit whose file names were read, and use the model order saved on the Deploy tab, or your PC if none is saved.", "muted"));
+    const picker = Choices.picker(() => session.sources);
+    wanted = () => ({ ...picker.value(), max_retries: parseInt(retries.value, 10) || 0, ...(repo && rounds.value ? { max_rounds: parseInt(rounds.value, 10) } : {}) });
+    box.append(fields, picker.box, el("p", "Handing off creates one run per repo, each waiting in Alerts. They start from the commit whose file names were read.", "muted"));
     return box;
   }
 
   function draw() {
     const d = session.draft;
-    if (!edit) edit = { base: session.latest_version, dirty: false, removed: [], plan: d ? structuredClone(d.draft) : starter(PlanModels.defaults(repo)) };
+    if (!edit) edit = { base: session.latest_version, dirty: false, removed: [], plan: d ? structuredClone(d.draft) : starter(ModelLists.defaults(repo)) };
     accept = wanted = null;
     $("planVersion").textContent = d ? `version ${d.version}, ${d.author === "planner" ? "written by a model" : "saved by you"}` : "not written yet";
     $("planDraft").replaceChildren();
