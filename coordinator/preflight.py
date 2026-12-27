@@ -11,7 +11,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from . import baseline, db, enroll, github_ref
+from . import baseline, closing_report, db, enroll, github_ref
 from .entities import NODE_ONLINE_TTL_SECONDS
 
 Level = Literal["ok", "warn", "fail", "info"]
@@ -41,7 +41,8 @@ def facts(conn, run_id: str) -> dict | None:
     started = conn.execute("SELECT base_sha FROM tasks WHERE run_id = ? AND base_sha IS NOT NULL LIMIT 1",
                            (run_id,)).fetchone()
     return {"run": dict(run), "repo": dict(repo), "node": node and dict(node), "removed": bool(node) and node["node_id"] in enroll.hidden(conn), "ready": ready is not None,
-            "base": started and started["base_sha"], "baseline": baseline.read(conn, run_id)}
+            "base": started and started["base_sha"], "baseline": baseline.read(conn, run_id),
+            "mended": closing_report.passing(conn, closing_report.final_work(conn, run_id)) if run["status"] == "completed" else set()}
 
 
 def ago(seconds: float) -> str:
@@ -94,6 +95,9 @@ def _tests(f: dict) -> list[PreflightItem]:
         name = check["name"]
         if check["status"] == "passed":
             out.append(PreflightItem(id=f"tests:{name}", level="ok", title=f"{name} passes on the starting commit"))
+        elif name in f.get("mended", ()):  # The run is over: a warning would send the reader after a solved problem.
+            out.append(PreflightItem(id=f"tests:{name}", level="ok", title=f"{name} failed on the starting commit and passes now"
+                                     + (f": {', '.join(check['failing'][:5])}" if check["failing"] else "")))
         elif check["failing"]:
             many = len(check["failing"])
             out.append(PreflightItem(

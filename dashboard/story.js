@@ -47,6 +47,8 @@
       return { tone: "warn", text: `These tests already failed before any agent changed anything: ${bad.names.join(", ")}. The change did not cause it.`,
         next: "Fix them in the repo, then Remove this run and make a new one. Unblock would start from the same commit." + tail };
     const refused = /your change was not applied: (.*)/.exec(critique);
+    if (refused && /is an existing test/.test(refused[1])) return { tone: "fail", text: `The model tried to change an existing test: ${refused[1].split("\n")[0].slice(0, 200)}`,
+      next: "Existing tests are protected, so that no model can pass by changing them. Read the last review: if it wants that test changed and you agree, change it yourself. Otherwise Remove this run, or start a new one with a clearer task." };
     if (refused) return { tone: "fail", text: `The model's answer was refused: ${refused[1].split("\n")[0].slice(0, 200)}`,
       next: "Check the list of files it may change, or pick another model. Unblock tries again with fresh attempts." };
     if (bad && bad.names.length) return { tone: "fail", text: `The change made ${bad.names.length === 1 ? "a test" : bad.names.length + " tests"} fail: ${bad.names.slice(0, 5).join(", ")}.`,

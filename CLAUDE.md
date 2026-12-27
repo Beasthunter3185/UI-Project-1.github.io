@@ -195,6 +195,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `assistant_looks.py` marks every line about a repo; `assistant_prompt` leaves lines of private repos out for a cloud model. A new look must do the same.
 - `project_rules.py`: AGENTS.md is advice in a prompt, cut at 4,000 characters. It never changes a scope, a check, a tool or a permission.
 - `repo_looks.py`: a planner's read-only requests, answered by a PC at one commit (`worker_node/planning_looks.py`). `may_read` decides whether contents may enter a prompt: `allow_cloud` covers a plan's chat, never code. Erase the results once the message is finished. Only workers with `repo_look` get the task.
+- `chain._repo_facts` tells reviewers of repo work what the checks prove and that existing tests are protected. Keep it: without it they demand changes the worker refuses.
 - `closing_report.py` is written by code from the records, never by a model. `fix_run.py` makes a new run (`runs.fix_of`) with the old run's models: work kept on a PC must not reach the cloud because the saved lists changed. The finished run is never changed, and a fix stays on the PC that has the commit.
 
 ## Dashboard (`dashboard/`)

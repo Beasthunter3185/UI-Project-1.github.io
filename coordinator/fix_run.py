@@ -17,6 +17,8 @@ from .models import RunCreate
 from .role_models import LOCAL
 
 MAX_RESULT, MAX_REVIEW = 8_000, 2_000
+ALREADY = ("If what is described as wrong turns out to be right already, the correct work is one new test file that proves it, "
+           "and nothing else.")
 
 
 class FixRequest(BaseModel):
@@ -76,7 +78,10 @@ def request(conn, root: Path, run_id: str, text: str) -> RunCreate:
     if review := _review(conn, root, run_id):
         prompt += f"\n\nIts last review said:\n{review}"
     if run["repo_id"]:
-        prompt += "\n\nThe repo already holds the finished work. Change only what the correction needs."
+        checks = ", ".join(sorted(closing_report.passing(conn, work)))
+        prompt += ("\n\nThe repo already holds the finished work. Change only what the correction needs."
+                   + (f"\nOn that work these checks pass, so none of its tests fails now: {checks}." if checks else "")
+                   + "\n" + ALREADY)
     else:
         for task in work:
             answer = handoff_notes._answer(conn, root, run_id, task.task_id) or "(Only on the PC that wrote it.)"
@@ -91,7 +96,7 @@ def request(conn, root: Path, run_id: str, text: str) -> RunCreate:
     model = {"model": spec["model"]} if spec.get("model") else {}
     title = run["topic"].removeprefix("Fix: ")
     return RunCreate(topic=f"Fix: {title}"[:200], max_retries=run["max_retries"],
-                     spec={"prompt": prompt, "goal": f"Corrected: {text.strip()}\n\nStill true from before: {goal}", **model},
+                     spec={"prompt": prompt, "goal": f"Corrected: {text.strip()}\n\nStill true from before: {goal}" + (f"\n\n{ALREADY}" if run["repo_id"] else ""), **model},
                      **_routes(run, spec), **repo)
 
 

@@ -85,7 +85,7 @@ def _story(conn, app, run, steps: int) -> Found:
     texts += [f"Open: {i.detail}" for i in actions.list_items(conn, run_id=run["run_id"]) if i.detail]
     texts += [f"- {ago(s.at)}, {s.who}: {s.what}" for s in story.steps[-steps:]]
     report = closing_report.write(conn, app.state.runs_root, run["run_id"])
-    texts += [f"{s.title}: {'; '.join(s.lines[:8])}" for s in report.sections] if report else []
+    texts += [f"{s.title}: {'; '.join(x.rstrip('.') for x in s.lines[:8])}." for s in report.sections] if report else []
     return Found(lines=[head, *(Line(text=t, repo=repo) for t in texts)], about=repo)
 
 
@@ -94,7 +94,12 @@ def _show_run(conn, app, run: str) -> Found:
 
 
 def _why_stopped(conn, app, run: str | None = None) -> Found:
-    return _story(conn, app, run_of(conn, run, blocked=True), 6)
+    row = run_of(conn, run, blocked=True)
+    found = _story(conn, app, row, 6)
+    if row["status"] == "completed":
+        found.lines.insert(1, Line(text="This run did not stop early: it finished. No run is blocked by it and there is nothing to unblock. "
+                                        "Warnings of its reviewers are remarks, not errors.", repo=row["repo_id"]))
+    return found
 
 
 def _needs_you(conn, app) -> Found:

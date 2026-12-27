@@ -47,6 +47,29 @@
     return out;
   }
 
-  const api = { partOf, build };
+  // Counting results miscounts when an attempt left none (its answer was refused). Repo work names its own
+  // attempt, so use that. If a newer attempt failed without a result, the kept output is an earlier one's.
+  // Changes the entries of timeline.js in place.
+  function numberAttempts(entries) {
+    for (const part of new Set(entries.map((e) => e.part))) {
+      const mine = entries.filter((e) => e.part === part), real = new Map();
+      for (const e of mine) {
+        const said = e.task.role === "developer" && e.result && /^Verified change on \S+-a(\d+) at /.exec(String(e.result.response || ""));
+        if (said) real.set(e.cycle, Number(said[1]));
+      }
+      if (!real.size) continue;
+      const numbers = [...real.entries()].sort((a, b) => a[0] - b[0]);
+      if (numbers.some(([cycle, n], i) => n < cycle || (i && n <= numbers[i - 1][1]))) continue;  // Not what we expect: keep the count.
+      for (const e of mine) {
+        const cycle = e.cycle;
+        if (real.has(cycle)) e.cycle = real.get(cycle);
+        if (e.task.role !== "developer" || !e.final || !real.has(cycle) || e.task.status === "done" || e.task.attempt <= e.cycle) continue;
+        e.final = false;
+        entries.push({ art: null, task: e.task, result: null, final: true, accepted: null, part, refused: e.task.status === "failed", cycle: e.task.attempt });
+      }
+    }
+  }
+
+  const api = { partOf, build, numberAttempts };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Parts = api;
 })(typeof window !== "undefined" ? window : globalThis);

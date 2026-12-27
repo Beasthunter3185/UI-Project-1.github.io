@@ -47,6 +47,7 @@ async function buildTimeline(run) {
       else if (!e.art) e.cycle = Math.max(1, devTimes.length);
     }
   }
+  Parts.numberAttempts(entries);
   entries.sort((a, b) => a.cycle - b.cycle ||
     (ROLE_ORDER[a.task.role] ?? 9) - (ROLE_ORDER[b.task.role] ?? 9) ||
     (a.art ? a.art.created_at : Infinity) - (b.art ? b.art.created_at : Infinity));
@@ -135,7 +136,7 @@ function entryCard(e, open) {
     const btn = el("button", "Copy Output");
     btn.onclick = () => copyText(text, btn);
     body.append(btn, renderMarkdown(text));
-  } else body.textContent = e.art ? "Output could not be read." : "No output yet.";
+  } else body.textContent = e.art ? "Output could not be read." : e.refused ? "This attempt left no result: its answer was refused, or it ended before one." : "No output yet.";
   card.append(body);
   return card;
 }
@@ -155,7 +156,8 @@ function partBox(run, part, alone) {
     const older = fold(`${run}:${part.id}:earlier`, "earlier", false);
     older.append(el("summary", `Earlier attempts (${last - 1})`));
     for (let cycle = last - 1; cycle >= 1; cycle--) {
-      older.append(el("div", `Attempt ${cycle}`, "cycle"), ...mine.filter((e) => e.cycle === cycle).map((e) => entryCard(e)));
+      const then = mine.filter((e) => e.cycle === cycle);
+      older.append(el("div", `Attempt ${cycle}`, "cycle"), ...(then.length ? then.map((e) => entryCard(e)) : [el("p", "No result: the answer was refused, or the attempt ended before one.", "muted")]));
     }
     box.append(older);
   }

@@ -41,7 +41,7 @@ assert.equal(why.tone, "fail"); assert.match(why.text, /made 2 tests fail/);
 
 // An answer the worker refused.
 why = S.reason(run([task({ payload: { critique: "your change was not applied: tests/test_checkout.py is an existing test and may not be changed" } })]), [], []);
-assert.match(why.text, /refused: tests\/test_checkout.py is an existing test/);
+assert.match(why.text, /change an existing test: tests\/test_checkout.py/);
 
 // GitHub drift adds one sentence.
 const drift = [{ id: "github", level: "warn", names: [] }];

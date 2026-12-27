@@ -107,11 +107,41 @@ def test_it_stops_looking_after_four_rounds(env):  # noqa: F811
     app, client, cloud = env
     cloudy(client)
     chat = ask(client)
-    cloud.script = [cmd("pcs")] * 9
+    cloud.script = [cmd(c) for c in ("pcs", "limits", "needs_you", "list_plans", "model_tests", "help")]
     work(app)
     found = last(client, chat)
     assert found["status"] == "done" and len(found["lookups"]) == 4 and len(cloud.requests) == 5
     assert "gave no answer" in found["content"] and "Do not look up anything more" in cloud.prompt(4)
+
+
+def test_asking_for_the_same_thing_again_is_answered_with_one_reminder(env):  # noqa: F811
+    app, client, cloud = env
+    cloudy(client)
+    chat = ask(client)
+    cloud.script = [cmd("pcs"), cmd("pcs"), "No PC is connected."]
+    work(app)
+    found = last(client, chat)
+    assert found["content"] == "No PC is connected." and [x["command"] for x in found["lookups"]] == ["pcs"]
+    assert "something you already have" in cloud.prompt(2)
+    chat = ask(client)
+    cloud.script = [cmd("pcs")] * 9
+    before = len(cloud.requests)
+    work(app)
+    assert len(cloud.requests) - before == 3 and "gave no answer" in last(client, chat)["content"]
+
+
+def test_a_finished_run_is_not_offered_unblock(env):  # noqa: F811
+    app, client, cloud = env
+    cloudy(client)
+    made = run(client, topic="Copy of Version test")
+    with app.state.db.transaction() as conn:
+        conn.execute("UPDATE runs SET stage = 'REACH', status = 'completed'")
+    chat = ask(client, "Why did my last run stop?")
+    cloud.script = [cmd("why_stopped"), "Shall I? " + cmd("unblock", run=made["run_id"]), "It did not stop, it finished."]
+    work(app)
+    found = last(client, chat)
+    assert "did not stop early" in cloud.prompt(1) and "This run is not blocked." in cloud.prompt(2)
+    assert found["card"] is None and found["content"] == "It did not stop, it finished."
 
 
 def test_a_bad_command_is_explained_and_counted(env):  # noqa: F811
@@ -192,20 +222,22 @@ def test_cards_are_built_from_the_database(env):  # noqa: F811
     app, client, cloud = env
     cloudy(client)
     made = run(client, topic="Real topic")
+    with app.state.db.transaction() as conn:
+        conn.execute("UPDATE runs SET stage = 'BLOCKED'")
 
     def card(text):
         chat = ask(client)
-        cloud.script = [text]
+        cloud.script = [text, "In words."]
         work(app)
         return chat, last(client, chat)["card"]
 
     chat, found = card(cmd("unblock", run="last", note="Use utf-8"))
-    assert "Real topic" in found["lines"][0] and found["off"] == "This run is not blocked."
+    assert "Real topic" in found["lines"][0] and not found["off"]
     assert found["fields"] == {"run_id": made["run_id"], "note": "Use utf-8", "add_retries": 1}
     run(client, topic="A newer one")  # "last" was fixed when the card was made.
     assert last(client, chat)["card"]["fields"]["run_id"] == made["run_id"]
-    assert "no repo called" in card(cmd("start_run", text="x", repo="nope"))[1]["off"]
-    assert "already off" in card(cmd("stop_pc_work"))[1]["off"]
+    for useless, why in ((cmd("start_run", text="x", repo="nope"), "no repo called"), (cmd("stop_pc_work"), "already off")):
+        assert card(useless)[1] is None and why in cloud.prompt(-1)
     pc_on(client)
     assert "pc" in card(cmd("stop_pc_work"))[1]["lines"][0]
     chat, found = card("Shall I? " + cmd("draft_plan", text="Build a quiz"))

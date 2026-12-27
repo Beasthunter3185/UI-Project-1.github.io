@@ -36,7 +36,10 @@ def test_the_report_comes_from_the_records(env, tmp_path):
     assert said["What changed"].startswith("calc.py (+1 -1)")
     assert "pytest passed" in said["Checks"] and "tester: passed it" in said["Reviews"]
     assert "passed it with a warning" in said["Reviews"]
-    assert "Nobody started the program" in said["Not tested"] and "Already failing before the work began: pytest" in said["Not tested"]
+    assert "Nobody started the program" in said["Not tested"]
+    assert "Failed before this run, passes now: pytest" in said["Checks"] and "pytest" not in said["Not tested"]
+    start = next(i for i in get(client, f"/runs/{run_id}/preflight") if i["id"] == "tests:pytest")
+    assert start["level"] == "ok" and "passes now" in start["title"]
     summary = (tmp_path / "runs" / detail(client, run_id)["run_dir"] / "summary.md").read_text()
     assert "## Closing report" in summary and "calc.py" in summary
 
@@ -57,11 +60,42 @@ def test_a_fix_starts_from_the_finished_commit_on_the_same_pc(env, tmp_path):
     work(app, tmp_path, runner)
     prompt = runner.prompts[0]
     assert "It must round to two places" in prompt and "Fix add in calc.py" in prompt and "no docstring" in prompt
+    assert "these checks pass, so none of its tests fails now: pytest" in prompt
     assert "return a + b" in prompt  # It starts where the finished run ended.
     task = detail(client, new)["tasks"][0]
     assert task["status"] == "done" and "round" in sh(path, "show", f"{task['work_branch']}:calc.py")
     assert detail(client, old) == before
     assert "to correct run" in json.dumps(get(client, f"/runs/{new}/story"))
+
+
+def test_reviewers_know_what_the_checks_mean(env, tmp_path):
+    """The contrarian demanded a change to an existing test that passed already, which no developer may make."""
+    app, client, _ = env
+    make_repo(tmp_path / "repos")
+    old = finish(app, client, tmp_path)
+    first = [t["payload"]["prompt"] for t in detail(client, old)["tasks"] if t["role"] != "developer"]
+    assert len(first) == 2 and all("Before this run started: pytest did not pass (" in p and "every test passes now" in p for p in first)
+    fix(client, old, "test_add fails")
+    work(app, tmp_path, Runner("=== FILE: test_more.py ===\nfrom calc import add\n\n\ndef test_one():\n    assert add(1, 1) == 2\n=== END FILE ==="))
+    reader = Runner(PASS)
+    work(app, tmp_path, reader)
+    assert "Before this run started: pytest passed." in reader.prompts[0] and "not allowed to change existing tests" in reader.prompts[0]
+    assert "one new test file that proves it" in reader.prompts[0]
+
+
+def test_attempts_keep_their_own_number():
+    """Attempt 1 refused, attempt 2 reviewed and sent back, attempt 3 refused: the page called the second one the first."""
+    from test_plan_tab import js
+    rows = js("parts.js", """(() => {
+      const dev = { task_id: 'd', role: 'developer', status: 'failed', attempt: 3 }, art = { artifact_id: 'x' };
+      const said = { response: 'Verified change on ckpt/e44661bfb647/main-a2 at 7b45c072dddc, based on a5678eb8b14e.' };
+      const es = [{ part: 'main', cycle: 1, final: true, art, task: dev, result: said },
+                  { part: 'main', cycle: 1, final: true, art, task: { task_id: 't', role: 'tester' }, result: { response: 'ok' } },
+                  { part: 'text', cycle: 1, final: true, art, task: { ...dev, task_id: 'e' }, result: { response: 'a poem' } }];
+      M.numberAttempts(es);
+      return es.map((e) => [e.part, e.task.role, e.cycle, e.final, !!e.refused]); })()""")
+    assert rows == [["main", "developer", 2, False, False], ["main", "tester", 2, True, False],
+                    ["text", "developer", 1, True, False], ["main", "developer", 3, True, True]]
 
 
 def text_run(app, client, tmp_path, cloud=None, **extra):

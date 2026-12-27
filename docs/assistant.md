@@ -13,6 +13,7 @@ one command from a fixed list. Code, not a model, decides whether the command is
 - The button calls the normal route from your browser, so passkeys apply as everywhere. The card's text comes from the checked fields
   and the database, never from the model.
 - There is no command for approving a plan, accepting a review, publishing, keys, permissions, removing a PC or turning compute on.
+- A card that cannot be used now is not shown: the model is told why and answers in words. Asking for the same thing twice gets one reminder.
 - What it reads about a repo that does not allow cloud models goes only to a model on your PC. A cloud model is told that something was
   left out.
 - `GET /assistant/chats` also counts `answers` and `malformed` commands. If many are malformed, use a better model.
@@ -45,8 +46,11 @@ true" of every part. So the agents are told, you see it on the approval card, an
 ## Closing report and correcting finished work (`closing_report.py`, `fix_run.py`)
 
 - `GET /runs/{id}/report` (null until the run is finished): what changed, checks, reviews, and what was **not** tested. Code writes it from
-  the records. It is on the run's page and in `summary.md`.
+  the records. It is on the run's page and in `summary.md`. A test that failed before the run and passes now stands under Checks, not as a
+  warning.
 - **Something is wrong with it** (`POST /runs/{id}/fix` `{text}`, needs a passkey) makes a new run with your words, the old goal, the last
   review and the same models. On a repo it starts from the finished commit, on the PC that has it, with the same checks, and may change
   any file. A text run gets the finished text. The finished run is never changed. `runs.fix_of` names it.
+- If what you call wrong is right already, the fix is one new test that proves it. Reviewers of repo work are told how the checks stood
+  before and that existing tests may not be changed.
 - A repo run whose parts were never combined has no single result, so it cannot be corrected this way.

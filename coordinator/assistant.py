@@ -86,9 +86,25 @@ def take(conn, app, message, text: str, route: dict, spent, seen: set) -> None:
         if last:
             return _finish(conn, message, "done", said or NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
         found = assistant_looks.run(conn, app, name, fields)
+        same = next((x for x in looks if x["command"] == name and (x["fields"] == fields or x["lines"] == found.model_dump()["lines"])), None)
+        if same:  # A small model may ask for the same thing until its rounds are used up. One reminder is enough.
+            if looks[-1].get("again"):
+                return _finish(conn, message, "done", said or NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
+            return _again(conn, message, [*(x for x in looks if x is not same), {**same, "again": True}])
         return _again(conn, message, [*looks, {"command": name, "fields": fields, **found.model_dump()}])
+    off = _off(conn, name, fields) if name else ""
+    if off:  # A button that cannot be pressed helps nobody: the model hears why and answers in words.
+        if last:
+            return _finish(conn, message, "done", f"{said}\n\n{off}".strip(), route=route, spent=spent, repos=json.dumps(sorted(seen)))
+        note = assistant_looks.Line(text=f"This card is not shown, because it cannot be used now: {off} Answer in words instead.").model_dump()
+        return _again(conn, message, [*looks, {"command": name, "fields": {}, "about": None, "lines": [note]}])
     card = json.dumps({"command": name, "fields": schematics.scrub(_pinned(conn, name, fields))}) if name else None
     _finish(conn, message, "done", said, route=route, spent=spent, repos=json.dumps(sorted(seen)), card=card)
+
+
+def _off(conn, name: str, fields: dict) -> str:
+    from .assistant_cards import view
+    return view(conn, name, fields, False).off
 
 
 def _pinned(conn, name: str, fields: dict) -> dict:

@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from . import combine, db, handoff_notes, leases, overrides
+from . import baseline, combine, db, handoff_notes, leases, overrides
 from .models import TaskStatus, Verdict
 from .run_story import _line
 
@@ -65,13 +65,38 @@ def _changed(conn, root: Path, run, work: list) -> list[str]:
     return lines
 
 
+def passing(conn, work: list) -> set[str]:
+    """Checks that passed on every one of these finished tasks."""
+    each = [{g["check_name"] for g in conn.execute(
+        "SELECT check_name FROM gate_results WHERE task_id = ? AND attempt = ? AND status = 'passed'",
+        (task.task_id, task.attempt))} for task in work]
+    return set.intersection(*each) if each else set()
+
+
+def _before(conn, work: list) -> tuple[list[str], list[str]]:
+    """What failed on the starting commit: (mended by this run, still not passing)."""
+    now, mended, broken = passing(conn, work), [], []
+    found = baseline.read(conn, work[0].run_id) if work else None
+    for check in (found or {}).get("checks", []):
+        if check["status"] != "passed":
+            what = check["name"] + (f" ({', '.join(check['failing'][:3])})" if check["failing"] else "")
+            (mended if check["name"] in now else broken).append(what)
+    return mended, broken
+
+
 def _checks(conn, work: list) -> list[str]:
-    lines = []
+    lines = [f"Failed before this run, passes now: {what}. Nothing is left to fix there." for what in _before(conn, work)[0]]
     for task in work:
         for g in conn.execute("SELECT * FROM gate_results WHERE task_id = ? AND attempt = ? ORDER BY gate_id",
                               (task.task_id, task.attempt)):
             lines.append(f"{g['check_name']} {g['status']} in {g['duration_seconds']:.0f} s on {g['node_id']}, commit {g['head_sha'][:12]}")
     return lines
+
+
+def _model(conn, task) -> str:
+    """The model that really answered, if the worker said so: a task without one used the PC's default."""
+    used = conn.execute("SELECT model FROM token_usage WHERE task_id = ? AND attempt = ?", (task["task_id"], task["attempt"])).fetchone()
+    return task["model"] or (used and used["model"]) or "default model"
 
 
 def _reviews(conn, run_id: str) -> tuple[list[str], int]:
@@ -83,7 +108,7 @@ def _reviews(conn, run_id: str) -> tuple[list[str], int]:
             continue
         part = f" on {payload['sub_loop_id']}" if payload.get("sub_loop_id") else ""
         words = {Verdict.PASS: "passed it", Verdict.WARN: "passed it with a warning"}.get(r["verdict"], f"said {r['verdict']}")
-        text = f"{r['role'] or 'reviewer'}{part}: {words} ({r['model'] or 'default model'})"
+        text = f"{r['role'] or 'reviewer'}{part}: {words} ({_model(conn, r)})"
         if (r["task_id"], r["attempt"]) in taken:
             overruled += 1
             text += f"; you accepted the work anyway: {_line(taken[r['task_id'], r['attempt']], 200)}"
@@ -101,10 +126,7 @@ def write(conn, root: Path, run_id: str) -> Report | None:
     untested = ["Nobody started the program and used it. Try the thing you asked for yourself."]
     if not checks:
         untested.append("No automatic check ran." if run["repo_id"] is None else "No check result is on record.")
-    for base in conn.execute("SELECT checks FROM baselines WHERE run_id = ?", (run_id,)):
-        broken = [c["name"] for c in json.loads(base["checks"]) if c["status"] != "passed"]
-        if broken:
-            untested.append(f"Already failing before the work began: {', '.join(broken)}.")
+    untested += [f"Failed before this run and not checked again since: {what}." for what in _before(conn, work)[1]]
     if not reviews:
         untested.append("No model reviewed the work.")
     if overruled:
