@@ -20,7 +20,8 @@ ASK = ("\n\nAnother part of this project depends on yours. After your answer, ad
 NAME_FILES = ("\n\nIf you write code, put each file in its own code block, with its complete content, and "
               "write only the file's path on the line right above the block.")
 _NOTES = re.compile(r"^[#>*\s_`]*HANDOFF NOTES[\s*_`]*:[*_`]*", re.I | re.M)
-_PROBLEMS = re.compile(r"^[#>*\s_`]*PROBLEMS[\s*_`]*:[*_`]*", re.I | re.M)
+# Models often write it as a heading without the colon ("### Problems"), so a line of its own counts too.
+_PROBLEMS = re.compile(r"^[#>*\s_`]*PROBLEMS(?:[\s*_`]*:[*_`]*|[ \t*_`]*$)", re.I | re.M)
 _VERDICT = re.compile(r"^[#>*\s_`]*VERDICT\b.*", re.I | re.M | re.S)
 _DEFINITION = re.compile(r"^[ \t]*(?:export\s+)?(?:async\s+)?(?:def|class|function)\s+\w+.*$", re.M)
 

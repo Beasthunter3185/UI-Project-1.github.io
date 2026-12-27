@@ -25,6 +25,10 @@ def test_notes_and_problems_are_picked_out():
     assert "[notes cut here]" in handoff_notes.notes_from("HANDOFF NOTES:\n" + "x" * 5000)
     review = "Long talk.\nPROBLEMS:\n1. spaces\n2. capitals\nVERDICT: FAIL"
     assert handoff_notes.problems(review) == "1. spaces\n2. capitals"
+    # A heading without a colon, as gemma writes it: the optional ideas above it must not reach the developer.
+    heading = "1. Read in chunks, e.g. `file.read(4096)`.\n\n### Problems\n1. `_` counts as a word.\n\nVERDICT: FAIL"
+    assert handoff_notes.problems(heading) == "1. `_` counts as a word."
+    assert handoff_notes.problems("Problems were found.\nVERDICT: FAIL") == "Problems were found.\nVERDICT: FAIL"
     assert handoff_notes.problems("no list here\nVERDICT: FAIL") == "no list here\nVERDICT: FAIL"
 
 

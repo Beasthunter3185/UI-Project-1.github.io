@@ -21,6 +21,13 @@
       names: [...new Set(now.flatMap((g) => names(g.output)))] };
   }
 
+  // The review's own problem list on one short line. Finds the list the way handoff_notes.problems does.
+  function problem(review) {
+    const parts = String(review).split(/^[#>*\s_`]*PROBLEMS(?:[\s*_`]*:[*_`]*|[ \t*_`]*$)/im);
+    const line = parts[parts.length - 1].replace(/^[#>*\s_`]*VERDICT\b[\s\S]*/im, "").replace(/\s+/g, " ").trim();
+    return line.length > 300 ? line.slice(0, 300) + "…" : line;
+  }
+
   // { tone, text, next } for a run that stopped, otherwise null.
   function reason(run, gates, items) {
     if (!run || run.stage !== "BLOCKED") return null;
@@ -45,11 +52,15 @@
     if (bad && bad.names.length) return { tone: "fail", text: `The change made ${bad.names.length === 1 ? "a test" : bad.names.length + " tests"} fail: ${bad.names.slice(0, 5).join(", ")}.`,
       next: "Open the developer step to read the output. Unblock tries again with fresh attempts." + tail };
     if (bad) return { tone: "fail", text: `The ${bad.check} check failed after the change.`, next: "Open the developer step to read the output." + tail };
+    // No check failed, so a reviewer sent it back each time. Say what the last one named.
+    if (critique && run.tasks.some((t) => t.parent_task_id === task.task_id && t.status === "failed" && t.verdict === "FAIL"))
+      return { tone: "fail", text: `The reviewers rejected the work ${task.failures || 1} time(s) and the retries are used up. The last review said: ${problem(critique)}`,
+        next: "Read the last review below. If the task was unclear, copy the plan or start a new run with a clearer goal. Unblock tries the same task again with fresh attempts." };
     return { tone: "fail", text: "A task failed after its retries.", next: "Open the failed step for the reason, then Unblock or Remove." + tail };
   }
 
   const rows = (items) => (items || []).map((i) => ({ level: i.level, label: LEVEL[i.level] || "note", text: i.title, detail: i.detail || "" }));
 
-  const api = { names, attempts, lastFailure, reason, rows, developers };
+  const api = { names, attempts, lastFailure, problem, reason, rows, developers };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Story = api;
 })(typeof window !== "undefined" ? window : globalThis);

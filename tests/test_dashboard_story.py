@@ -52,6 +52,14 @@ assert.doesNotMatch(S.reason(run([task({})]), [gate("FAILED a::b")], []).next, /
 why = S.reason(run([task({ role: "tester", payload: { review: true } }), task({})]), [], []);
 assert.match(why.text, /failed after its retries/); assert.match(why.next, /Unblock or Remove/);
 
+// Rejected by reviewers until the retries ran out: the last review's problems, not its optional ideas.
+const rejected = task({ payload: { critique: "Use chunks.\n\n### Problems\n1. `_` counts as a word.\n\nVERDICT: FAIL" } });
+const tester = { task_id: "t2", role: "tester", status: "failed", verdict: "FAIL", parent_task_id: "d1", payload: { review: true } };
+why = S.reason(run([rejected, tester]), [], []);
+assert.equal(why.text, "The reviewers rejected the work 3 time(s) and the retries are used up. The last review said: 1. `_` counts as a word.");
+assert.match(why.next, /clearer goal/);
+assert.equal(S.problem("A\nPROBLEMS:\n1. x\n2. y\nVERDICT: FAIL"), "1. x 2. y");
+
 // A reviewer's BLOCK is explained as one, with the way out that really applies.
 const review = { task_id: "t1", role: "contrarian", status: "failed", verdict: "BLOCK", payload: { review: true } };
 const done = task({ status: "done", verdict: "PASS" });

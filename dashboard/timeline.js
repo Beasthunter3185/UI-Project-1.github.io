@@ -101,6 +101,9 @@ function fold(key, cls, openByDefault) {
   return box;
 }
 
+// The task only knows its present PC, so an earlier output, or one whose task was queued again, names none.
+const whoDid = (e) => (!e.art ? e.task.claimed_by || "unclaimed" : e.final ? e.task.claimed_by : null);
+
 // One step: a line saying who did what and how it went. The output opens on click.
 function entryCard(e, open) {
   const key = e.task.task_id + (e.art ? ":" + e.art.artifact_id : "");
@@ -115,7 +118,7 @@ function entryCard(e, open) {
   if (e.accepted) head.append(el("span", "accepted by you", "pill WARN"));
   if (!verdict) head.append(el("span", e.final ? e.task.status : "superseded", "pill"));
   if (e.final && e.task.status === "leased" && e.task.verdict) head.append(el("span", "working", "muted"));
-  head.append(el("span", [e.task.claimed_by || "unclaimed", e.result ? e.result.model : e.task.model].filter(Boolean).join(", "), "muted"));
+  head.append(el("span", [whoDid(e), e.result ? e.result.model : e.task.model].filter(Boolean).join(", "), "muted"));
   if (e.final && e.art && e.task.claimed_at) head.append(el("span", `${Math.max(0, e.art.created_at - e.task.claimed_at).toFixed(1)}s`, "muted"));
   card.append(head);
   if (e.final && e.task.role === "developer" && e.task.payload && e.task.payload.critique) {
