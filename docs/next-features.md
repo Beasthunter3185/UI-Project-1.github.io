@@ -214,11 +214,28 @@ look things up in a repo already work this way (`worker_node/lookups.py`).
 A small model is worth adding only if the commands often come out malformed: it could rewrite them, and the same check
 would still decide. It must never be what allows a command.
 
-**Plan, in three parts:**
+**The way of working it copies** is the one used to build this project with Claude Code:
+
+| Step | Here today | Missing |
+|---|---|---|
+| Look first, then plan | the planner sees file names only | reading files on the PC before it plans, read-only, as developers do |
+| A written plan with a default for each choice | parts and open questions in Plan | a suggested answer for each question, so "go" is enough |
+| Nothing starts before you say so | approval in Alerts | nothing |
+| One step at a time, each on its own branch | parts, checks and reviews | one combined result (step 7) |
+| Prove it, and say what was not proven | checks and reviews | a short closing report: what changed, what was tested, what was not, what you should try |
+| You try it, it gets fixed | copy the plan, or start again | "This part is wrong: ..." starts a fix on the finished work, with its history |
+| Project rules that hold every time | notes between parts | a rules file in the repo that planner, developer and reviewers all get |
+
+Code fixes the order of these steps and stops at each approval. The model fills in one small step at a time, because a
+small model loses its way in a long session where Claude Code would not.
+
+**Plan, in four parts:**
 - **9a, looking only:** runs, why one stopped, which PCs are ready, what needs you, limits left.
 - **9b, preparing:** makes a plan draft, copies a plan, fills in a run. You press the button that starts it.
 - **9c, acting:** a few actions after your press and, where needed today, your passkey: start, stop, unblock, remove.
   Approving, accepting a review, publishing, keys and permissions are never commands.
+- **9d, the whole way of working:** planning that reads the code, the rules file, the closing report, and fixes on
+  finished work.
 
 **Limits that stay:** no shell commands. Text from repos, reviews and web pages is data and can never add a command that
 runs without your press. Private repos stay with local models. A cloud model sees only what the command returned.
