@@ -48,6 +48,19 @@ PC, and cloud reviewers need `allow_cloud_review`.
 - `model_checks` holds results only, never a prompt, an answer or a key. A result counts only for the `base_url` it was made at.
 - `PATCH /config` warns about reviewers (tester, contrarian, critic) that failed or were not tried. Routing does not use the results.
 
+## The day's allowance and taking turns (`allowance.py`, `hierarchy.py`, schema v26)
+- Every cloud request is counted per provider and hour (`provider_hours`) where it takes its slot, so planning, model tests and
+  retries count too. The counts live in memory and are written every few seconds. `token_usage` is not used for this.
+- `PATCH /providers/{id}` takes `daily_requests` and `daily_tokens` (0: no limit). A day is the last 24 hours. A provider that is
+  used up is treated like one that is cooling down: tasks move down their list or wait, at no retry cost.
+- `take_turns` (`PATCH /config`, `POST /runs`; `tester` and `contrarian` only) shares out that role's list: a part goes to the
+  entry with the largest share of its day left, the PC last. Queued work counts, so runs that start together spread out. A
+  provider without a limit is compared against an assumed one, only for sharing. The part keeps its reviewer over all attempts.
+  If it cannot answer, the task moves to an entry not tried in this attempt (`tasks.tried`).
+- A review longer than its model could read in its test (step 5) moves to one with room; the PC always counts as having room. If
+  none has room it is sent whole, and the run's story says so.
+- `take_turns` is on the approval card and in its digest.
+
 ## Cloud answers (`provider_client.py`, `prompting.py`)
 
 - Output limits: Gemini 16384, OpenRouter 8192, others 4096 tokens. Thinking counts against them.

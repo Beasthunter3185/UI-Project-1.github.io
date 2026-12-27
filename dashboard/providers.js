@@ -53,13 +53,14 @@ async function selectProvider() {
   const id = $("provSel").value;
   $("provKey").value = "";
   showEnable(providerById(id)); ModelCheck.refresh();
-  if (!id) { setBadge(null); return; }
+  if (!id) { setBadge(null); $("provDayR").value = $("provDayT").value = ""; return; }
   try {
     const cfg = await api(`/providers/${encodeURIComponent(id)}/config`);
     const p = providerById(id) || {};
     $("provLabel").value = p.label || ""; $("provKind").value = cfg.kind;
     $("provUrl").value = cfg.base_url; $("provModel").value = cfg.default_model;
     $("provFree").checked = !!p.free_only; showFreeToggle();
+    $("provDayR").value = p.daily_requests || ""; $("provDayT").value = p.daily_tokens || "";
     effectiveModel[id] = cfg.default_model; refreshModelSelects();
     setBadge(cfg); provMsg(""); ModelCheck.refresh();
   } catch (err) { provMsg(err.message, true); }
@@ -73,11 +74,14 @@ function savePlan(form, existing) {
     const body = { label: form.label || "provider", kind: form.kind, default_model: form.model };
     if (form.url) body.base_url = form.url;
     if (openrouter) body.free_only = form.free;
+    for (const [name, value] of Object.entries(form.day || {})) if (value) body[name] = value;
     steps.push({ method: "POST", path: "", body });
   } else if (openrouter && form.free !== !!existing.free_only) {
     // The stored default must fit the new policy, so both go in one request.
     steps.push({ method: "PATCH", path: "/{id}", body: { free_only: form.free, ...(form.model ? { default_model: form.model } : {}) } });
   }
+  const day = Object.entries(existing ? form.day || {} : {}).filter(([name, value]) => value !== (existing[name] || 0));
+  if (day.length) steps.push({ method: "PATCH", path: "/{id}", body: Object.fromEntries(day) });  // 0: no limit.
   const cfg = {};
   if (form.key) cfg.api_key = form.key;
   if (form.key && form.url) cfg.base_url = form.url;   // A new host must come with the key.
@@ -106,7 +110,8 @@ async function reloadProviders(id) {
 async function saveProvider() {
   const existing = providerById($("provSel").value);
   const form = { label: $("provLabel").value.trim(), kind: existing ? existing.kind : $("provKind").value, url: $("provUrl").value.trim(),
-                 model: $("provModel").value.trim(), key: $("provKey").value, free: $("provFree").checked };
+                 model: $("provModel").value.trim(), key: $("provKey").value, free: $("provFree").checked,
+                 day: { daily_requests: Math.max(0, parseInt($("provDayR").value, 10) || 0), daily_tokens: Math.max(0, parseInt($("provDayT").value, 10) || 0) } };
   if (!existing && !form.model) { provMsg("A new provider needs a default model. Use a current id; after saving, Refresh provider models lists the live ones.", true); return; }
   if (form.kind === "openrouter" && !form.free && (!existing || existing.free_only)
       && !confirm("Allow paid OpenRouter models for this provider? Runs could then cost money.")) return;

@@ -152,7 +152,7 @@ async def _answer(app, message: dict, role: str, choices: list[dict]):
             reply = await complete(row, route["model"], prompt, key,
                                    app.state.provider_transport,
                                    on_attempt=lambda: limiter.reserve(row))
-            limiter.succeeded(pid)
+            limiter.succeeded(pid, reply.usage)
             text = reply.replace(key, "[redacted]")
             reason = schematic_replies.unusable(message["mode"], text, reply.truncated)
             if reason is None:

@@ -77,7 +77,8 @@ def test_the_list_is_tried_in_order_and_a_429_pauses_the_provider(env):
     cloud.script = [429, 404, "Hello"]
     plan_step(app)
     assert (last(client, sid)["content"], last(client, sid)["provider_id"]) == ("Hello", b)
-    assert app.state.limits.cooling() == {a}
+    with app.state.db.transaction() as conn:
+        assert app.state.limits.cooling(conn) == {a}
     generate(client, sid)
     cloud.script = [404, "Again"]
     plan_step(app)

@@ -6,7 +6,12 @@ in the loop schema. Both are read here and never put in a task's payload.
 
 A task starts at the first entry that can run now. It moves down when a model cannot answer
 (retired id, error, empty or cut-off reply, cooldown, no key), never because of what an
-answer said. Each new attempt starts at the top again. At the end of the list the ordinary
+answer said. Each new attempt starts at the top again.
+
+A reviewer role may take turns instead (spec.take_turns): a part starts at the entry with the
+largest share of its day left (allowance.py) and keeps it over its attempts, because a new
+reviewer each round would raise new objections. It moves for the same reasons, to an entry not
+yet tried in this attempt (tasks.tried). At the end of the list the ordinary
 rules apply: retry, hold or block.
 
 Functions take a connection inside Database.transaction().
@@ -15,10 +20,11 @@ Functions take a connection inside Database.transaction().
 import json
 import time
 
-from . import db, providers, repos, routing, runtime_keys
+from . import allowance, db, providers, repos, routing, runtime_keys
 from .models import NODE_ONLINE_TTL_SECONDS, TaskStatus
 
 KEY = "role_models"
+TURNS = "take_turns"  # Roles whose list is shared out instead of walked from the top.
 READY, WAITING = "ready", "waiting"
 
 
@@ -32,6 +38,10 @@ def wanted(run, role: str | None, payload: dict) -> list[dict]:
             return sub[KEY][role]
     found = spec.get(KEY)
     return (found.get(role) or []) if isinstance(found, dict) else []
+
+
+def turns(run, role: str | None) -> bool:
+    return run is not None and role in json.loads(run["spec"]).get(TURNS, ())
 
 
 def check(conn, role: str, choice: dict, repo=None) -> dict:
@@ -77,8 +87,9 @@ def _state(conn, role: str, choice: dict, repo, cooling) -> str | None:
     return WAITING if route["provider_id"] in cooling else READY
 
 
-def pick(conn, role: str, choices: list[dict], repo=None, cooling=(), wait: bool = True):
+def pick(conn, role: str, choices: list[dict], repo=None, cooling=(), wait: bool = True, share=False):
     """The first entry that can run now, else (if wait) the first that could later, else None."""
+    choices = allowance.spread(conn, choices) if share else choices
     states = [(_state(conn, role, c, repo, cooling), c) for c in choices]
     ready = next((c for state, c in states if state == READY), None)
     return ready or (next((c for state, c in states if state == WAITING), None) if wait else None)
@@ -99,10 +110,14 @@ def first(conn, run_id: str | None, role: str | None, payload: dict):
     choices = wanted(run, role, payload)
     if not choices:
         return None
-    choice = pick(conn, role, choices, repo_of(conn, run))
+    choice = pick(conn, role, choices, repo_of(conn, run), share=turns(run, role))
     if choice is None:
         raise providers.ProviderConflict(f"no model in the {role} list can be used now")
     return choice["provider_id"], _with_model(payload, choice)
+
+
+def _name(choice: dict) -> list:
+    return [choice["provider_id"], choice.get("model")]
 
 
 def _place(choices: list[dict], task) -> int | None:
@@ -123,38 +138,57 @@ def _move(conn, task, choice: dict, reason: str) -> None:
                  to_backend=route["backend"], reason=reason[:300])
 
 
-def below(conn, task, cooling=(), wait: bool = True) -> dict | None:
-    """The next usable entry after the task's current one."""
+def _tried(conn, task) -> list:
+    return json.loads(conn.execute("SELECT tried FROM tasks WHERE task_id = ?",
+                                   (task.task_id,)).fetchone()[0] or "[]")
+
+
+def below(conn, task, cooling=(), wait: bool = True, fits=None) -> dict | None:
+    """The next usable entry: after the task's current one, or with turns any not tried yet."""
     run = db.run_row(conn, task.run_id) if task.run_id else None
     choices = wanted(run, task.role, task.payload)
     place = _place(choices, task)
     if place is None:
         return None  # No list, or the task was given a route of its own.
-    return pick(conn, task.role, choices[place + 1:], repo_of(conn, run), cooling, wait)
+    share, left = turns(run, task.role), choices[place + 1:]
+    if share:
+        seen = _tried(conn, task)
+        left = [c for i, c in enumerate(choices) if i != place and _name(c) not in seen]
+    left = [c for c in left if fits is None or fits(c)]
+    return pick(conn, task.role, left, repo_of(conn, run), cooling, wait, share)
 
 
-def step(conn, task, reason: str, cooling=(), wait: bool = True) -> bool:
+def step(conn, task, reason: str, cooling=(), wait: bool = True, fits=None) -> bool:
     """Move a task to the next usable entry and queue it. False: the list has no more.
 
     It costs no retry: a list is short and is only walked downwards within one attempt.
+    fits: a test an entry must pass, such as model_check.fits.
     """
     from . import leases  # Imported here: leases itself uses this module.
-    choice = below(conn, task, cooling, wait)
+    choice = below(conn, task, cooling, wait, fits)
     if choice is None:
         return False
     if task.status == TaskStatus.LEASED:
         lease = conn.execute("SELECT * FROM leases WHERE task_id = ?", (task.task_id,)).fetchone()
         leases.requeue(conn, lease, "model_changed")
+    here = [task.provider_id or routing.LOCAL, task.payload.get("model")]
+    conn.execute("UPDATE tasks SET tried = ? WHERE task_id = ?",
+                 (json.dumps([*_tried(conn, task), here]), task.task_id))
     _move(conn, task, choice, reason)
     return True
 
 
 def restart(conn, task) -> None:
-    """A new attempt of a queued task begins at the top of its list again."""
+    """A new attempt of a queued task begins at the top of its list again. With turns it stays
+    with the model that knows the work, unless that can no longer be used."""
+    conn.execute("UPDATE tasks SET tried = NULL WHERE task_id = ?", (task.task_id,))
     run = db.run_row(conn, task.run_id) if task.run_id else None
     choices = wanted(run, task.role, task.payload)
     place = _place(choices, task)
-    choice = pick(conn, task.role, choices, repo_of(conn, run)) if place is not None else None
+    share, repo = turns(run, task.role), repo_of(conn, run)
+    if place is None or (share and _state(conn, task.role, choices[place], repo, ())):
+        return
+    choice = pick(conn, task.role, choices, repo, share=share)
     if choice is not None and choice != choices[place]:
         _move(conn, task, choice, "new attempt")
 

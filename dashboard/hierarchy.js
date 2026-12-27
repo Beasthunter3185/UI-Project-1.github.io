@@ -53,7 +53,7 @@
 
   // --- page ---------------------------------------------------------------------
   const later = Object.fromEntries(RUN_ROLES.map((r) => [r, []]));
-  let supported = false, saved = {};
+  let supported = false, saved = {}, turns = null, savedTurns = [];  // turns: a Set, or null on an older coordinator.
   const say = (text, bad) => { $("orderMsg").textContent = text; $("orderMsg").className = bad ? "err" : "muted"; };
   const firstOf = (role) => choice($("backend_" + role).value, chosenModel(role));
   const firsts = () => Object.fromEntries(RUN_ROLES.map((r) => [r, firstOf(r)]));
@@ -110,6 +110,14 @@
     return line;
   }
 
+  function turnBox(role) {
+    const label = el("label", null, "check"), box = el("input");
+    box.type = "checkbox"; box.checked = turns.has(role);
+    box.onchange = () => { if (box.checked) turns.add(role); else turns.delete(role); };
+    label.append(box, " Take turns: each part goes to the one with the most of its day left, and stays there");
+    return label;
+  }
+
   function render() {
     $("orderRoles").replaceChildren(...RUN_ROLES.map((role) => {
       const box = el("div", null, "order");
@@ -121,6 +129,7 @@
         render();
       }, !supported || later[role].length + 1 >= MAX);
       box.append(el("b", role), ...later[role].map((c, i) => rung(role, c, i)), add);
+      if (turns && role !== "developer" && later[role].length) box.append(turnBox(role));
       return box;
     }));
     const total = RUN_ROLES.reduce((sum, r) => sum + later[r].length, 0);  // Seen while folded.
@@ -128,10 +137,11 @@
     $("saveOrder").disabled = $("useOrder").disabled = !supported;
   }
 
-  function clearFallbacks() { for (const role of RUN_ROLES) later[role] = []; say(""); render(); }
+  function clearFallbacks() { if (turns) turns.clear(); for (const role of RUN_ROLES) later[role] = []; say(""); render(); }
 
   function useSaved() {
     const form = fromSaved(saved, providers);
+    if (turns) turns = new Set(savedTurns);
     for (const role of RUN_ROLES) if (form.first[role]) { setFirst(role, form.first[role]); later[role] = form.later[role]; }
     render();
     const any = Object.keys(form.first).length;
@@ -144,6 +154,7 @@
     try {
       const view = await api("/config");
       supported = true; saved = view.settings.role_models;
+      if (view.settings.take_turns) { savedTurns = view.settings.take_turns; turns = new Set(savedTurns); }
       if (RUN_ROLES.some((r) => saved[r])) useSaved(); else render();
     } catch (err) {
       render();
@@ -156,16 +167,17 @@
     if (problem) { say(problem, true); return; }
     const role_models = Object.fromEntries(RUN_ROLES.map((r) => [r, [firstOf(r), ...later[r]]]));
     try {
-      const view = await post("/config", { role_models }, "PATCH");
-      saved = view.settings.role_models;
+      const view = await post("/config", { role_models, ...sentTurns() }, "PATCH");
+      saved = view.settings.role_models; savedTurns = view.settings.take_turns || [];
       say(["Saved as the default order. It applies to new runs that do not choose their own models.", ...(view.warnings || [])].join(" "));
     } catch (err) { say(err.message, true); }
   }
 
+  const sentTurns = () => (turns ? { take_turns: [...turns].filter((r) => later[r].length) } : {});
   const modelPlan = (startsNow) => {
     const problem = orderProblem(firsts(), later);
     if (problem) throw new Error(problem);
-    return runModels(firsts(), later, startsNow, supported);
+    return { ...runModels(firsts(), later, startsNow, supported), ...sentTurns() };
   };
   Object.assign(root, { modelPlan, clearFallbacks, loadSavedModels, modelSuggestions: suggestions, renderFallbacks: render, saveOrder, useSavedOrder: useSaved });
 })(typeof window !== "undefined" ? window : globalThis);

@@ -17,7 +17,7 @@ from .loop_schema import LoopSchema, Trigger
 from .role_models import dump
 
 KEY = "loop_schema"
-HIDDEN_FROM_TASKS = ("orchestration", KEY, hierarchy.KEY)
+HIDDEN_FROM_TASKS = ("orchestration", KEY, hierarchy.KEY, hierarchy.TURNS)
 
 
 def _spec(run) -> dict:

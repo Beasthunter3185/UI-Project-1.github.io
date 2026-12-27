@@ -5,6 +5,7 @@ import json
 import time
 import uuid
 from enum import StrEnum
+from typing import Annotated
 from urllib.parse import urlsplit
 
 import httpx
@@ -26,6 +27,7 @@ DEFAULT_URLS = {
     Kind.GROQ: "https://api.groq.com/openai/v1",
     Kind.OPENROUTER: "https://openrouter.ai/api/v1",
 }
+Daily = Annotated[int | None, Field(ge=0, le=1_000_000_000)]
 _TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 
 
@@ -124,6 +126,8 @@ class ProviderCreate(_Fields):
     enabled: bool = True
     free_only: bool = False  # openrouter: refuse any model that is not free
     rpm: int | None = Field(default=None, ge=1, le=600)  # None: the per-kind default.
+    daily_requests: Daily = None  # In 24 hours (allowance.py). None or 0: no limit.
+    daily_tokens: Daily = None
 
 
 class ProviderUpdate(_Fields):
@@ -136,6 +140,8 @@ class ProviderUpdate(_Fields):
     enabled: bool | None = None
     free_only: bool | None = None
     rpm: int | None = Field(default=None, ge=1, le=600)  # Cannot be reset to null.
+    daily_requests: Daily = None  # 0 takes the limit away.
+    daily_tokens: Daily = None
 
 
 class Provider(BaseModel):
@@ -151,6 +157,8 @@ class Provider(BaseModel):
     enabled: bool
     free_only: bool = False
     rpm: int | None = None
+    daily_requests: int | None = None
+    daily_tokens: int | None = None
     created_at: float
     updated_at: float
 
@@ -200,7 +208,9 @@ def create(conn, master_key: str | None, body: ProviderCreate) -> Provider:
               **(_secret_columns(master_key, body.api_key) if body.api_key
                  else {"api_key_enc": "", "key_hint": ""}),
               "allowed_roles": json.dumps(body.allowed_roles), "enabled": body.enabled,
-              "free_only": body.free_only, "rpm": body.rpm, "created_at": now, "updated_at": now}
+              "free_only": body.free_only, "rpm": body.rpm,
+              "daily_requests": body.daily_requests or None, "daily_tokens": body.daily_tokens or None,
+              "created_at": now, "updated_at": now}
     conn.execute(f"INSERT INTO providers ({', '.join(values)}) "
                  f"VALUES ({', '.join('?' * len(values))})", tuple(values.values()))
     return public(get_row(conn, values["provider_id"]))
@@ -219,6 +229,7 @@ def update(conn, master_key: str | None, row, body: ProviderUpdate) -> Provider:
         changes["allowed_roles"] = json.dumps(changes["allowed_roles"])
     if body.api_key is not None:
         changes |= _secret_columns(master_key, body.api_key)
+    changes |= {name: changes[name] or None for name in ("daily_requests", "daily_tokens") if name in changes}
     changes["updated_at"] = time.time()
     # Column names come from the model above, never from the request.
     conn.execute(f"UPDATE providers SET {', '.join(f'{k} = ?' for k in changes)} "

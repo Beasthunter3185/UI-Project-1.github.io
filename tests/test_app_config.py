@@ -14,7 +14,7 @@ def test_defaults_and_partial_updates(env):
     _, client, _ = env
     view = get(client, "/config")
     assert view["settings"] == {
-        "role_models": {}, "default_max_rounds": None, "default_checks": [],
+        "role_models": {}, "take_turns": [], "default_max_rounds": None, "default_checks": [],
         "allowed_checks": ["pytest", "node-check", "ruff", "svg-build"],
         "dot_hold_seconds": 30, "dot_decay_seconds": 20,
         "display": view["facts"]["display_defaults"]}
@@ -68,7 +68,7 @@ def test_no_key_url_or_hint_is_ever_returned(env):
 def test_facts_are_honest_and_read_only(env):
     _, client, _ = env
     facts = get(client, "/config")["facts"]
-    assert facts["schema_version"] == 25 and "ollama" in facts["capabilities"]["local_planning"]
+    assert facts["schema_version"] == 26 and "ollama" in facts["capabilities"]["local_planning"]
     assert any("WORKER_ALLOW_CHECKS=1" in line for line in facts["set_on_the_pc"])
     assert patch(client, {"facts": {}}).status_code == 422
 

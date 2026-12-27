@@ -23,6 +23,7 @@ from .provider_client import (ProviderBusy, ProviderRateLimited, ProviderRejecte
 
 log = logging.getLogger(__name__)
 LONGEST_WAIT = 90.0  # Seconds. A longer pause means the day's allowance is probably gone.
+NOT_TRIED = "longer reviews were not tried"
 WAITS = 6            # Pauses for a per-minute limit within one check.
 
 
@@ -76,7 +77,7 @@ class _Caller:
             except ProviderBusy:
                 await self._pause(self.limiter.opens_at(pid))
             else:
-                self.limiter.succeeded(pid)
+                self.limiter.succeeded(pid, answer.usage)
                 self.times.append(time.monotonic() - started)
                 return answer
 
@@ -119,7 +120,7 @@ async def _longest(caller: _Caller) -> tuple[int, str]:
                                   else f"longer reviews were refused: {exc}")
             continue
         except Unfinished as exc:
-            limited = f"longer reviews were not tried: {exc}"
+            limited = f"{NOT_TRIED}: {exc}"
             break
         if value == Verdict.FAIL and not _no_answer(reason):
             return len(prompt), limited
@@ -160,6 +161,20 @@ def stored(conn) -> dict[tuple[str, str], ModelCheck]:
             for r in conn.execute("SELECT * FROM providers")}
     return {(r["provider_id"], r["model"]): ModelCheck(**{k: r[k] for k in r.keys() if k != "base_url"})
             for r in conn.execute("SELECT * FROM model_checks") if urls.get(r["provider_id"]) == r["base_url"]}
+
+
+def fits(conn, chars: int):
+    """A test for list entries: can this one read a review of `chars` characters?
+
+    Only a measured limit says no. The PC checks the size itself, against its own context."""
+    limits_ = {key: c.max_chars for key, c in stored(conn).items() if c.status == "passed"
+               and c.max_chars < prompts.SIZES[0] and not c.reason.startswith(NOT_TRIED)}
+
+    def check(choice: dict) -> bool:
+        row = providers.get_row(conn, choice["provider_id"])
+        model = choice.get("model") or (runtime_keys.effective(row)["default_model"] if row else None)
+        return chars <= limits_.get((choice["provider_id"], model), chars)
+    return check
 
 
 def warning(conn, role: str, choice: dict, found: dict) -> str:

@@ -22,7 +22,8 @@ SWEEP_SECONDS = 5
 def _sweep(db: Database, runs_root: Path, limiter: limits.ProviderLimits) -> None:
     with db.transaction() as conn:
         leases.expire_stale(conn)
-        reassign.sweep(conn, limiter.cooling())
+        limiter.day.flush(conn)
+        reassign.sweep(conn, limiter.cooling(conn))
     reports.flush(db, runs_root)  # Also retries reports that failed to write.
 
 
@@ -56,17 +57,20 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
         runner.cancel()
         sweeper.cancel()
         app.state.broker.close()
+        with app.state.db.transaction() as conn:
+            app.state.limits.day.flush(conn)
 
     app = FastAPI(title="Coordinator", lifespan=lifespan)
     app.state.settings = settings
     app.state.db = Database(db_path)
+    app.state.limits = limits.ProviderLimits()
     with app.state.db.transaction() as conn:
+        app.state.limits.day.load(conn)
         schematic_planner.fail_interrupted(conn)
     app.state.runs_root = Path(runs_root)
     app.state.broker = stream.Broker(app.state.db)
     app.state.provider_transport = None  # Tests substitute a mock.
     app.state.model_cache = model_catalog.Cache()
-    app.state.limits = limits.ProviderLimits()
     app.state.live = live.LiveRates()
     app.state.model_checks = model_check.Checks()
     app.add_middleware(reports.ReportMiddleware)

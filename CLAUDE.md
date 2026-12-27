@@ -156,7 +156,9 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `hierarchy.py` is the only code that may move a task to another provider, and only down a list the operator wrote (`role_models` on the sub-loop, else the run, else saved in `app_config` and copied at run creation). It moves when a model cannot answer, never because of a verdict, and costs no retry. A task with its own route is never moved.
 - Lists refuse disabled providers and every non-free OpenRouter model, on saving and again on use. Never add a list key to a task payload: older workers reject unknown keys.
 - `run_create.create` is the only way to create a run (`POST /runs` and the schematic hand-off).
-- **Trying a model** (`model_check.py`, `dashboard/model-check.js`, schema v25): fixed reviews through the real prompt and verdict parser. Runs only when pressed, never sends the operator's text, stores no answers. A 429, outage or refused key is `unfinished`, never a failed model. Results warn; routing must not use them without the operator's go-ahead.
+- **Trying a model** (`model_check.py`, `dashboard/model-check.js`, schema v25): fixed reviews through the real prompt and verdict parser. Runs only when pressed, never sends the operator's text, stores no answers. A 429, outage or refused key is `unfinished`, never a failed model. Results warn; routing uses only the measured reading size (`model_check.fits`), and only to move a review to a model with room.
+- **Daily allowance** (`allowance.py`, schema v26): counted in memory in `ProviderLimits.reserve`/`succeeded`, flushed to `provider_hours` by the sweep. Any new cloud call must go through both. Used up counts as cooling (`limits.cooling(conn)`).
+- **Take turns** (`spec.take_turns`, reviewers only): `hierarchy.pick(share=True)`. A part keeps its reviewer over its attempts; `tasks.tried` stops two busy providers passing a task back and forth. Every choice still goes through `hierarchy.check`. The setting is in `plan_view.digest`.
 - `app_config.Settings` holds non-secret fields only; `GET /config` never returns a key, hint or URL. `allowed_checks` can only narrow `gate_models.CheckName`.
 - A schematic never creates a task that does its work: hand-off makes a run with a pending loop schema, approved in Alerts as usual. `schematic_planner` calls a model only after `generate`, checks repo privacy per list entry again right before the call, and its output is only text or a new draft version.
 - **Planning on Ollama** (`schematic_local.py`, schema v16): an `ollama` entry becomes a `planner` task with no run; the worker answers with `POST /tasks/{id}/reply`. Never let a chat without cloud consent reach a cloud entry, or an Ollama `-cloud` model. `schematic_replies.finish` is the only code that stores a reply.
@@ -205,7 +207,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v25).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v26).
 - **Dashboard:** also on that machine (`agent-dashboard.service`), on `127.0.0.1` behind Tailscale Serve with sign-in. Devices open its `https` name; a local copy on a PC is only a fallback.
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.

@@ -60,7 +60,7 @@ def set_overnight(node_id: str, body: OvernightRequest, request: Request):
 def waiting(request: Request):
     """Queued work that no PC can take now, and whether it will move to a cloud model."""
     with tx(request) as conn:
-        return reassign.waiting(conn, request.app.state.limits.cooling())
+        return reassign.waiting(conn, request.app.state.limits.cooling(conn))
 
 
 @router.patch("/nodes/{node_id}/roles", response_model=Node, dependencies=DASHBOARD)

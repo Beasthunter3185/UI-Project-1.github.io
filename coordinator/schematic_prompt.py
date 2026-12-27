@@ -19,7 +19,7 @@ ASK = {
         '"files": ["relative/path.py"], "invariants": ["..."], "risks": ["..."], '
         '"checks": ["pytest"], "depends_on": [], '
         '"roles": ["developer", "tester", "contrarian"]}], "open_questions": ["..."]}\n'
-        "1 to 20 parts. checks may only hold: " + ", ".join(app_config.CHECK_NAMES) + ". "
+        "1 to 20 parts. Keep each part small: one purpose, few files, reviewable in one go. checks may only hold: " + ", ".join(app_config.CHECK_NAMES) + ". "
         "depends_on holds ids of other parts, at most one each if the plan is for a repo."),
 }
 NAMES_SHARE = 4  # File names may take a quarter of the prompt.

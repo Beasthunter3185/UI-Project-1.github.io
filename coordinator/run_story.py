@@ -145,6 +145,8 @@ class _Teller:
         if kind == "task.model_changed":
             return step("coordinator", f"Moved the {role} step from {d.get('from_model') or 'its model'} to "
                                        f"{d.get('to_model')}: {_line(d.get('reason'), 120)}", "warn")
+        if kind == "task.long_review":
+            return step("coordinator", f"Sent it anyway, no other model has room: {_line(d.get('reason'), 200)}", "warn")
         if kind == "run.stage" and d.get("stage") in ("BLOCKED", "REACH"):
             blocked = d["stage"] == "BLOCKED"
             return step("coordinator", "The run is BLOCKED" if blocked else "The run is finished",

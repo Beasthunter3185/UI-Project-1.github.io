@@ -2,6 +2,13 @@
 const clock = (seconds) => new Date(seconds * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 // What becomes of a task that no PC can take. now: the coordinator's clock.
+// What a cloud provider was asked for in the last 24 hours. Older coordinators do not count it.
+function dayText(l) {
+  if (l.day_requests === undefined) return "";
+  const n = (x) => Number(x).toLocaleString("en"), of = (used, cap, what) => `${n(used)}${cap ? " of " + n(cap) : ""} ${what}`;
+  return ` - 24 h: ${of(l.day_requests, l.daily_requests, "requests")}, ${of(l.day_tokens, l.daily_tokens, "tokens")}`;
+}
+
 function waitingText(w, now) {
   const since = `${w.role || "task"}, since ${clock(w.since)}. `;
   if (w.moves_at == null) return since + "Waits until a PC is on.";
@@ -77,7 +84,8 @@ function renderNodes() {
   const rows = providers.map((p) => {
     const l = limits.get(p.provider_id) || {}, left = l.cooldown_until ? Math.ceil(l.cooldown_until - now) : 0;
     const use = l.rpm ? `${l.requests_in_window} of ${l.rpm} requests this minute` : "limit unknown";
-    return [p.label, `${p.kind}${p.free_only ? ", free models only" : ""}, ${p.enabled ? left > 0 ? `429, ${left} s left` : use : "disabled"}`,
+    const spent = l.day_opens_at ? `used up, next in ${Math.max(1, Math.ceil((l.day_opens_at - now) / 3600))} h` : "";
+    return [p.label, `${p.kind}${p.free_only ? ", free models only" : ""}, ${p.enabled ? left > 0 ? `429, ${left} s left` : spent || use : "disabled"}${dayText(l)}`,
             Stage.rateText(p.tokens_per_sec), Stage.usageText(p.last_usage)];
   });
   renderIf("cloud", rows, () => $("cloudList").replaceChildren(...(rows.length ? rows.map((r) => row(...r)) : [el("p", "No cloud providers.", "muted")])));

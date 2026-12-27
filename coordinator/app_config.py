@@ -12,7 +12,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from .gate_models import CheckName
-from .role_models import Choices, PlanRole, RunRole
+from .role_models import Choices, PlanRole, RunRole, TurnRole
 
 CHECK_NAMES: tuple[str, ...] = CheckName.__args__
 
@@ -50,6 +50,7 @@ class Display(_Strict):
 class Settings(_Strict):
     # Ordered models per role. planner writes schematics, critic argues with them.
     role_models: dict[RunRole | PlanRole, Choices] = Field(default_factory=dict)
+    take_turns: list[TurnRole] = Field(default_factory=list, max_length=2)
     default_max_rounds: Rounds | None = None  # Used by repo runs that do not say.
     allowed_checks: Checks = Field(default_factory=lambda: list(CHECK_NAMES), min_length=1)
     default_checks: Checks = Field(default_factory=list)  # For parts that propose none.
@@ -70,6 +71,7 @@ class SettingsUpdate(_Strict):
 
     role_models: dict[RunRole | PlanRole, Choices | Annotated[list, Field(max_length=0)]] \
         | None = None
+    take_turns: list[TurnRole] | None = Field(default=None, max_length=2)
     default_max_rounds: Rounds | None = None  # null: no default.
     allowed_checks: Checks | None = None
     default_checks: Checks | None = None

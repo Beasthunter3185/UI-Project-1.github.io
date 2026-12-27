@@ -11,3 +11,12 @@ CREATE TABLE IF NOT EXISTS model_checks (
     checked_at  REAL NOT NULL,
     PRIMARY KEY (provider_id, model)
 );
+
+-- Requests and tokens per provider and hour since 1970 (allowance.py, version 26).
+CREATE TABLE IF NOT EXISTS provider_hours (
+    provider_id TEXT NOT NULL REFERENCES providers(provider_id) ON DELETE CASCADE,
+    hour        INTEGER NOT NULL,
+    requests    INTEGER NOT NULL DEFAULT 0,
+    tokens      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (provider_id, hour)
+);

@@ -86,7 +86,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     allowed_files  TEXT,                        -- JSON array (file_scope.py); NULL: no limit
     dropped_by     TEXT,                        -- worker that vanished with it, until claimed (reassign.py)
     drops          INTEGER NOT NULL DEFAULT 0,  -- times its worker restarted while holding it
-    no_worker_since REAL                        -- since when no PC could take it
+    no_worker_since REAL,                        -- since when no PC could take it
+    tried          TEXT                         -- JSON: list entries used up in this attempt (hierarchy.py)
 );
 
 -- The authority on whether a lease is live; tasks.lease_id mirrors it.
@@ -128,7 +129,9 @@ CREATE TABLE IF NOT EXISTS providers (
     created_at    REAL NOT NULL,
     updated_at    REAL NOT NULL,
     free_only     INTEGER NOT NULL DEFAULT 0, -- OpenRouter: only ':free' / openrouter/free
-    rpm           INTEGER                     -- requests per minute; NULL = per-kind default
+    rpm           INTEGER,                    -- requests per minute; NULL = per-kind default
+    daily_requests INTEGER,                   -- in 24 hours; NULL = no limit (allowance.py)
+    daily_tokens  INTEGER
 );
 
 -- Append-only record of each stage change (source 'stage') and each progress report

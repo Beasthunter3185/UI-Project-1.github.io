@@ -1,4 +1,4 @@
-"""Shared pool caps and per-provider request limits. Pure: it imports no other coordinator module.
+"""Shared pool caps and per-provider request limits. Imports only allowance.py (the day's limits).
 
 Pools: a capped role (planner, contrarian) is claimable only while fewer than `cap` leases
 are live on that role, across every run and every node, local or cloud. The count comes from
@@ -17,6 +17,8 @@ One that was handed to the PC counts through its lease instead.
 import threading
 import time
 from collections import deque
+
+from .allowance import Allowance
 
 POOL_ROLES = ("planner", "contrarian")
 POOL_CAPS: dict[str, int] = {}  # role -> max live leases. Set by configure().
@@ -62,10 +64,11 @@ class ProviderLimits:
     def __init__(self):
         self._lock = threading.Lock()
         self._state: dict[str, dict] = {}
+        self.day = Allowance()
 
     def _entry(self, provider_id: str) -> dict:
         return self._state.setdefault(
-            provider_id, {"calls": deque(), "until": 0.0, "streak": 0})
+            provider_id, {"calls": deque(), "until": 0.0, "streak": 0, "day": 0.0})
 
     def _trim(self, entry: dict, now: float) -> None:
         while entry["calls"] and entry["calls"][0] <= now - WINDOW_SECONDS:
@@ -80,16 +83,18 @@ class ProviderLimits:
         with self._lock:
             entry = self._entry(row["provider_id"])
             self._trim(entry, now)
-            if entry["until"] > now or len(entry["calls"]) >= rpm_of(row):
+            entry["day"] = self.day.opens_at(row, now) or 0.0
+            if entry["day"] or entry["until"] > now or len(entry["calls"]) >= rpm_of(row):
                 return False
             entry["calls"].append(now)
+            self.day.add(row["provider_id"], requests=1, now=now)
             return True
 
     def opens_at(self, provider_id: str) -> float:
         """When the next slot could be free."""
         with self._lock:
             entry = self._entry(provider_id)
-            return max(entry["until"], entry["calls"][0] + WINDOW_SECONDS if entry["calls"] else 0)
+            return max(entry["until"], entry["day"], entry["calls"][0] + WINDOW_SECONDS if entry["calls"] else 0)
 
     def rate_limited(self, provider_id: str, retry_after: float | None,
                      now: float | None = None) -> float:
@@ -102,7 +107,10 @@ class ProviderLimits:
             entry["until"] = max(entry["until"], now + min(wait, COOLDOWN_CAP))
             return entry["until"]
 
-    def succeeded(self, provider_id: str) -> None:
+    def succeeded(self, provider_id: str, usage=None) -> None:
+        """usage: usage.Usage of the answer, or None if the provider did not report it."""
+        if usage is not None:
+            self.day.add(provider_id, tokens=(usage.input_tokens or 0) + (usage.output_tokens or 0))
         with self._lock:
             entry = self._entry(provider_id)
             entry["streak"], entry["until"] = 0, 0.0
@@ -112,11 +120,14 @@ class ProviderLimits:
             self._state.pop(provider_id, None)
 
     def skip(self, conn, now: float | None = None) -> list[str]:
-        """Providers that must not be called now: cooling down, or at their rpm."""
+        """Providers that must not be called now: cooling down, at their rpm or out of their day."""
         now = now if now is not None else time.time()
         with self._lock:
             out = []
-            for row in conn.execute("SELECT provider_id, kind, rpm FROM providers"):
+            for row in conn.execute("SELECT * FROM providers"):
+                if self.day.opens_at(row, now):
+                    out.append(row["provider_id"])
+                    continue
                 entry = self._state.get(row["provider_id"])
                 if entry is None:
                     continue
@@ -125,23 +136,27 @@ class ProviderLimits:
                     out.append(row["provider_id"])
             return out
 
-    def cooling(self, now: float | None = None) -> set[str]:
-        """Providers in a 429 cooldown. Being at the rpm limit does not count."""
+    def cooling(self, conn, now: float | None = None) -> set[str]:
+        """Providers in a 429 cooldown or out of their day. Being at the rpm limit does not count."""
         now = now if now is not None else time.time()
+        spent = {r["provider_id"] for r in conn.execute("SELECT * FROM providers") if self.day.opens_at(r, now)}
         with self._lock:
-            return {pid for pid, entry in self._state.items() if entry["until"] > now}
+            return spent | {pid for pid, entry in self._state.items() if entry["until"] > now}
 
     def snapshot(self, conn, now: float | None = None) -> list[dict]:
         now = now if now is not None else time.time()
         with self._lock:
             rows = []
-            for row in conn.execute("SELECT provider_id, label, kind, rpm FROM providers "
-                                    "ORDER BY created_at"):
+            for row in conn.execute("SELECT * FROM providers ORDER BY created_at"):
                 entry = self._entry(row["provider_id"])
                 self._trim(entry, now)
+                requests, tokens = self.day.used(row["provider_id"], now)
                 rows.append({"provider_id": row["provider_id"], "label": row["label"],
                              "kind": row["kind"], "rpm": rpm_of(row),
                              "requests_in_window": len(entry["calls"]),
                              "cooldown_until": entry["until"] if entry["until"] > now else None,
-                             "consecutive_429": entry["streak"]})
+                             "consecutive_429": entry["streak"],
+                             "day_requests": requests, "day_tokens": tokens,
+                             "daily_requests": row["daily_requests"], "daily_tokens": row["daily_tokens"],
+                             "day_opens_at": self.day.opens_at(row, now)})
             return rows

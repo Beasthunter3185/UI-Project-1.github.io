@@ -9,7 +9,7 @@
       const lines = [];
       if (repo) lines.push(files.length ? "May change only: " + files.join(", ") : "May change any file");
       else if (files.length) lines.push("Suggested files: " + files.join(", "));
-      for (const role of s.roles || []) if (models[role]) lines.push(role + " uses " + models[role].join(", then "));
+      for (const role of s.roles || []) if (models[role]) lines.push(role + " uses " + ((held.take_turns || []).includes(role) && models[role].length > 1 ? models[role].join(" or ") + ", in turns" : models[role].join(", then ")));
       if (((held.new_files || {})[s.sub_loop_id] || []).length) lines.push("New files, not in the repo now: " + held.new_files[s.sub_loop_id].join(", "));
       if ((brief.invariants || []).length) lines.push("Must stay true: " + brief.invariants.join("; "));
       if ((brief.risks || []).length) lines.push("Risks: " + brief.risks.join("; "));

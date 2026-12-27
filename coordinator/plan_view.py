@@ -21,6 +21,7 @@ def digest(run) -> str | None:
     if KEY not in spec:
         return None
     covered = {"schema": spec[KEY]["schema"], "role_models": spec.get("role_models"),
+               "take_turns": spec.get("take_turns"),
                "model": spec.get("model"), "provider_id": run["provider_id"],
                "repo_id": run["repo_id"], "base_ref": run["base_ref"],
                "policy": run["stop_hook_policy"], "max_retries": run["max_retries"],
@@ -76,6 +77,7 @@ def facts(conn, run_id: str) -> dict:
     plan = spec[KEY]["schema"]
     return {"digest": digest(run), "repo": _repo(conn, run),
             "models": {s["sub_loop_id"]: _models(conn, run, spec, s) for s in plan["sub_loops"]},
+            "take_turns": spec.get("take_turns", []),
             "new_files": _new_files(conn, run, plan),
             "warnings": scope_overlap.warnings(LoopSchema(**plan).sub_loops)
             if run["repo_id"] else []}

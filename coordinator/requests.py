@@ -9,7 +9,7 @@ from .file_scope import AllowedFiles
 from .gate_models import CheckResult, FolderName, FullSha, RepoAssignment, StopHookPolicy
 from .names import BranchName, CommitSha, RepoRef, RoleName, Roles
 from .node_load import Load
-from .role_models import RunModels
+from .role_models import RunModels, TurnRole
 
 
 class Request(BaseModel):
@@ -65,11 +65,12 @@ class RunCreate(Request):
     # Ordered models per role, tried from the top (hierarchy.py). Also used by the run's
     # sub-loops. A role left out here and in the routing above uses the saved list, if any.
     role_models: RunModels = Field(default_factory=dict)
+    take_turns: list[TurnRole] | None = Field(default=None, max_length=2)  # None: the saved setting.
 
     @model_validator(mode="after")
     def work_is_not_base(self):
-        if {"orchestration", "loop_schema", "role_models"} & set(self.spec):
-            raise ValueError("spec.orchestration, spec.loop_schema and spec.role_models are reserved")
+        if {"orchestration", "loop_schema", "role_models", "take_turns"} & set(self.spec):
+            raise ValueError("spec.orchestration, spec.loop_schema, spec.role_models and spec.take_turns are reserved")
         if set(self.role_models) & set(self.role_routing):
             raise ValueError("a role can be in role_models or role_routing, not both")
         if self.branch is not None and self.branch == self.base_branch:

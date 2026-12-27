@@ -49,10 +49,13 @@ def create(state, body: RunCreate, after=None) -> Run:
         route, models = _routing(conn, body, master_key)
         rounds = body.max_rounds or (
             app_config.load(conn).default_max_rounds if body.repo_id else None)
+        turns = app_config.load(conn).take_turns if body.take_turns is None else body.take_turns
         tools = repos.row(conn, body.repo_id)["tools"] if body.repo_id else []
     spec = dict(body.spec)
     if models:
         spec[hierarchy.KEY] = models
+    if turns:  # Also for a sub-loop's own lists.
+        spec[hierarchy.TURNS] = sorted(set(turns))
     if body.auto_fan_out and body.chain_reviews:
         # Read back by chain.on_done; never sent to workers (the task payload omits it).
         spec["orchestration"] = {"chain_reviews": True, "role_routing": {
@@ -60,7 +63,7 @@ def create(state, body: RunCreate, after=None) -> Run:
     run = Run(run_id=run_id, topic_slug=slug, run_dir=relative, created_at=now, updated_at=now,
               **route, spec=spec, max_rounds=rounds, tools=tools,
               **body.model_dump(exclude={"provider_id", "preferred_backend", "auto_fan_out",
-                                         "chain_reviews", "role_routing", "role_models", "spec",
+                                         "chain_reviews", "role_routing", "role_models", "take_turns", "spec",
                                          "max_rounds"}))
     artifacts.create_run_dir(state.runs_root, relative, run.model_dump(mode="json"))
     try:

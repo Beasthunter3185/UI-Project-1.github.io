@@ -2,6 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
+Version 26 adds provider_hours, the daily limits of providers and tasks.tried.
 Version 25 adds model_checks (schema_checks.sql, new table only).
 Version 24 adds schematic_sessions.archived_from (plain ADD COLUMN).
 Version 23 adds review_overrides (new table) and the review_blocked trigger (rebuild, as for 9).
@@ -30,7 +31,7 @@ SOURCES_PATH = Path(__file__).with_name("schema_sources.sql")
 PUBLISH_PATH = Path(__file__).with_name("schema_publish.sql")
 ENROLL_PATH = Path(__file__).with_name("schema_enroll.sql")
 CHECKS_PATH = Path(__file__).with_name("schema_checks.sql")
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -59,14 +60,16 @@ ADDED_COLUMNS = {
               "outages": "INTEGER NOT NULL DEFAULT 0", "not_before": "REAL",
               "repo_id": "TEXT REFERENCES repos(repo_id)", "worktree_path": "TEXT",
               "work_branch": "TEXT", "base_sha": "TEXT", "allowed_files": "TEXT",
-              "dropped_by": "TEXT", "drops": "INTEGER NOT NULL DEFAULT 0", "no_worker_since": "REAL"},
+              "dropped_by": "TEXT", "drops": "INTEGER NOT NULL DEFAULT 0", "no_worker_since": "REAL",
+              "tried": "TEXT"},
     "token_usage": {"prompt_seconds": "REAL"},
     "schematic_messages": {"task_id": "TEXT REFERENCES tasks(task_id)", "node_id": "TEXT",
                            "fallbacks": "TEXT NOT NULL DEFAULT '[]'", "dropped_chars": "INTEGER",
                            "model_options": "TEXT", "suggestions": "TEXT"},
     "schematic_sessions": {"archived_from": "TEXT"},
     "schematic_drafts": {"message_id": "INTEGER REFERENCES schematic_messages(message_id)"},
-    "providers": {"free_only": "INTEGER NOT NULL DEFAULT 0", "rpm": "INTEGER"},
+    "providers": {"free_only": "INTEGER NOT NULL DEFAULT 0", "rpm": "INTEGER",
+                  "daily_requests": "INTEGER", "daily_tokens": "INTEGER"},
 }
 
 # Run once, when the named column is first added.

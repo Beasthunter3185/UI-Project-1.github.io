@@ -7,7 +7,7 @@ import asyncio
 import logging
 import time
 
-from . import (handoff_notes, actions, artifacts, hierarchy, leases, outcomes, providers, reports, routing,
+from . import (handoff_notes, actions, artifacts, db, hierarchy, leases, model_check, outcomes, providers, reports, routing,
                runtime_keys, usage_store)
 from .cloud_io import ParentUnavailable, parent_output as _parent_output, store as _store
 from .loop_schema import Trigger
@@ -28,7 +28,7 @@ COOLDOWN_SECONDS = 30
 def _claim(database, limiter):
     with database.transaction() as conn:
         leases.expire_stale(conn)
-        hierarchy.unstick(conn, limiter.cooling())
+        hierarchy.unstick(conn, limiter.cooling(conn))
         # Cooling or full providers and full role pools leave their tasks queued.
         found = routing.next_cloud_task(conn, time.time(), limiter.skip(conn))
         if found is None:
@@ -112,10 +112,23 @@ async def _execute(app, task, lease, provider) -> None:
         def move(conn):
             leases.require_running(conn, task.task_id, CLOUD_NODE, lease_id)
             return hierarchy.step(conn, leases.get_task(conn, task.task_id), reason,
-                                  app.state.limits.cooling(), wait)
+                                  app.state.limits.cooling(conn), wait)
         return await asyncio.to_thread(_step, database, move)
 
     review = task.payload.get("review") is True
+
+    def make_room(conn, chars: int) -> bool:
+        """A review longer than this model could read in its test goes to one with room, if any."""
+        leases.require_running(conn, task.task_id, CLOUD_NODE, lease_id)
+        fits = model_check.fits(conn, chars)
+        if fits({"provider_id": task.provider_id, "model": task.model}):
+            return False
+        reason = f"the review is {chars} characters, more than this model could read in its test"
+        if hierarchy.step(conn, leases.get_task(conn, task.task_id), reason,
+                          app.state.limits.cooling(conn), fits=fits):
+            return True
+        db.add_event(conn, "task.long_review", task_id=task.task_id, run_id=task.run_id, reason=reason)
+        return False
 
     def prepare():
         with database.transaction() as conn:
@@ -128,6 +141,8 @@ async def _execute(app, task, lease, provider) -> None:
             work = await asyncio.to_thread(_parent_output, app, task)
         sent = (await asyncio.to_thread(prepare)).payload
         prompt = build_prompt(sent["prompt"], sent.get("critique"), review, work)
+        if review and await asyncio.to_thread(_step, database, make_room, len(prompt)):
+            return
         await advance(Stage.RUN)
         try:  # Re-checked at execution: the policy or the task's model may have changed.
             providers.check_free_only(provider["free_only"], provider["kind"], task.model)
@@ -139,7 +154,7 @@ async def _execute(app, task, lease, provider) -> None:
         response = await complete(runtime_keys.effective(provider), task.model, prompt, key,
                                   app.state.provider_transport,
                                   on_attempt=lambda: limiter.reserve(provider))
-        limiter.succeeded(pid)
+        limiter.succeeded(pid, response.usage)
         await asyncio.to_thread(usage_store.record_safe, database, task, CLOUD_NODE, response.usage)
         # The key works again: clear any "re-enter key" request for this provider.
         await asyncio.to_thread(_step, database, actions.resolve_where, Trigger.REENTER_KEY,
@@ -152,6 +167,7 @@ async def _execute(app, task, lease, provider) -> None:
             line = await complete(runtime_keys.effective(provider), task.model,
                                   verdict_question(response), key, app.state.provider_transport,
                                   on_attempt=lambda: limiter.reserve(provider))
+            limiter.succeeded(pid, line.usage)
             response = f"{response}\n\n{line.replace(key, '[redacted]')}"
             await _store(app, task, lease_id, prompt, response)
             value, reason = judge(response, review)
