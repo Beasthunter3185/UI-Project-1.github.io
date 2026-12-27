@@ -68,7 +68,8 @@ def critique(conn, task) -> tuple[str, str]:
     reason = "stop_hook: " + ", ".join(f"{r['check_name']} {r['status']}" for r in bad)
     parts = [f"{r['check_name']}: {r['status']} (exit code {r['exit_code']})\n"
              f"{r['output'][-CRITIQUE_OUTPUT:]}" for r in bad]
-    return reason, "Automatic checks did not pass on your last change.\n\n" + "\n\n".join(parts)
+    return reason, ("Automatic checks did not pass on your last change. If the code is wrong, fix it. If a test you added "
+                    "is wrong, correct that test and return it whole; never delete a test to make the checks pass.\n\n") + "\n\n".join(parts)
 
 
 def for_run(conn, run_id: str) -> list[dict]:

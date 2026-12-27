@@ -74,6 +74,10 @@ def apply(root: Path, edits: Edits, base_files: list[str], shown: set[str],
                 raise EditRejected(f"{path} controls the automatic checks and may not be changed")
             if path.lower() in base and is_test(path):
                 raise EditRejected(f"{path} is an existing test and may not be changed; add a new one")
+            # One this run added itself. A model once deleted its own failing test, and the checks passed.
+            if path in edits.delete and is_test(path) and not any(is_test(p) for p in edits.write):
+                raise EditRejected(f"{path} is a test and may not simply be deleted; if it is wrong, correct it "
+                                   "and return the whole file")
         if target.is_dir():
             raise EditRejected(f"{path} is a folder")
         if target.exists() and path not in shown:

@@ -175,6 +175,7 @@ sends `POST /tasks/{id}/gate` `{node_id, lease_id, head_sha, results}`.
   `payload.critique`. A missing tool, a timeout and "no tests found" are failures.
 - Only a verified change is uploaded, as `ckpt/` branch, check results and diff. That is what
   reviewers read, never the model's raw answer.
+- A test the run added itself may be corrected, but not deleted without another test in the same answer.
 - The model may replace only files it was shown, and may not change existing tests or check settings
   unless `allow_test_edits` is true.
 - `gate_results` is append-only (triggers); `GET /runs/{id}/gates` lists it. Output is the last 4000

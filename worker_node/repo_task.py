@@ -25,7 +25,8 @@ the whole new content of the file
 === END FILE ===
 To delete a file, write one line: === DELETE: path/to/file ===
 Return only files you change. You may replace a file only if its content was shown to you.
-Add tests as new files; existing tests and check settings may not be changed."""
+Add tests as new files; existing tests and check settings may not be changed.
+If a test you added is wrong, correct it; never delete it to make the checks pass."""
 
 
 class NotVerified(Exception):

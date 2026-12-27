@@ -73,6 +73,15 @@ def test_edit_rules(repos):
                         (block("pyproject.toml", "x\n"), "controls"), ("=== DELETE: nope.py ===", "does not exist")):
         with pytest.raises(edits.EditRejected, match=why):
             apply(answer)
+    # A test this run added: correcting or renaming it is fine, deleting it to get past the checks is not.
+    own = root / "tests" / "test_own.py"
+    own.write_text("def test_own():\n    assert False\n")
+    with pytest.raises(edits.EditRejected, match="may not simply be deleted"):
+        apply("=== DELETE: tests/test_own.py ===", shown=("tests/test_own.py",))
+    assert own.is_file()
+    apply("=== DELETE: tests/test_own.py ===\n=== FILE: tests/test_renamed.py ===\ndef test_own():\n    assert True\n=== END FILE ===",
+          shown=("tests/test_own.py",))
+    assert not own.exists() and (root / "tests" / "test_renamed.py").is_file()
     with pytest.raises(edits.EditRejected, match="not shown"):
         apply(block("calc.py", "x\n"), shown=())
     before = (root / "calc.py").read_text()
