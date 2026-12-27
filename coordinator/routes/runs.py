@@ -94,7 +94,7 @@ def fix(run_id: str, body: fix_run.FixRequest, request: Request):
     """A new run that corrects a finished one. Needs a passkey behind sign-in: it may run code."""
     state = request.app.state
     with tx(request) as conn:
-        wanted = fix_run.request(conn, state.runs_root, run_id, body.text)
+        wanted = fix_run.request(conn, state.runs_root, run_id, body.text, body.chain_reviews)
     return run_create.create(state, wanted, after=lambda conn, run: fix_run.attach(conn, run.run_id, run_id))
 
 

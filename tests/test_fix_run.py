@@ -121,6 +121,19 @@ def test_a_text_fix_gets_the_old_answer_and_keeps_its_models(env, tmp_path):
     assert not cloud.requests
 
 
+def test_a_fix_is_named_after_the_correction_and_reviews_can_be_switched(env, tmp_path):
+    app, client, _ = env
+    old = text_run(app, client, tmp_path)
+    def made(text, **more):
+        answer = client.post(f"/runs/{old}/fix", json={"text": text, **more}, headers=DASH)
+        assert answer.status_code == 201, answer.text
+        return answer.json()
+    same, reviewed = made("Add a multiply function"), made("Longer\n" + "word " * 100, chain_reviews=True)
+    assert same["topic"] == "Fix: Add a multiply function" and "orchestration" not in same["spec"]
+    assert reviewed["topic"].startswith("Fix: Longer word") and reviewed["topic"].endswith("word...") and len(reviewed["topic"]) <= 200
+    assert reviewed["spec"]["orchestration"]["chain_reviews"] and reviewed["spec"].get("role_models") == same["spec"].get("role_models")
+
+
 def test_a_list_goes_along(env, tmp_path):
     app, client, cloud = env
     pid = provider(client)

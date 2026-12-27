@@ -25,6 +25,7 @@ class FixRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, max_length=4000)  # What is wrong, in the operator's words.
+    chain_reviews: bool | None = None  # None: as in the run it corrects.
 
 
 def problem(conn, run) -> str:
@@ -65,7 +66,13 @@ def _routes(run, spec: dict) -> dict:
             "chain_reviews": "orchestration" in spec or "loop_schema" in spec}
 
 
-def request(conn, root: Path, run_id: str, text: str) -> RunCreate:
+def _title(text: str) -> str:
+    """What this run does, not what the old one did: its title is also the commit's subject."""
+    words = " ".join(text.split())
+    return "Fix: " + (words if len(words) <= 190 else words[:187].rsplit(" ", 1)[0] + "...")
+
+
+def request(conn, root: Path, run_id: str, text: str, reviews: bool | None = None) -> RunCreate:
     run = db.run_row(conn, run_id)
     if run is None:
         raise NotFound("unknown run")
@@ -94,10 +101,12 @@ def request(conn, root: Path, run_id: str, text: str) -> RunCreate:
         repo = {"repo_id": run["repo_id"], "base_ref": combine.verified(conn, {"task_id": work[0].task_id, "attempt": work[0].attempt}),
                 "stop_hook_policy": StopHookPolicy(**json.loads(run["stop_hook_policy"]))}
     model = {"model": spec["model"]} if spec.get("model") else {}
-    title = run["topic"].removeprefix("Fix: ")
-    return RunCreate(topic=f"Fix: {title}"[:200], max_retries=run["max_retries"],
+    routes = _routes(run, spec)
+    if reviews is not None:
+        routes["chain_reviews"] = reviews
+    return RunCreate(topic=_title(text), max_retries=run["max_retries"],
                      spec={"prompt": prompt, "goal": f"Corrected: {text.strip()}\n\nStill true from before: {goal}" + (f"\n\n{ALREADY}" if run["repo_id"] else ""), **model},
-                     **_routes(run, spec), **repo)
+                     **routes, **repo)
 
 
 def attach(conn, run_id: str, old_id: str) -> None:

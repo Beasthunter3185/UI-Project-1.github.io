@@ -48,9 +48,10 @@ true" of every part. So the agents are told, you see it on the approval card, an
 - `GET /runs/{id}/report` (null until the run is finished): what changed, checks, reviews, and what was **not** tested. Code writes it from
   the records. It is on the run's page and in `summary.md`. A test that failed before the run and passes now stands under Checks, not as a
   warning.
-- **Something is wrong with it** (`POST /runs/{id}/fix` `{text}`, needs a passkey) makes a new run with your words, the old goal, the last
+- **Something is wrong with it** (`POST /runs/{id}/fix` `{text, chain_reviews?}`, needs a passkey) makes a new run with your words, the old goal, the last
   review and the same models. On a repo it starts from the finished commit, on the PC that has it, with the same checks, and may change
   any file. A text run gets the finished text. The finished run is never changed. `runs.fix_of` names it.
+- The new run is named after your words. Reviews are as in the corrected run unless you change the tick box.
 - If what you call wrong is right already, the fix is one new test that proves it. Reviewers of repo work are told how the checks stood
   before and that existing tests may not be changed.
 - A repo run whose parts were never combined has no single result, so it cannot be corrected this way.
