@@ -78,6 +78,7 @@ function onModelChoice(role) {
   sel.dataset.custom = sel.value === "__custom__" ? "1" : "0";
   input.style.display = sel.value === "__custom__" ? "" : "none";
   if (sel.value === "__custom__") input.focus(); else input.value = "";
+  ModelCheck.refresh();
 }
 
 // Back to the default. Used whenever a role changes provider: a model id belongs to one provider,
@@ -88,7 +89,7 @@ function resetModel(role) {
   document.getElementById("model_" + role).value = "";
 }
 
-function refreshModelSelects() { for (const role of ROLES) fillModelSelect(role); showModelStatus(); }
+function refreshModelSelects() { for (const role of ROLES) fillModelSelect(role); showModelStatus(); ModelCheck.refresh(); }
 
 // Fetch the live catalog for a provider; on failure keep Recent / Custom... usable.
 async function loadProviderModels(id, refresh = false) {
@@ -162,12 +163,12 @@ function buildRouteTable() {
     const sel = backendSelect(role);
     if (keep[role]) sel.value = keep[role].backend;
     if (sel.selectedIndex < 0) sel.value = "ollama";
-    sel.onchange = () => { resetModel(role); fillModelSelect(role); loadProviderModels(sel.value); };
+    sel.onchange = () => { resetModel(role); fillModelSelect(role); loadProviderModels(sel.value); ModelCheck.refresh(); };
     const msel = document.createElement("select");
     msel.id = "modelsel_" + role; msel.onchange = () => onModelChoice(role);
     const input = document.createElement("input");
-    input.id = "model_" + role; input.placeholder = "model id (e.g. hf.co/org/model)";
-    a.appendChild(sel); b.appendChild(msel); b.appendChild(input);
+    input.id = "model_" + role; input.placeholder = "model id (e.g. hf.co/org/model)"; input.onchange = () => ModelCheck.refresh();
+    a.appendChild(sel); b.append(msel, input, ModelCheck.tag(() => [sel.value, chosenModel(role)]));
     tr.appendChild(a); tr.appendChild(b);
     tbody.appendChild(tr);
     if (keep[role]) {   // Restore, then let fillModelSelect drop it if no longer offered.

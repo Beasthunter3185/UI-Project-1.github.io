@@ -133,6 +133,7 @@
     const cfg = await fetch("/config/poll").then((r) => r.json()).catch(() => ({}));
     await refreshAll();
     loadOllamaTags();
+    ModelCheck.load();
     loadSavedModels();   // After the providers, so their names are known.
     setInterval(() => { if (!document.hidden) refreshAll(true); }, cfg.poll_interval_ms || 4000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshAll(true); scheduleStage(); });

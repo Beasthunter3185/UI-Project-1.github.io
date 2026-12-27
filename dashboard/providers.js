@@ -52,7 +52,7 @@ function showEnable(p) {
 async function selectProvider() {
   const id = $("provSel").value;
   $("provKey").value = "";
-  showEnable(providerById(id));
+  showEnable(providerById(id)); ModelCheck.refresh();
   if (!id) { setBadge(null); return; }
   try {
     const cfg = await api(`/providers/${encodeURIComponent(id)}/config`);
@@ -61,7 +61,7 @@ async function selectProvider() {
     $("provUrl").value = cfg.base_url; $("provModel").value = cfg.default_model;
     $("provFree").checked = !!p.free_only; showFreeToggle();
     effectiveModel[id] = cfg.default_model; refreshModelSelects();
-    setBadge(cfg); provMsg("");
+    setBadge(cfg); provMsg(""); ModelCheck.refresh();
   } catch (err) { provMsg(err.message, true); }
 }
 

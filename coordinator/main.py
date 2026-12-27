@@ -11,8 +11,8 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import (artifacts, leases, limits, live, model_catalog, provider_runner, providers, reassign, reports, routes,
-               runtime_keys, schematic_planner, stream, telemetry)
+from . import (artifacts, leases, limits, live, model_catalog, model_check, provider_runner, providers, reassign, reports,
+               routes, runtime_keys, schematic_planner, stream, telemetry)
 from .config import Settings, load_settings
 from .db import DEFAULT_DB_PATH, Database
 
@@ -51,6 +51,7 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
         runner = asyncio.create_task(provider_runner.loop(app))
         planner = asyncio.create_task(schematic_planner.loop(app))
         yield
+        app.state.model_checks.cancel()
         planner.cancel()
         runner.cancel()
         sweeper.cancel()
@@ -67,6 +68,7 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     app.state.model_cache = model_catalog.Cache()
     app.state.limits = limits.ProviderLimits()
     app.state.live = live.LiveRates()
+    app.state.model_checks = model_check.Checks()
     app.add_middleware(reports.ReportMiddleware)
     app.include_router(routes.router)
     app.include_router(telemetry.router)

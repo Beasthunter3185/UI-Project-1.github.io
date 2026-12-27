@@ -98,6 +98,7 @@
     select.onchange = () => { later[role][i] = choice(select.value, ""); render(); loadProviderModels(select.value).then(() => suggestions(select.value)); };
     input.onfocus = () => suggestions(c.provider_id);
     input.oninput = () => { later[role][i] = choice(c.provider_id, input.value.trim()); };
+    input.onchange = () => ModelCheck.refresh();
     const up = button("Up", `Try choice ${i + 2} for ${role} earlier`, () => {
       const me = later[role][i];
       if (i) { later[role][i] = later[role][i - 1]; later[role][i - 1] = me; }
@@ -105,7 +106,7 @@
       render();
     });
     const drop = button("Remove", `Remove choice ${i + 2} for ${role}`, () => { later[role].splice(i, 1); render(); });
-    line.append(el("span", `${i + 2}.`, "muted"), select, input, up, drop);
+    line.append(el("span", `${i + 2}.`, "muted"), select, input, up, drop, ModelCheck.tag(() => [select.value, input.value.trim()]));
     return line;
   }
 
@@ -155,8 +156,9 @@
     if (problem) { say(problem, true); return; }
     const role_models = Object.fromEntries(RUN_ROLES.map((r) => [r, [firstOf(r), ...later[r]]]));
     try {
-      saved = (await post("/config", { role_models }, "PATCH")).settings.role_models;
-      say("Saved as the default order. It applies to new runs that do not choose their own models.");
+      const view = await post("/config", { role_models }, "PATCH");
+      saved = view.settings.role_models;
+      say(["Saved as the default order. It applies to new runs that do not choose their own models.", ...(view.warnings || [])].join(" "));
     } catch (err) { say(err.message, true); }
   }
 

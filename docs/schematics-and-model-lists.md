@@ -35,6 +35,19 @@ Lists refuse disabled providers, roles outside `allowed_roles`, and any OpenRout
 free, even on a provider without `free_only`. Repo rules hold per entry: developer work stays on the
 PC, and cloud reviewers need `allow_cloud_review`.
 
+## Trying a model (`model_check.py`, schema v25)
+- `POST /providers/{id}/try` (`{"model": "..."}`, or `{}` for the default) starts a check in the background and answers 202;
+  `GET /model-checks` lists the results. Dashboard token; with sign-in on, starting one needs a passkey. It also works for a
+  disabled provider. OpenRouter models must be free. One check per provider at a time.
+- The prompts are fixed (`model_check_prompts.py`) and go through `prompting.build_prompt`, `provider_client.complete` and
+  `prompting.judge`, like a real review. Correct code must get PASS or WARN and a planted bug FAIL; then up to three longer
+  reviews (about 61,000, 25,000 and 11,000 characters, largest first) find out how much it reads. Their bug is near the
+  start, where a prompt that is cut off loses it. The longer ones never fail a model.
+- Every request takes a slot from `ProviderLimits`. A 429, an outage or a refused key says nothing about the model: the check
+  ends `unfinished` (kept in memory) and an earlier result stays.
+- `model_checks` holds results only, never a prompt, an answer or a key. A result counts only for the `base_url` it was made at.
+- `PATCH /config` warns about reviewers (tester, contrarian, critic) that failed or were not tried. Routing does not use the results.
+
 ## Cloud answers (`provider_client.py`, `prompting.py`)
 
 - Output limits: Gemini 16384, OpenRouter 8192, others 4096 tokens. Thinking counts against them.

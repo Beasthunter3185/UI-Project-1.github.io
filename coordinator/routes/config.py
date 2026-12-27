@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ValidationError
 
-from .. import app_config, hierarchy, limits, providers, runtime_keys
+from .. import app_config, hierarchy, limits, model_check, providers, runtime_keys
 from ..app_config import Settings, SettingsUpdate
 from ..migrate import SCHEMA_VERSION
 from ..role_models import MAX_CHOICES, dump
@@ -56,7 +56,7 @@ def _facts() -> dict:
 
 
 def _warnings(conn, models: dict) -> list[str]:
-    found = []
+    found, checks = [], model_check.stored(conn)
     for role, choices in models.items():
         for choice in choices:
             try:
@@ -64,6 +64,8 @@ def _warnings(conn, models: dict) -> list[str]:
                 row = providers.get_row(conn, choice["provider_id"])
                 if row is not None and runtime_keys.source(row) == "none":
                     found.append(f"{role}: {row['label']} has no API key")
+                elif told := model_check.warning(conn, role, choice, checks):
+                    found.append(told)
             except providers.ProviderConflict as exc:
                 found.append(str(exc).replace(" model 1:", ":", 1))
     return found

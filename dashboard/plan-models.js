@@ -38,7 +38,7 @@
     input.setAttribute("aria-label", what + ": model");
     const suggest = () => input.setAttribute("list", modelSuggestions(c.provider_id));
     suggest(); input.onfocus = suggest;
-    input.oninput = () => { c.model = input.value.trim(); };
+    input.oninput = () => { c.model = input.value.trim(); }; input.onchange = () => ModelCheck.refresh();
     select.onchange = () => {
       lists[role][i] = { provider_id: select.value, model: "" };
       draw();
@@ -46,7 +46,7 @@
     };
     line.append(el("span", `${i + 1}.`, "muted"), select, input,
       button("Up", `Try ${what} earlier`, () => { move(lists[role], i); draw(); }, i === 0),
-      button("Remove", `Remove ${what}`, () => { lists[role].splice(i, 1); draw(); }));
+      button("Remove", `Remove ${what}`, () => { lists[role].splice(i, 1); draw(); }), ModelCheck.tag(() => [select.value, input.value.trim()]));
     return line;
   }
 

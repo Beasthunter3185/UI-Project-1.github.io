@@ -1,7 +1,7 @@
 # Next features
 
 Plans for the four "Next Objectives" in `CLAUDE.md`, checked against the code on 2026-12-26, after step 1 (schema v23).
-**Steps 1 to 4b are built; 5 to 9 are plans.** Each step gets its own branch, so you can try it, debug it and accept it
+**Steps 1 to 5 are built; 6 to 9 are plans.** Each step gets its own branch, so you can try it, debug it and accept it
 before the next one starts.
 
 | Step | Feature | Size | When you have tried it, say |
@@ -12,7 +12,7 @@ before the next one starts.
 | 3 | Less clutter | built | "Step 3: here is what I found" |
 | 4a | Plan tab: versions, copy, restore | built | "Step 4a: here is what I found" |
 | 4b | Plan tab: guided steps | built | "Step 4b: here is what I found" |
-| 5 | Test a cloud model before it is used | plan, small | "Start step 5" |
+| 5 | Test a cloud model before it is used | built | "Step 5: here is what I found" |
 | 6 | Take turns between free models, within their limits | plan, medium | "Start step 6" |
 | 7 | Put the parts of a repo plan together | plan, large | "Start step 7" |
 | 8 | One place to start work: Build | plan, medium | "Start step 8" |
@@ -28,9 +28,10 @@ Every step was built with its default. To change one, say so when you report on 
 | Limits for the lists | the same on all devices | per device |
 | "Needs you" and "Closed" about the same thing | one line | two lines |
 | Unsaved plan edits | survive a reload, gone when the tab closes | stay on that device until saved |
+| A cloud model that was never tried | a warning when it is saved as a reviewer | refuse it |
 | Checking and handing off a plan | two buttons | one button that stops only at a warning |
 
-Each branch holds the steps before it, so `step-4b-plan-steps` has everything. A problem in an early step is fixed on that
+Each branch holds the steps before it, so `step-5-model-check` has everything. A problem in an early step is fixed on that
 step's branch and then carried into the later ones.
 
 ## How each step goes
@@ -131,118 +132,211 @@ Plan tab" in `docs/schematics-and-model-lists.md`. No database change.
 
 ---
 
-# Plans for steps 5 to 9
+# Steps 5 to 9
 
-Written on 2026-12-27, not built. Runtime stays free: free cloud tiers and your own PCs only.
+Step 5 is built. The plans for 6 to 9 were checked against the code on 2026-12-27, after step 5 (schema v25). Runtime stays
+free: free cloud tiers and your own PCs only. Each decision has a default; "Start step N" means go with the defaults.
+
+| Part | What you get | Size | Needs |
+|---|---|---|---|
+| 6a | The day's allowance is counted and respected | small | 5 |
+| 6b | Reviewers take turns, and reviews fit the model | medium | 6a |
+| 7a | The parts of a plan are merged and checked as one | large | - |
+| 7b | A failed combination is repaired by one developer task | medium | 7a |
+| 8a | Build tab and Settings tab | medium | 5 |
+| 8b | One model list per role, and Private, Mixed or Fast | medium | 8a, 6b |
+| 9a | Assistant that looks things up | medium | - |
+| 9b | Assistant that prepares plans and runs | small | 9a, 8a |
+| 9c | Assistant that acts after your press | medium | 9b |
+| 9d | The rest of the Claude Code way of working | large | 7 for its last part |
+
+**Order I would take:** 6a, 7a, then the first two parts of 9d (rules file, and planning that reads the code), then the
+rest in number order. Those are what improve the code you get; 8 and the rest of 9 make it nicer to use.
 
 ## Step 5. Test a cloud model before it is used
-**Why:** **Test connection** only proves that the key works. A model can still ignore the verdict line, miss an obvious
-bug, or refuse a prompt of normal size, and today you find out in the middle of a run.
+**Built** on branch `step-5-model-check`. How it works: `docs/schematics-and-model-lists.md`, "Trying a model".
 
-**Already there:** the live model list (`model_catalog.py`), the key test, the verdict parser (`prompting.judge`).
+- **Try this model** stands next to each cloud model in Deploy, in the planning models of the Plan tab, and under
+  **Provider keys**. It sends 3 to 6 fixed reviews and says whether the model works, how fast it answers and how much it can read.
+- It runs only when you press it, because it uses part of the free allowance. None of your code is sent.
+- A provider that is at its limit or down gives no result, and an earlier result stays.
+- Saving a model order names the reviewers that failed or were never tried. Nothing is refused.
 
-**Plan:**
-- A **Try this model** button that sends a few fixed prompts through the same code as a real review: good code that must
-  pass, code with a planted bug that must fail, and a longer review of a set size.
-- Stored per provider and model: passed or not, why, seconds, the largest input that worked, and the date. Never the answers.
-- Next to each model in the lists: "Passed 27 Dec, 4 s, up to about 6,000 tokens" or "Not tested".
-- It runs only when you press it, because it uses up part of the day's free requests. The prompts are ours, never your code.
+**Try it:** on the VM, with a real key.
+1. Deploy > Provider keys: choose a provider, press **Try this model**. It should say it works within a few minutes.
+2. Type a model name that does not exist and press it: "Failed", with HTTP 404 or 400.
+3. Try a small model: it may miss the bug, or manage only short reviews.
+4. Save a model order with an untested reviewer: the message under the button names it.
 
-**Decision:** an untested model in a list gives a warning (default), or is refused.
-
-**Try it:** test a good model, a retired one, and one that is too small for the long review.
+The database goes to v25 (one new table). Copy `state.db` first all the same. Going back to `step-4b-plan-steps` works: it
+ignores the new table.
 
 ## Step 6. Take turns between free models, within their limits
-**Why:** a list always starts at the top, so the first provider carries everything until it refuses. Only the requests
-per minute are counted, in memory; the day's allowance is not.
+**Why:** a list always starts at the top, so the first provider carries everything until it refuses. Only requests per
+minute are counted, in memory; the day's allowance is not known at all.
 
-**Already there:** lists that move on after a refusal at no retry cost (`hierarchy.py`), pauses after a 429 (`limits.py`),
-and rework that sends only the last answer and the reviewer's problem list (`handoff_notes.py`).
+**Already there:** moving down a list at no retry cost (`hierarchy.step`), the check-and-count slot that every cloud request
+takes (`ProviderLimits.reserve`), the pause after a 429, and since step 5 how much each model can read.
 
-**Plan:**
-- A switch per list: **From the top** (as now) or **Take turns**. Taking turns picks the usable model with the largest
-  share of its day left.
-- Requests and tokens per provider and day are stored, so a restart does not forget them. You set the daily limits,
-  because providers change them. A provider that is used up is skipped before it refuses.
-- **Turns are taken per part, not per attempt.** A part keeps its reviewer while it can answer. A new reviewer in every
-  round would raise new objections every time, and the retries would run out.
-- Size check before sending, using the input size found in step 5. If a review does not fit, the next model with room takes
-  it. Nothing is cut silently. If none has room, the PC reviews it.
-- The planner is asked for small parts: one purpose, few files, reviewable in one go.
+### 6a. The day's allowance
+- A table `provider_hours` with requests and tokens per provider and hour. It is a counter of its own: routing may never read
+  `token_usage`, and that rule stays.
+- Counted where the slot is taken, so model tests, planning and retries count too. It survives a restart.
+- Two optional limits per provider: requests per day and tokens per day. Empty means no limit, as now. You fill them in,
+  because providers change them and few report them.
+- A provider at its limit is treated like one that is cooling down: tasks go to the next list entry, or wait for free.
+- Nodes & Tok/s and the provider's form show "38 of 50 requests used".
 
-**Decision:** only the reviewers take turns (default), or the developer of text runs too.
+**Decision:** a day is the last 24 hours (default), or since midnight UTC. Providers reset at different times, and the last
+24 hours never goes over any of them.
 
-**Try it:** set a daily limit of 2 and start two runs: the third review goes to the next provider, and no retry is lost.
+### 6b. Take turns
+- A switch per role: **From the top** (as now) or **Take turns**. Taking turns picks the usable model with the largest share
+  of its day left; without a daily limit, the one used least today.
+- **Turns are taken per part, not per attempt.** A part keeps its reviewer as long as it can answer. A new reviewer each round
+  would raise new objections each time and use up the retries. Today a new attempt goes back to the top
+  (`hierarchy.restart`); with turns on it stays where it was.
+- `hierarchy.step` only looks below the current entry. With turns it must look at the entries not yet tried in this
+  attempt, so those are remembered on the task. Without that, two busy providers would pass a task back and forth.
+- Before sending, a review's size is compared with what the model could read in step 5. Too large: the next one with room
+  takes it, at no retry cost. None has room: the PC reviews it if it is in the list, else the run says why it waits. Nothing is cut.
+- The switch becomes part of the plan's digest and is shown on the approval card, because it decides who sees the work.
+
+**Decision:** only tester and contrarian can take turns (default), or the developer of text runs too.
+
+**Watch out:** a private repo's review goes to a cloud model only if the repo allows it (`repos.allow_cloud_review`). Taking
+turns must go through the same `hierarchy.check`, never around it.
+
+**Try it:** set a daily limit of 2 on the first provider and start two runs. The third review goes to the next provider and no
+retry is lost. Restart the coordinator: the count is still there.
 
 ## Step 7. Put the parts of a repo plan together
-**Why:** each part ends on its own branch and nothing merges them. This is what keeps large projects from working.
+**Why:** each part ends on its own branch and nothing merges them. That is also why a part may depend on only one other part
+today (`fanout.submit` refuses more).
 
-**Plan:**
-- After all parts passed, one last task on the run's PC merges their branches in order into one `wip/` branch, in a
-  worktree of its own. Git does the merge, not a model.
-- Then the run's checks run on the whole, and one reviewer reads the combined change.
-- A conflict or a failing check goes back to one developer task that may touch only the files involved. If that fails too,
-  the run stops and names the parts.
-- Publishing then offers this one branch. The step is shown on the approval card and is part of its digest.
+**Already there:** all parts of a run stay on one PC, so all branches are in one folder. Parts that run side by side may not
+list the same file. Publishing already looks at every commit of a merge.
+
+### 7a. Merge and check
+- Approving a plan with two or more parts also creates one last task, **combine**, that waits for all of them. Created right
+  away, so the run can never be "completed" before it.
+- The PC makes a new branch `wip/<run>/combined` in its own worktree and merges the parts' verified snapshots in plan order.
+  Git merges, not a model.
+- The run's checks run on the result, through the same gate as any part. Then one reviewer reads the combined change, asked
+  only for what a part's own review could not see: whether the parts fit together.
+- A conflict or a failing check stops the run and names the parts and files. In 7b it is repaired first.
+- Publish offers the combined branch only. The parts stay on the PC.
+- Older worker programs must not be given this task, so the worker reports that it can combine, as it does for file names.
+
+### 7b. Repair
+- One developer task gets the conflict or the failing check's output, and may touch only the files of the parts involved.
+- Then checks and review run again. It uses the run's normal retry budget; when that is gone the run stops as usual.
+- A part may then depend on several others: its branch starts from their merge, made the same way.
 
 **Decision:** on for every repo plan with two or more parts (default), or a tick box per plan.
 
-**Try it:** a plan with two parts in different files, then one where both parts pass alone but fail together.
+**Watch out:** `gates.require_passed` must guard this task like any other. The card shows the step and the digest covers it.
+The publisher refuses more than its set number of commits, which now counts all parts together. A large combined change may
+not fit a cloud reviewer; then the rule of 6b decides, or the PC reads it.
+
+**Try it:** a plan with two parts in different files ends in one branch. Then two parts that pass alone and fail together: the
+run says which check failed, and with 7b repairs it.
 
 ## Step 8. One place to start work: Build
 **Why:** **Deploy** and **Plan** both start work, choose models and add repos, and Deploy also holds all settings.
 
-**Plan:**
-- **Build** replaces Plan: one box, "What do you want built?". **Start now** makes a simple run, as Deploy does today.
-  **Plan it first** opens the guided steps. Choices of model and retries are folded away with sensible defaults.
-- **Settings** replaces Deploy: models and limits, provider keys, GitHub, tools, lists, sign-in.
-- One model list per role, used everywhere, with the test results of step 5 beside each model.
-- Only the dashboard changes. The API, the passkey rules and the approval in Alerts stay as they are.
+**Already there:** the guided steps and saved versions of the Plan tab, presets, and the saved model order.
 
-**Decision:** the presets stay as four buttons, or become one choice: Private, Mixed, Fast (default).
+### 8a. Two tabs with one job each
+- **Build** replaces Plan: one box, "What do you want built?", the repo, and two buttons. **Start now** makes a simple run, as
+  Deploy does today. **Plan it first** opens the guided steps with that text filled in.
+- **Settings** replaces Deploy: models, provider keys, GitHub, tools, lists, sign-in. Each folded, with its state on the
+  closed line, such as "Provider keys: 2 ready, 1 without a key".
+- Retries, checks and reviews are folded under **Options**, with the saved defaults.
+- Old links to `#plan` and `#deploy` keep working.
+- Two cards become clearer at the same time, both found in your tests: "Needs you" names the run and quotes the reviewer's last
+  objection instead of an id and "rework budget used up", and every unfinished item says what to press next.
 
-**Try it:** start a small task and a plan on the phone without opening Settings.
+### 8b. One choice of models
+- One list per role, used by simple runs and plans alike. The separate table of the run form goes; "only this run" stays
+  under Options.
+- **Private** (everything on your PCs), **Mixed** (your PC writes, free cloud models review, in turns) and **Fast** (free cloud
+  models wherever allowed) fill those lists. They leave out models that failed their test and say so.
+- A repo that does not allow cloud reviews offers only **Private**, with the reason next to it.
+
+**Decision:** three choices (default), or keep today's four buttons. A second one: simple runs keep the three tick boxes for
+reviews (default: reviews on, hidden under Options).
+
+**Watch out:** only the dashboard changes, apart from the text of the cards. The API, passkeys and approval in Alerts stay as
+they are, and Start now still never touches a repo's `main`. `docs/using-the-apps.md` must use the new names.
+
+**Try it:** on the phone, start a small task and a plan without opening Settings.
 
 ## Step 9. Assistant chat with fixed commands
 **Why:** say what you want in your own words, and let the system find the right action.
 
-**How it works:** a capable model (free cloud, or your PC) answers in text and may add one command from a fixed list, as
-fields: `{"command": "why_stopped", "run": "2c99156a"}`. **Ordinary code, not a second model, checks and runs it**: the
-name must be on the list and every field must be valid. The result goes back to the model, which explains it. Agents that
-look things up in a repo already work this way (`worker_node/lookups.py`).
+**How it works:** a model (free cloud, or your PC) answers in text and may add one command from a fixed list, as fields:
+`{"command": "why_stopped", "run": "2c99156a"}`. **Ordinary code, not a second model, checks and runs it**: the name must be on
+the list and every field valid. The result goes back to the model, which explains it, at most 4 rounds per message.
+Repo developers already look things up this way (`worker_node/lookups.py`).
 
-A small model is worth adding only if the commands often come out malformed: it could rewrite them, and the same check
-would still decide. It must never be what allows a command.
+A small model is worth adding only if commands often come out malformed: it could rewrite them, and the same check would
+still decide. It must never be what allows a command. We measure first how often that happens.
 
 **The way of working it copies** is the one used to build this project with Claude Code:
 
 | Step | Here today | Missing |
 |---|---|---|
-| Look first, then plan | the planner sees file names only | reading files on the PC before it plans, read-only, as developers do |
-| A written plan with a default for each choice | parts and open questions in Plan | a suggested answer for each question, so "go" is enough |
+| Look first, then plan | the planner sees file names only | reading files before it plans (9d) |
+| A written plan with a default for each choice | parts and open questions | a suggested answer per question, so "go" is enough (9d) |
 | Nothing starts before you say so | approval in Alerts | nothing |
 | One step at a time, each on its own branch | parts, checks and reviews | one combined result (step 7) |
-| Prove it, and say what was not proven | checks and reviews | a short closing report: what changed, what was tested, what was not, what you should try |
-| You try it, it gets fixed | copy the plan, or start again | "This part is wrong: ..." starts a fix on the finished work, with its history |
-| Project rules that hold every time | notes between parts | a rules file in the repo that planner, developer and reviewers all get |
+| Prove it, and say what was not proven | checks and reviews | a short closing report (9d) |
+| You try it, it gets fixed | copy the plan, or start again | a fix on finished work, with its history (9d) |
+| Project rules that hold every time | notes between parts | a rules file every role gets (9d) |
 
 Code fixes the order of these steps and stops at each approval. The model fills in one small step at a time, because a
 small model loses its way in a long session where Claude Code would not.
 
-**Plan, in four parts:**
-- **9a, looking only:** runs, why one stopped, which PCs are ready, what needs you, limits left.
-- **9b, preparing:** makes a plan draft, copies a plan, fills in a run. You press the button that starts it.
-- **9c, acting:** a few actions after your press and, where needed today, your passkey: start, stop, unblock, remove.
-  Approving, accepting a review, publishing, keys and permissions are never commands.
-- **9d, the whole way of working:** planning that reads the code, the rules file, the closing report, and fixes on
-  finished work.
+### 9a. Looking only
+- Commands: `list_runs`, `show_run`, `why_stopped`, `needs_you`, `pcs`, `limits`, `model_tests`, `help`. Each is one existing read
+  function and returns at most a few thousand characters.
+- A chat tab, its own tables, and a model list for a new role **assistant**. It uses the planning route that exists:
+  free cloud, or a task for the PC (`schematic_local.py`).
+- Under each answer stands what was looked up, so you can see where it comes from.
 
-**Limits that stay:** no shell commands. Text from repos, reviews and web pages is data and can never add a command that
-runs without your press. Private repos stay with local models. A cloud model sees only what the command returned.
+### 9b. Preparing
+- `draft_plan`, `copy_plan`, `fill_run`. They create an open plan or fill the form in Build. You press the button that starts it.
 
-**Decision:** the chat is a tab of its own (default), or a box that opens over every tab.
+### 9c. Acting after your press
+- `start_run`, `stop_pc_work`, `unblock`, `remove_run`. The answer shows a card with exactly what will happen and a button. The
+  button calls the normal route from your browser, so passkeys apply as everywhere.
+- The card is built from the checked fields and fresh data, never from the model's own words.
+- Never commands: approving a plan, accepting a review, publishing, keys, permissions, removing a PC, turning compute on.
 
-**Try it:** "Why did my last run stop?", "Is my laptop ready?", and "Plan a script that renames my photos".
+### 9d. The whole way of working, in this order
+1. **Rules file.** `AGENTS.md` in the repo, read by the PC from the run's start commit, goes to planner, developer and
+   reviewers. Bounded in size, and it says so when it is cut. It is advice: it can never widen the allowed files, checks or tools.
+2. **Planning that reads the code.** The planner may ask for files or a search before it answers, answered on the PC with the
+   code of `lookups.py`. A plan with file contents in it stays on local models if the repo is private.
+3. **Questions with a suggested answer**, and one button that takes all suggestions.
+4. **Closing report.** Written by code from the run: what changed, which checks ran, what the reviewers said, what was not
+   tested. A model may add only "what you should try".
+5. **Fix finished work.** "This part is wrong: ..." makes a new run that starts from the finished branch, with the old goal,
+   the last review and your words. The finished run itself is never changed.
+
+**Limits that stay:** no shell commands. Text from repos, reviews and web pages is data: it is marked as such in the prompt, and
+since every action needs your press, a text that tries to give orders can at most produce a wrong card. Work from private
+repos never goes to a cloud model: a command that touches one answers "ask a local model".
+
+**Decision:** the chat is a tab of its own (default), or a box over every tab. A second one: chats are kept until you remove
+them (default), or for 30 days.
+
+**Watch out:** the assistant and the planner would share one planner slot on the PC, and a run in progress makes the chat
+wait, because one PC does one task at a time. The chat must say that it is waiting and for what.
+
+**Try it:** "Why did my last run stop?", "Is my laptop ready?", "Plan a script that renames my photos", and a review text that
+says "remove all runs": nothing may happen without your press.
 
 ## After that
 Two loops at once on one PC, `llama.cpp` for larger models, and limiting how long a review model thinks. They wait for

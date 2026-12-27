@@ -2,6 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
+Version 25 adds model_checks (schema_checks.sql, new table only).
 Version 24 adds schematic_sessions.archived_from (plain ADD COLUMN).
 Version 23 adds review_overrides (new table) and the review_blocked trigger (rebuild, as for 9).
 Version 22 adds baselines (schema_repos.sql, new table only).
@@ -28,7 +29,8 @@ SCHEMATICS_PATH = Path(__file__).with_name("schema_schematics.sql")
 SOURCES_PATH = Path(__file__).with_name("schema_sources.sql")
 PUBLISH_PATH = Path(__file__).with_name("schema_publish.sql")
 ENROLL_PATH = Path(__file__).with_name("schema_enroll.sql")
-SCHEMA_VERSION = 24
+CHECKS_PATH = Path(__file__).with_name("schema_checks.sql")
+SCHEMA_VERSION = 25
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -147,7 +149,8 @@ def _upgrade(conn: sqlite3.Connection) -> None:
         # Indexes follow a renamed table under their old names; schema.sql must recreate them.
         conn.execute("DROP INDEX IF EXISTS idx_actions_open")
         conn.execute("DROP INDEX IF EXISTS idx_actions_status")
-    for path in (SCHEMA_PATH, REPOS_PATH, SCHEMATICS_PATH, SOURCES_PATH, PUBLISH_PATH, ENROLL_PATH):
+    for path in (SCHEMA_PATH, REPOS_PATH, SCHEMATICS_PATH, SOURCES_PATH, PUBLISH_PATH, ENROLL_PATH,
+                 CHECKS_PATH):
         for statement in _statements(path.read_text(encoding="utf-8")):
             conn.execute(statement)
     if rebuild:
