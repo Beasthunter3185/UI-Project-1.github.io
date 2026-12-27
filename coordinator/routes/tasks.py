@@ -2,9 +2,9 @@
 
 from fastapi import APIRouter, Request
 
-from .. import assistant, handoff_notes, hierarchy, leases, outcomes, removal, repo_listing, repos, runtime_keys, \
+from .. import assistant, handoff_notes, hierarchy, leases, outcomes, removal, repo_listing, repo_looks, repos, runtime_keys, \
     schematic_local
-from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, ListingReport,
+from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, ListingReport, LookReport,
                       ReplyRequest, Task,
                       TaskCreate, UploadLease, UploadLeaseRequest, Verdict, VerdictRequest)
 from .common import ANY_ROLE, DASHBOARD, WORKER, tx
@@ -27,10 +27,11 @@ def claim(body: ClaimRequest, request: Request):
         source = outcomes.review_input(conn, task) if task else None
         repo = repos.assignment(conn, task)
         reply, listing = schematic_local.is_reply(conn, task) or assistant.is_reply(conn, task), repo_listing.job(conn, task)
+        wanted = repo_looks.job(conn, task)
         if not reply:
             task = handoff_notes.prepare(conn, request.app.state.runs_root, task)
     return ClaimResponse(task=task, lease=lease, review_input=source, repo=repo,
-                         schematic_reply=reply, listing=listing)
+                         schematic_reply=reply, listing=listing, look=wanted)
 
 
 @router.get("/tasks/{task_id}", response_model=Task, dependencies=ANY_ROLE)
@@ -59,7 +60,7 @@ def fail(task_id: str, body: FailRequest, request: Request):
         leases.require_running(conn, task_id, body.node_id, body.lease_id)
         task, reason = leases.get_task(conn, task_id), runtime_keys.snippet(body.reason)
         if schematic_local.failed(conn, task, reason) or assistant.failed(conn, task, reason) \
-                or repo_listing.failed(conn, task, reason) or hierarchy.step(conn, task, reason):
+                or repo_listing.failed(conn, task, reason) or repo_looks.failed(conn, task, reason) or hierarchy.step(conn, task, reason):
             return leases.get_task(conn, task_id)
         return outcomes.record_verdict(conn, task_id, verdict=Verdict.FAIL,
                                        **body.model_dump())
@@ -79,6 +80,13 @@ def listing(task_id: str, body: ListingReport, request: Request):
     """The file names of a repo. Ends the task."""
     with tx(request) as conn:
         return repo_listing.finish(conn, task_id, **body.model_dump())
+
+
+@router.post("/tasks/{task_id}/look", response_model=Task, dependencies=WORKER)
+def look(task_id: str, body: LookReport, request: Request):
+    """What a planning model asked to see. Ends the task; the plan's message goes on."""
+    with tx(request) as conn:
+        return repo_looks.finish(conn, task_id, **body.model_dump())
 
 
 @router.post("/tasks/{task_id}/upload-lease", response_model=UploadLease, dependencies=WORKER)

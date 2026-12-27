@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS runs (
     stop_hook_policy TEXT,                -- JSON, gate_models.StopHookPolicy
     repo_node_id TEXT,                    -- the PC holding this run's branches
     removed_at  REAL,                     -- hidden and stopped by the operator (removal.py)
+    fix_of      TEXT,                     -- the finished run this one corrects (fix_run.py)
     tools       TEXT NOT NULL DEFAULT '[]'  -- JSON list, the repo's choice when it was made (tools.py)
 );
 

@@ -46,6 +46,8 @@ class Draft(_Strict):
     summary: str = Field(default="", max_length=2000)
     parts: list[Part] = Field(min_length=1, max_length=20)
     open_questions: list[Line] = Field(default_factory=list, max_length=20)
+    # Question -> the answer the planner would take. Taking it writes it into the parts (plan-draft.js).
+    suggested_answers: dict[Line, Line] = Field(default_factory=dict, max_length=20)
 
     def loop_schema(self, run_id: str) -> LoopSchema:
         return LoopSchema(run_id=run_id, requires_approval=True,
@@ -53,6 +55,7 @@ class Draft(_Strict):
 
     @model_validator(mode="after")
     def _is_a_usable_plan(self):
+        self.suggested_answers = {q: a for q, a in self.suggested_answers.items() if q in self.open_questions}
         self.loop_schema("00000000")  # Same rules as fan-out: ids, known dependencies, no cycle.
         if any("developer" not in p.roles for p in self.parts):
             raise ValueError("every part needs the developer role")
@@ -166,6 +169,7 @@ class Message(BaseModel):
     # Part -> role -> {provider_id, model, tokens_per_sec}. Does nothing until it is accepted.
     suggestions: Annotated[dict | None, BeforeValidator(
         lambda v: json.loads(v) if isinstance(v, str) else v)] = None
+    looked: list[str] = Field(default_factory=list)  # What it looked at in the repo first.
     dropped_chars: int | None = None  # Oldest chat left out of the prompt; null: not known.
     created_at: float
     finished_at: float | None = None

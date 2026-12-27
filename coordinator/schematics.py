@@ -10,7 +10,7 @@ import json
 import time
 import uuid
 
-from . import db, fanout, runtime_keys, scope_overlap, sources
+from . import db, fanout, repo_looks, runtime_keys, scope_overlap, sources
 from .errors import LeaseError, NotFound
 from .providers import ProviderConflict
 from .schematic_models import (Draft, DraftVersion, Frozen, Message, Session,
@@ -86,7 +86,7 @@ def messages(conn, session_id: str, limit: int = MESSAGE_LIMIT) -> list[Message]
                         "d.session_id = m.session_id AND d.message_id = m.message_id) "
                         "AS draft_version FROM schematic_messages m WHERE session_id = ? "
                         "ORDER BY message_id DESC LIMIT ?", (session_id, limit)).fetchall()
-    return [Message(**dict(r)) for r in reversed(rows)]
+    return [Message(**dict(r), looked=repo_looks.summary(conn, r["message_id"])) for r in reversed(rows)]
 
 
 def detail(conn, session_id: str) -> SessionDetail:

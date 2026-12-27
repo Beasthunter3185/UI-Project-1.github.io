@@ -2,7 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
-Version 27 adds the assistant tables (schema_assistant.sql, new tables only).
+Version 27 adds the assistant tables (schema_assistant.sql), repo_looks, repo_listings.rules and runs.fix_of.
 Version 26 adds provider_hours, the daily limits of providers and tasks.tried.
 Version 25 adds model_checks (schema_checks.sql, new table only).
 Version 24 adds schematic_sessions.archived_from (plain ADD COLUMN).
@@ -51,7 +51,7 @@ ADDED_COLUMNS = {
              "kind": "TEXT", "model": "TEXT", "backend": "TEXT NOT NULL DEFAULT 'ollama'",
              "repo_id": "TEXT REFERENCES repos(repo_id)", "base_ref": "TEXT",
              "max_rounds": "INTEGER", "stop_hook_policy": "TEXT", "repo_node_id": "TEXT", "removed_at": "REAL",
-             "tools": "TEXT NOT NULL DEFAULT '[]'"},
+             "fix_of": "TEXT", "tools": "TEXT NOT NULL DEFAULT '[]'"},
     "repos": {"tools": "TEXT NOT NULL DEFAULT '[]'"},
     "tasks": {"run_id": "TEXT REFERENCES runs(run_id)", "role": "TEXT",
               "parent_task_id": "TEXT REFERENCES tasks(task_id)",
@@ -69,6 +69,7 @@ ADDED_COLUMNS = {
                            "fallbacks": "TEXT NOT NULL DEFAULT '[]'", "dropped_chars": "INTEGER",
                            "model_options": "TEXT", "suggestions": "TEXT"},
     "schematic_sessions": {"archived_from": "TEXT"},
+    "repo_listings": {"rules": "TEXT NOT NULL DEFAULT ''"},
     "schematic_drafts": {"message_id": "INTEGER REFERENCES schematic_messages(message_id)"},
     "providers": {"free_only": "INTEGER NOT NULL DEFAULT 0", "rpm": "INTEGER",
                   "daily_requests": "INTEGER", "daily_tokens": "INTEGER"},

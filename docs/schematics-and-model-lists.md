@@ -33,7 +33,7 @@ A task already queued for the PC stays there if the PC goes offline.
 
 Lists refuse disabled providers, roles outside `allowed_roles`, and any OpenRouter model that is not
 free, even on a provider without `free_only`. Repo rules hold per entry: developer work stays on the
-PC, and cloud reviewers need `allow_cloud_review`.
+PC, and cloud reviewers need `allow_cloud_review` (Settings > GitHub, "Cloud models may read this repo's code").
 
 ## Trying a model (`model_check.py`, schema v25)
 - `POST /providers/{id}/try` (`{"model": "..."}`, or `{}` for the default) starts a check in the background and answers 202;
@@ -100,7 +100,8 @@ PC, and cloud reviewers need `allow_cloud_review`.
   `loop-schema-and-checkpoints.md`), so list new files and new tests too. Without a repo it is advice.
 - No task, lease or worktree exists until the plan is approved in Alerts. The stop_hook gate applies as usual.
 - Replies come from the saved `planner` list (`critic` for critiques, else `planner`), tried from the
-  top. The model sees the chat, the draft and file names that were read, never file contents.
+  top. The model sees the chat, the draft, file names, and
+  what it asked to see in the repo if that is allowed (`docs/assistant.md`).
 - If the repo does not allow cloud reviewers and the session lacks `allow_cloud`, cloud entries are
   skipped. An `ollama` entry may still answer; such a chat never falls through to the cloud.
 - Replies fill a planner slot. A restart fails a reply a cloud provider was writing; the PC carries on.
@@ -120,7 +121,7 @@ PC, and cloud reviewers need `allow_cloud_review`.
   A source is never removed, because the chat may already be about it; one that no part uses makes no run.
 - One repo without cloud consent keeps the whole chat on the PC. Consent is per repo and fixed when it is added.
 - `POST .../sources/{repo_id}/listing` queues a task without a run. A worker with that repo answers
-  `POST /tasks/{id}/listing` with `git ls-tree` names at one commit: no contents, at most 5000 names. The worker
+  `POST /tasks/{id}/listing` with `git ls-tree` names at one commit, at most 5000, and `AGENTS.md`; no other contents. The worker
   must offer the repo, so it needs `WORKER_REPOS_ROOT` and `WORKER_ALLOW_CHECKS=1`. Older workers never get the task.
 - `file_marks` on the session says for each listed file `exists`, `new` or `unknown` (no listing, or it was cut
   off). The approval card names new files too. Names use at most a quarter of a prompt and only spare room.

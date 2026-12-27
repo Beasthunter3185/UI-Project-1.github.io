@@ -7,7 +7,7 @@ must also prove a live lease with X-Task-Id, X-Node-Id and X-Lease-Id.
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 
-from .. import artifacts, db, ingest, leases, outcomes, overrides, removal, routing, run_create, run_lists, run_story
+from .. import artifacts, closing_report, db, fix_run, ingest, leases, outcomes, overrides, removal, routing, run_create, run_lists, run_story
 from ..auth import require_any
 from ..models import AcceptReview, Artifact, Run, RunCreate, RunDetail, RunIds, RunStage, UnblockRequest
 from .common import DASHBOARD, tx
@@ -79,6 +79,23 @@ def read_story(run_id: str, request: Request):
     with tx(request) as conn:
         ingest.get_run(conn, run_id)  # 404 for an unknown run.
         return run_story.tell(conn, run_id)
+
+
+@router.get("/runs/{run_id}/report", response_model=closing_report.Report | None, dependencies=DASHBOARD)
+def read_report(run_id: str, request: Request):
+    """The closing report. null while the run is not finished."""
+    with tx(request) as conn:
+        ingest.get_run(conn, run_id)
+        return closing_report.write(conn, request.app.state.runs_root, run_id)
+
+
+@router.post("/runs/{run_id}/fix", response_model=Run, status_code=201, dependencies=DASHBOARD)
+def fix(run_id: str, body: fix_run.FixRequest, request: Request):
+    """A new run that corrects a finished one. Needs a passkey behind sign-in: it may run code."""
+    state = request.app.state
+    with tx(request) as conn:
+        wanted = fix_run.request(conn, state.runs_root, run_id, body.text)
+    return run_create.create(state, wanted, after=lambda conn, run: fix_run.attach(conn, run.run_id, run_id))
 
 
 @router.post("/runs/{run_id}/unblock", response_model=Run, dependencies=DASHBOARD)

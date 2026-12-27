@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS repo_listings (
     sha         TEXT,
     paths       TEXT NOT NULL DEFAULT '[]',    -- JSON
     total       INTEGER NOT NULL DEFAULT 0,    -- files in the commit; more than stored: cut off
+    rules       TEXT NOT NULL DEFAULT '',       -- the repo's AGENTS.md at that commit (project_rules.py)
     node_id     TEXT,
     task_id     TEXT NOT NULL REFERENCES tasks(task_id),
     created_at  REAL NOT NULL,
@@ -37,3 +38,21 @@ CREATE TABLE IF NOT EXISTS repo_listings (
 CREATE INDEX IF NOT EXISTS idx_repo_listings ON repo_listings(repo_id, ref, listing_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_repo_listings_pending
     ON repo_listings(repo_id, ref) WHERE status = 'pending';
+
+-- What a planning model asked to see in a repo (repo_looks.py, version 27). `results` holds file
+-- contents only until the message is answered.
+CREATE TABLE IF NOT EXISTS repo_looks (
+    look_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id  INTEGER NOT NULL REFERENCES schematic_messages(message_id),
+    repo_id     TEXT NOT NULL REFERENCES repos(repo_id),
+    ref         TEXT NOT NULL,
+    requests    TEXT NOT NULL,                 -- JSON: [["READ", "path"], ...]
+    status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'done', 'failed')),
+    results     TEXT NOT NULL DEFAULT '',
+    reason      TEXT NOT NULL DEFAULT '',
+    task_id     TEXT NOT NULL REFERENCES tasks(task_id),
+    created_at  REAL NOT NULL,
+    finished_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_repo_looks ON repo_looks(message_id, look_id);
+CREATE INDEX IF NOT EXISTS idx_repo_looks_task ON repo_looks(task_id);

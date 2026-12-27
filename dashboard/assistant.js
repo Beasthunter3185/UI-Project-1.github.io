@@ -37,6 +37,7 @@
     stop_pc_work: () => stopWork(),
     unblock: async (f) => { await post(`/runs/${encodeURIComponent(f.run_id)}/unblock`, { note: f.note, add_retries: f.add_retries }); await refreshAll(); },
     remove_run: (f) => removeById(f.run_id),
+    fix_run: async (f) => selectRun((await Closing.start(f.run_id, f.text)).run_id),
   };
 
   async function press(m, button) {

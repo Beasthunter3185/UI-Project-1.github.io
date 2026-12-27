@@ -7,7 +7,7 @@ Functions take a connection inside Database.transaction().
 
 from pydantic import BaseModel, Field
 
-from . import app_config, node_store
+from . import app_config, fix_run, node_store
 from .assistant_looks import NotFound, plan_of, run_of
 
 
@@ -80,6 +80,14 @@ def _unblock(conn, fields: dict) -> Card:
                 fields={"run_id": run["run_id"], "note": note, "add_retries": retries})
 
 
+def _fix_run(conn, fields: dict) -> Card:
+    run = run_of(conn, fields["run"])
+    return Card(command="", title="Correct a finished run", button="Start the fix", text=fields["text"], off=fix_run.problem(conn, run),
+                lines=[f'"{run["topic"]}" ({run["run_id"][:8]}). A new run starts from its result and gets its goal and last review. The finished run stays as it is.',
+                       *(["Your PC runs code a model wrote, with the same checks as before."] if run["repo_id"] else [])],
+                fields={"run_id": run["run_id"], "text": fields["text"]})
+
+
 def _remove_run(conn, fields: dict) -> Card:
     run = run_of(conn, fields["run"])
     return Card(command="", title="Remove a run", button="Remove", fields={"run_id": run["run_id"]},
@@ -87,7 +95,7 @@ def _remove_run(conn, fields: dict) -> Card:
 
 
 _CARDS = {"draft_plan": _draft_plan, "fill_run": _fill_run, "start_run": _start_run, "copy_plan": _copy_plan,
-          "stop_pc_work": _stop_pc_work, "unblock": _unblock, "remove_run": _remove_run}
+          "stop_pc_work": _stop_pc_work, "unblock": _unblock, "remove_run": _remove_run, "fix_run": _fix_run}
 
 
 def view(conn, name: str, fields: dict, pressed: bool) -> Card:

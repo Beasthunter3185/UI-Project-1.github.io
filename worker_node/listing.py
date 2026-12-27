@@ -5,6 +5,7 @@ from pathlib import Path
 
 from coordinator.models import ListingJob
 
+from . import planning_looks
 from .gitops import GitError, commit_of, git
 from .jobs import Job
 from .paths import UnsafePath, inside, repo_folders
@@ -30,4 +31,6 @@ def read(repos_root: Path, wanted: ListingJob) -> tuple[str, list[str], int]:
 async def run(executor, job: Job, wanted: ListingJob) -> None:
     sha, paths, total = await asyncio.to_thread(read, executor.settings.repos_root, wanted)
     executor.jobs.check(job)
-    await executor.client.listing(job.task_id, job.lease_id, sha, paths, total)
+    rules = await asyncio.to_thread(planning_looks.rules, executor.settings.repos_root / wanted.root_path, sha) if wanted.rules else ""
+    executor.jobs.check(job)
+    await executor.client.listing(job.task_id, job.lease_id, sha, paths, total, rules)

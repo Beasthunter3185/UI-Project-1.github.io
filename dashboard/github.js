@@ -28,7 +28,7 @@
   function pickRepo() {
     const r = chosen();
     $("ghName").value = r ? r.name : ""; $("ghFolder").value = r ? r.root_path : "";
-    $("ghUrl").value = (r && r.url) || ""; $("ghBranch").value = r ? r.default_branch : "main";
+    $("ghUrl").value = (r && r.url) || ""; $("ghBranch").value = r ? r.default_branch : "main"; $("ghCloud").checked = !!r && r.allow_cloud_review;
     for (const id of ["ghName", "ghFolder", "ghBranch"]) $(id).disabled = !!r;  // Fixed once saved.
     $("ghCheck").disabled = !r || !r.url;
     $("ghRemove").disabled = !r;
@@ -76,11 +76,11 @@
   }
 
   const saveRepo = () => act($("ghSave"), async () => {
-    const r = chosen(), url = $("ghUrl").value.trim();
+    const r = chosen(), url = $("ghUrl").value.trim(), cloud = $("ghCloud").checked;
     if (!/^https:\/\/github\.com\/[^/]+\/[^/]+$/.test(url)) throw new Error("The address looks like https://github.com/owner/name");
-    const saved = r ? await post(`/repos/${encodeURIComponent(r.repo_id)}`, { url }, "PATCH")
+    const saved = r ? await post(`/repos/${encodeURIComponent(r.repo_id)}`, { url, allow_cloud_review: cloud }, "PATCH")
       : await post("/repos", { name: $("ghName").value.trim(), root_path: $("ghFolder").value.trim(), url,
-                               default_branch: $("ghBranch").value.trim() || "main" });
+                               default_branch: $("ghBranch").value.trim() || "main", allow_cloud_review: cloud });
     fillRepos(await api("/repos"));
     $("ghRepo").value = saved.repo_id; pickRepo();
     say(`Saved ${saved.name}.`);

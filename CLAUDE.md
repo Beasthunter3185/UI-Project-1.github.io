@@ -165,7 +165,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Ollama `-cloud` models are refused for every role in `routing.resolve`, and by the worker in `Executor.choose_model` (its own default included). Never read `payload.model` for a generation any other way.
 - `prompt_budget.fit` bounds the whole planning prompt and cuts only old chat, never the plan. Too large raises, so the next list entry is tried.
 - **Plan repos** (`sources.py`): never remove a source from a plan (a private repo's chat would become readable by cloud models). `sources.private` decides whether a chat may leave the PC; one private repo is enough to keep it there. `handoff.py` makes one run per repo. Freezing asks for the file names again, and only a reading made after the freeze and at most 10 minutes old pins the run's commit; otherwise the PC takes the branch's newest one.
-- `repo_listing.py`: file names only, never contents. Its task has a `repo_id` but no run, and `repos.CLAIMABLE` gives it only to workers whose profile says `repo_listing`.
+- `repo_listing.py`: file names, and AGENTS.md if the job asks for it (`rules`); no other contents. Its task has a `repo_id` but no run, and `repos.CLAIMABLE` gives it only to workers whose profile says `repo_listing`.
 - `model_options.py`: a planner may only suggest codes it was given, each checked with `hierarchy.check`; a suggestion is applied by the operator, never by the server.
 - `plan_library.py` (schema v24): rename (open plans only: the title reaches the agents), copy, archive, restore, versions. A copy never takes the chat or `allow_cloud` along. Restore never touches a run.
 - `schematic_messages` (once finished) and `schematic_drafts` are append-only. Text goes through `schematics.scrub` before it is stored.
@@ -190,8 +190,15 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Prompts use the stored description, never the live one. `jobs.check` runs before anything leaves the PC. Keys go to the worker as `WORKER_TOOL_KEYS` and are never logged; a failing tool is logged by exception type only.
 - `mcp` is imported lazily: the worker must run without it. Its Windows part needs pywin32, so `apps/worker/build.py` adds its folders to the `_pth` file and tests the import.
 
+## Assistant, Project Rules, Corrections (`docs/assistant.md`, schema v27)
+- `assistant_commands.py` is the fixed list. A look only reads; everything else is a card the operator presses, and the button calls the normal route from the browser. Never add a command for approving, accepting, publishing, keys, permissions or compute on, and never build a card from the model's words.
+- `assistant_looks.py` marks every line about a repo; `assistant_prompt` leaves lines of private repos out for a cloud model. A new look must do the same.
+- `project_rules.py`: AGENTS.md is advice in a prompt, cut at 4,000 characters. It never changes a scope, a check, a tool or a permission.
+- `repo_looks.py`: a planner's read-only requests, answered by a PC at one commit (`worker_node/planning_looks.py`). `may_read` decides whether contents may enter a prompt: `allow_cloud` covers a plan's chat, never code. Erase the results once the message is finished. Only workers with `repo_look` get the task.
+- `closing_report.py` is written by code from the records, never by a model. `fix_run.py` makes a new run (`runs.fix_of`) with the old run's models: work kept on a PC must not reach the cloud because the saved lists changed. The finished run is never changed, and a fix stays on the PC that has the commit.
+
 ## Dashboard (`dashboard/`)
-- Plain HTML, CSS and classic scripts, no build step. Tabs: Stage (default), Nodes & Tok/s, DAG & Loops, Build, Alerts, Settings. `shell.OLD` keeps `#plan` and `#deploy` links working. `core.js` (helpers, `App` state) loads first, `shell.js` (tabs, run bar, polling) last.
+- Plain HTML, CSS and classic scripts, no build step. Tabs: Stage (default), Nodes & Tok/s, DAG & Loops, Ask (`assistant.js`), Build, Alerts, Settings. `shell.OLD` keeps `#plan` and `#deploy` links working. `core.js` (helpers, `App` state) loads first, `shell.js` (tabs, run bar, polling) last.
 - `server.py` serves only the names in `ASSET_NAMES` and `ORBITAL_NAMES`; a new file must be added there and in `index.html` (a test compares them). The orbital modules are served from `docs/orbital/`, their only copy, so deploy that directory too.
 - Server text goes in with `textContent`, never `innerHTML`. Colours in `dashboard.css` must equal `OrbitalRender.T` (tested).
 - The Stage tab shows the map by default: `map-model.js` (pure: API to orbs, packets, action items), `map-physics.js` (pure: layout, collisions, chains), `map-light.js`, `map-draw.js`, `map-view.js` (frames, pointer), `map-sheet.js` (orb panel, reusing the Alerts cards). PCs carry the `orbital-cloud.js` dots, fed by `live`, else `tokens_per_sec`; cloud models carry three orbiting dots and end a completed task (never a released or failed one) in a burst. Dragged positions are kept in the browser only. "Classic view" brings back the orbital stage below.
@@ -209,7 +216,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v26).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v27).
 - **Dashboard:** also on that machine (`agent-dashboard.service`), on `127.0.0.1` behind Tailscale Serve with sign-in. Devices open its `https` name; a local copy on a PC is only a fallback.
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.
@@ -253,7 +260,7 @@ Plans, what already exists and the open decisions are in `docs/next-features.md`
 - Built on branches `step-4a-plan-versions` and `step-4b-plan-steps`, waiting for the operator's test (`docs/next-features.md`, steps 4a and 4b).
 
 **Later steps**
-- Step 5 (try a cloud model) is built on branch `step-5-model-check`, waiting for the operator's test. Steps 6 to 9 are planned in `docs/next-features.md`.
+- Step 5 (try a cloud model) is built on branch `step-5-model-check`, waiting for the operator's test. So are steps 6 to 9: `step-6-take-turns`, `step-7-combine`, `step-8-build-tab`, `step-9-assistant`.
 
 **4. Reviews that block over a guess** (goes with permissions and decision levels)
 - Built on branch `step-1-accept-review`, waiting for the operator's test (`docs/next-features.md`, step 1). First live case: a contrarian blocked a correct one-line fix because `add` might have been meant to subtract.
@@ -267,4 +274,4 @@ Plans, what already exists and the open decisions are in `docs/next-features.md`
 ## Run Briefing (`docs/preflight.md`, schema v22)
 - `baselines` holds the start-commit check results (first report final; names/summary pass `runtime_keys.snippet`). Never block or cost a retry for a failing baseline. Workers report it only on a first, unreviewed attempt and ignore a 404.
 - `github_ref.py` is the only outbound call here: strict `https://github.com/o/n`, no token, short cache, `None` on any error.
-- `story.js` and `briefing.js` are optional reads: a failing fetch must never stop the timeline. Server text goes in with `textContent` only.
+- `story.js`, `briefing.js` and `closing.js` are optional reads: a failing fetch must never stop the timeline. Server text goes in with `textContent` only.

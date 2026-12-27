@@ -9,7 +9,7 @@ import time
 
 from pydantic import ValidationError
 
-from . import model_options, runtime_keys, schematics, usage
+from . import model_options, repo_looks, runtime_keys, schematics, usage
 from .errors import LeaseError
 from .schematic_models import Draft
 
@@ -33,6 +33,15 @@ def unusable(mode: str, text: str, truncated: bool) -> str | None:
     return "the reply was cut off" if truncated and mode == "draft" else None
 
 
+def _questions(found: dict) -> dict:
+    """Questions may come with a suggested answer: {"question": "...", "suggested": "..."}."""
+    asked = found.get("open_questions") or []
+    pairs = [(q.get("question"), q.get("suggested")) if isinstance(q, dict) else (q, None) for q in asked]
+    pairs = [(" ".join(q.split()) if isinstance(q, str) else q, a) for q, a in pairs]  # One line each on the page.
+    return {**found, "open_questions": [q for q, _ in pairs],
+            "suggested_answers": {q: " ".join(str(a).split())[:300] for q, a in pairs if isinstance(q, str) and a}}
+
+
 def _parse(text: str, options: dict) -> tuple[Draft, dict]:
     """The draft in a reply and the models it suggests per part. ValueError with a short reason that does not quote the reply."""
     start, end = text.find("{"), text.rfind("}")
@@ -43,6 +52,7 @@ def _parse(text: str, options: dict) -> tuple[Draft, dict]:
         for part in found.get("parts") or []:
             part.pop("role_models", None)
             wanted.append(part.pop("models", None))
+        found = _questions(found)
         draft = Draft(**found)
         picked = {p.id: model_options.suggested(models, p.roles, options)
                   for p, models in zip(draft.parts, wanted)}
@@ -83,3 +93,4 @@ def finish(conn, message, reply: str, status: str, reason: str, route: dict,
          spent and spent.output_tokens, json.dumps(fallbacks),
          json.dumps(suggestions) if suggestions else None, time.time(),
          message["message_id"]))
+    repo_looks.erase(conn, message["message_id"])

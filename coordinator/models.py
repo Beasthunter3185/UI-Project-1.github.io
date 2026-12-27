@@ -6,6 +6,6 @@ from .entities import (  # noqa: F401
     StageTransition, Task, TaskStatus, Verdict, WorkerNodeId)
 from .requests import (  # noqa: F401
     AcceptReview, AdvanceRequest, LiveReport, ClaimRequest, ClaimResponse, ComputeRequest, FailRequest, GateReport,
-    HeartbeatRequest, HeartbeatResponse, LeaseProof, ListingJob, ListingReport, OvernightRequest, NodeMetadata, RegisterRequest, ReplyRequest,
+    HeartbeatRequest, HeartbeatResponse, LeaseProof, ListingJob, ListingReport, LookJob, LookReport, OvernightRequest, NodeMetadata, RegisterRequest, ReplyRequest,
     Request, ReviewInput, RoleRoute, RolesUpdate, RunCreate, RunIds, TaskCreate, UnblockRequest,
     UploadLease, UploadLeaseRequest, VerdictRequest)

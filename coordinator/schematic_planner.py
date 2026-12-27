@@ -3,7 +3,7 @@
 POST /schematics/{id}/generate stores a pending message; this loop answers it. One reply is
 written at a time and it fills a planner slot (limits.py). The saved planner list, or critic
 list for a critique, decides the model and is tried from the top. The model sees the chat,
-the draft and at most file names (schematic_prompt.py), never file contents. Its answer is only
+the draft, file names and what it asked to see in the repo (repo_looks.py). Its answer is only
 text or a new draft version; it cannot freeze, hand off or start anything. An `ollama` entry
 is answered by the PC (schematic_local.py); cloud entries need the session's or repo's consent.
 """
@@ -12,7 +12,7 @@ import asyncio
 import logging
 import time
 
-from . import (app_config, hierarchy, limits, model_options, prompt_budget, providers,
+from . import (app_config, hierarchy, limits, model_options, prompt_budget, providers, repo_looks,
                runtime_keys, schematic_local, schematic_prompt, schematic_replies, schematics, sources)
 from .errors import LeaseError
 from .provider_client import (ProviderBusy, ProviderRateLimited, ProviderRejected,
@@ -116,7 +116,7 @@ def _open_route(app, conn, message: dict, role: str, choice: dict):
     if row["provider_id"] in app.state.limits.skip(conn):
         raise ProviderBusy
     prompt = schematic_prompt.build(conn, message, _options(app, conn, message),
-                                    prompt_budget.CLOUD_LIMIT, prompt_budget.CLOUD_CHAT)
+                                    prompt_budget.CLOUD_LIMIT, prompt_budget.CLOUD_CHAT, cloud=True)
     return route, runtime_keys.effective(row), prompt, runtime_keys.resolve_key(
         row, app.state.settings.master_key)
 
@@ -124,7 +124,7 @@ def _open_route(app, conn, message: dict, role: str, choice: dict):
 def _hand_to_pc(app, conn, message: dict, role: str, choice: dict, passed: list[dict]) -> None:
     _check_entry(conn, schematics.get(conn, message["session_id"]), role, choice)
     prompt = schematic_prompt.build(conn, message, _options(app, conn, message),
-                                    prompt_budget.LOCAL_LIMIT)
+                                    prompt_budget.local_limit(conn))
     schematic_local.queue(conn, message, prompt, choice, passed)
 
 
@@ -156,6 +156,9 @@ async def _answer(app, message: dict, role: str, choices: list[dict]):
             text = reply.replace(key, "[redacted]")
             reason = schematic_replies.unusable(message["mode"], text, reply.truncated)
             if reason is None:
+                if await asyncio.to_thread(step, lambda conn: repo_looks.take(
+                        conn, message, text, sources.rows(conn, message["session_id"]), True, passed)):
+                    return None  # A PC looks into the repo first; then the message comes back here.
                 return text, "done", "", route, reply.usage, passed
         except ProviderRateLimited as exc:
             limiter.rate_limited(pid, exc.retry_after)

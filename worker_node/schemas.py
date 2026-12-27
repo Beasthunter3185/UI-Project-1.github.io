@@ -56,3 +56,5 @@ class HardwareProfile(BaseModel):
     tools: list[dict] = Field(default_factory=list)  # What is installed (tools.ToolServer.public).
     repo_listing: bool = True  # Tells the coordinator that this version can list file names.
     repo_merge: bool = True  # And that it can merge finished parts (merging.py).
+    repo_look: bool = True  # And look into a repo for a planning model (planning_looks.py).
+    context_tokens: int | None = None  # WORKER_CONTEXT_TOKENS: how long a planning prompt may be.

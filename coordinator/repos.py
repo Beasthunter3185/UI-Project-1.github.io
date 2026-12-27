@@ -19,11 +19,13 @@ from .providers import ProviderConflict
 # A repo task goes only to a worker that has the folder, and a run stays on one PC because its
 # branches exist only there.
 # A repo task without a run asks for file names, which only newer workers can do.
+CAN_LOOK = ("(json_extract(n.hardware, '$.repo_look') = 1 OR NOT EXISTS "  # repo_looks.py
+            "(SELECT 1 FROM repo_looks k WHERE k.task_id = t.task_id))")
 CLAIMABLE = ("(t.repo_id IS NULL OR EXISTS (SELECT 1 FROM repos rp JOIN json_each(?) have "
              "ON have.value = rp.root_path COLLATE BINARY JOIN nodes n ON n.node_id = ? "
              "WHERE rp.repo_id = t.repo_id AND IFNULL(r.repo_node_id, n.node_id) = ? "
              "AND (t.run_id IS NOT NULL OR json_extract(n.hardware, '$.repo_listing') = 1) "
-             f"AND {combine.CAN_MERGE}))")
+             f"AND {combine.CAN_MERGE} AND {CAN_LOOK}))")
 
 
 def row(conn, repo_id: str):

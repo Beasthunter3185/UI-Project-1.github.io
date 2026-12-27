@@ -99,7 +99,8 @@ def work(app, tmp_path, runner, node="pc", during=None, allow=True):
         if claim.task is not None:
             job = jobs.add(claim.lease.lease_id, claim.task.task_id, time.monotonic())
             job.runner_task = asyncio.create_task(
-                executor.run(job, claim.task, claim.review_input, claim.repo))
+                executor.run(job, claim.task, claim.review_input, claim.repo, claim.schematic_reply,
+                             claim.listing, claim.look))
             if during:
                 await during(jobs, job)
             await asyncio.wait([job.runner_task])

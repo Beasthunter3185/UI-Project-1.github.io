@@ -5,7 +5,7 @@ import json
 import logging
 from datetime import datetime, timezone
 
-from . import artifacts, db, overrides, run_story
+from . import artifacts, closing_report, db, overrides, run_story
 
 log = logging.getLogger(__name__)
 
@@ -47,7 +47,15 @@ def _story(conn, run_id: str) -> list[str]:
                                [[_time(s.at), s.who, s.what, marks[s.tone]] for s in story.steps])]
 
 
-def render_summary(conn, run) -> str:
+def _closing(conn, root, run_id: str) -> list[str]:
+    report = closing_report.write(conn, root, run_id) if root else None
+    lines = ["", "## Closing report"] if report else []
+    for section in report.sections if report else []:
+        lines += ["", f"### {section.title}", "", *(f"- {_cell(line)}" for line in section.lines)]
+    return lines
+
+
+def render_summary(conn, run, root=None) -> str:
     run_id = run["run_id"]
     tasks = db.task_rows_for_run(conn, run_id)
     history = [json.loads(row["data"]) for row in conn.execute(
@@ -59,7 +67,7 @@ def render_summary(conn, run) -> str:
     fields += [("created", _time(run["created_at"])), ("updated", _time(run["updated_at"]))]
     lines = [f"# {_cell(run['topic'])}", "",
              *_table(["Field", "Value"], [list(f) for f in fields]),
-             "", "## Run story", "", *_story(conn, run_id),
+             *_closing(conn, root, run_id), "", "## Run story", "", *_story(conn, run_id),
              "", "## Tasks", "",
              *_table(["Task", "Role", "Topic", "Status", "Verdict", "Attempts", "Failures", "Backend",
                       "Model"],
@@ -106,7 +114,7 @@ def flush(database: db.Database, root) -> None:
                 artifacts.write_atomic(directory / "status.json",
                                        json.dumps(status, indent=2).encode())
                 artifacts.write_atomic(directory / "summary.md",
-                                       render_summary(conn, run).encode())
+                                       render_summary(conn, run, root).encode())
                 conn.execute("UPDATE runs SET reported_at = updated_at WHERE run_id = ?",
                              (run_id,))
         except (OSError, ValueError):

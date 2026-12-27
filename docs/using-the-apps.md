@@ -24,9 +24,12 @@ their window again; Agent Command Center opens the dashboard.
    dashboard, tab **Nodes**, and press **Turn compute on**.
 2. Open **Agent Command Center**. In **Build**, say what you want built. **Start now** starts a small task;
    **Plan it first** makes a plan, which you approve in **Alerts**. Confirm with your passkey when asked.
-3. To publish, open **Agent Publisher**, paste the GitHub token unless it is remembered, and press
+3. When it is finished, read the **Closing report** in **DAG & Loops**, above all "Not tested". If something is wrong, open **Something is
+   wrong with it** there, say what, and press **Start the fix**.
+   Unsure what is going on? Ask in **Ask**, for example "Why did my last run stop?". Nothing happens without your press.
+4. To publish, open **Agent Publisher**, paste the GitHub token unless it is remembered, and press
    **Start**. Then use **Settings > GitHub** in the dashboard.
-4. When you are done, close Agent Publisher. The worker may keep running.
+5. When you are done, close Agent Publisher. The worker may keep running.
 
 ## After a restart of the PC
 

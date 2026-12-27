@@ -172,6 +172,15 @@ class ListingJob(BaseModel):
 
     root_path: FolderName
     ref: BranchName
+    rules: bool = False  # Also read AGENTS.md. Older workers ignore this.
+
+
+class LookJob(BaseModel):
+    """What a planning model wants to see in a repo (repo_looks.py)."""
+
+    root_path: FolderName
+    ref: BranchName
+    requests: list[tuple[Literal["READ", "SEARCH", "LIST"], Annotated[str, Field(max_length=200)]]] = Field(max_length=5)
 
 
 class ClaimResponse(BaseModel):
@@ -181,6 +190,7 @@ class ClaimResponse(BaseModel):
     repo: RepoAssignment | None = None  # Set when the task changes files in a repo.
     schematic_reply: bool = False  # The answer goes to /tasks/{id}/reply.
     listing: ListingJob | None = None  # The answer goes to /tasks/{id}/listing.
+    look: LookJob | None = None  # The answer goes to /tasks/{id}/look.
 
 
 class LeaseProof(Request):
@@ -227,6 +237,11 @@ class ListingReport(LeaseProof):
     sha: FullSha
     paths: list[Annotated[str, Field(max_length=200)]] = Field(max_length=5000)
     total: int = Field(ge=0)
+    rules: str = Field(default="", max_length=6000)  # AGENTS.md, only if the job asked for it.
+
+
+class LookReport(LeaseProof):
+    results: str = Field(max_length=200_000)
 
 
 class FailRequest(LeaseProof):

@@ -157,7 +157,7 @@ Bitbucket): nothing clones, fetches or pushes.
 - `max_rounds` is a number of attempts. It caps `max_retries` (the lower limit wins) and shares its
   `failures` counter. `unblock` with `add_retries` raises both.
 - Developer tasks run on a local worker only (422 otherwise). A cloud reviewer is a 422 unless
-  the repo has `allow_cloud_review`, because reviewing sends the diff to that provider.
+  the repo has `allow_cloud_review`, because reviewing sends the diff to that provider. The same switch lets a cloud planner read files and AGENTS.md (`docs/assistant.md`).
 - One task that changes files per sub-loop (409). At most one `depends_on` per sub-loop (409): nothing
   merges branches. A dependent sub-loop starts from the verified commit of the one before.
 

@@ -56,6 +56,8 @@ def _free(conn, task) -> bool:
     """Untie a run from its lost PC if another PC is there and nothing was finished yet."""
     if not task["repo_node_id"] or not _ready(conn, task["role"], task["repo_node_id"], other=True):
         return False
+    if conn.execute("SELECT 1 FROM runs WHERE run_id = ? AND fix_of IS NOT NULL", (task["run_id"],)).fetchone():
+        return False  # It starts from a commit that only this PC has.
     if conn.execute("SELECT 1 FROM tasks WHERE run_id = ? AND repo_id IS NOT NULL "
                     "AND status IN ('done', 'leased')", (task["run_id"],)).fetchone():
         return False

@@ -9,7 +9,7 @@ import time
 
 from pydantic import BaseModel
 
-from . import actions, db, model_check, node_store, providers, run_story, schematics, sources
+from . import actions, closing_report, db, model_check, node_store, providers, run_story, schematics, sources
 from .assistant_commands import ALL
 
 MAX_RUNS, MAX_STEPS = 15, 14
@@ -79,20 +79,22 @@ def _list_runs(conn, app, state: str) -> Found:
     return Found(lines=[_run_line(r, names) for r in _runs(conn, where)] or [Line(text="No runs.")])
 
 
-def _story(conn, run, steps: int) -> Found:
+def _story(conn, app, run, steps: int) -> Found:
     story, repo, head = run_story.tell(conn, run["run_id"]), run["repo_id"], _run_line(run, _repo_names(conn))
     texts = [story.headline, *([f"Next: {story.next_step}"] if story.next_step else [])]
     texts += [f"Open: {i.detail}" for i in actions.list_items(conn, run_id=run["run_id"]) if i.detail]
     texts += [f"- {ago(s.at)}, {s.who}: {s.what}" for s in story.steps[-steps:]]
+    report = closing_report.write(conn, app.state.runs_root, run["run_id"])
+    texts += [f"{s.title}: {'; '.join(s.lines[:8])}" for s in report.sections] if report else []
     return Found(lines=[head, *(Line(text=t, repo=repo) for t in texts)], about=repo)
 
 
 def _show_run(conn, app, run: str) -> Found:
-    return _story(conn, run_of(conn, run), MAX_STEPS)
+    return _story(conn, app, run_of(conn, run), MAX_STEPS)
 
 
 def _why_stopped(conn, app, run: str | None = None) -> Found:
-    return _story(conn, run_of(conn, run, blocked=True), 6)
+    return _story(conn, app, run_of(conn, run, blocked=True), 6)
 
 
 def _needs_you(conn, app) -> Found:

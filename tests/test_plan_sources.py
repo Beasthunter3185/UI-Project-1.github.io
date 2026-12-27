@@ -139,7 +139,7 @@ def test_only_a_worker_that_can_list_gets_the_task(env):
     worker_on(client)
     assert claim(client)["task"] is None  # It does not have the folder.
     held = client.post("/tasks/claim", json=body, headers=WORKER).json()
-    assert held["listing"] == {"root_path": "demo", "ref": "main"} and held["repo"] is None
+    assert held["listing"] == {"root_path": "demo", "ref": "main", "rules": True} and held["repo"] is None
     path = f"/tasks/{held['task']['task_id']}/listing"
     report = {"node_id": "pc", "lease_id": "other", "sha": "a" * 40, "paths": ["a.py", "../x", ".git/config"], "total": 3}
     assert client.post(path, json=report, headers=WORKER).status_code == 409  # Needs the live lease.
@@ -160,7 +160,7 @@ def test_names_fill_only_spare_room(env):
     message = {"session_id": sid, "message_id": 0, "mode": "chat", "base_version": 0}
     with app.state.db.transaction() as conn:
         prompt = schematic_prompt.build(conn, message, {}, 8000)
-        tight = schematic_prompt.build(conn, message, {}, 1300)
+        tight = schematic_prompt.build(conn, message, {}, 1360)
     assert len(prompt) <= 8000 and "module_399.py\npkg" in prompt and "more)" in prompt  # The one named comes first.
     assert "Files in demo" not in tight and tight.count("x") > 500
 

@@ -305,6 +305,18 @@ they are, and Start now still never touches a repo's `main`. `docs/using-the-app
 **Try it:** on the phone, start a small task and a plan without opening Settings.
 
 ## Step 9. Assistant chat with fixed commands
+**Built** on branch `step-9-assistant` (9a to 9d, schema v27: three new tables, two new columns). How it works: `docs/assistant.md`.
+Update the worker PCs: older ones still work, but the planner cannot look into a repo there and AGENTS.md is not read.
+- **Every command that does something is a card**, also "draft a plan" and "copy a plan": those two also need your press.
+- An extra look was added: `list_plans`. And `fix_run` as a card.
+- An answer from a cloud model does not use the planner slot. If all models are at their limit, the answer fails and says why.
+- Malformed commands are counted, to decide later whether a small helper model is worth it.
+- New switch under **Settings > GitHub**: "Cloud models may read this repo's code". Until now this could only be set through the API,
+  so Mixed and Fast could not be chosen for a repo in the dashboard.
+- The planner looks into the repo only in a plan with one repo. No model adds "what you should try" to the closing report.
+
+The plan it was built from:
+
 **Why:** say what you want in your own words, and let the system find the right action.
 
 **How it works:** a model (free cloud, or your PC) answers in text and may add one command from a fixed list, as fields:

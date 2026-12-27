@@ -10,7 +10,20 @@
   // What an edit is based on, against what the server has now.
   const outdated = (edit, latest) => edit.dirty && edit.base !== latest;
 
-  const pure = { lines, ids, blank, starter, newPart, rename, outdated };
+  // Taking an answer writes it into every part, because that is what the agents are told and what you approve.
+  const NOTES = 20, NOTE = 300;  // The coordinator's limits (loop_schema.Brief).
+  function take(plan, questions) {
+    for (const q of questions) {
+      const line = `Decided: ${q} ${plan.suggested_answers[q]}`.slice(0, NOTE);
+      if (plan.parts.some((p) => p.invariants.length >= NOTES)) return `A part already has ${NOTES} lines under "Must stay true", so "${q}" is still open.`;
+      for (const p of plan.parts) p.invariants.push(line);
+      plan.open_questions = plan.open_questions.filter((x) => x !== q);
+      delete plan.suggested_answers[q];
+    }
+    return "";
+  }
+
+  const pure = { take, lines, ids, blank, starter, newPart, rename, outdated };
   if (typeof module !== "undefined" && module.exports) { module.exports = pure; return; }
 
   // --- page ---------------------------------------------------------------------
@@ -26,6 +39,7 @@
     wide.append(field("Summary", plan.summary, (v) => { plan.summary = v; }, 2, 2000));
     const last = el("div", null, "fields wide");
     last.append(field("Open questions, one per line. Remove the ones that are settled.", plan.open_questions.join("\n"), (v) => { plan.open_questions = lines(v); }, 2));
+    last.append(...suggestions(plan));
     const add = button("Add a part", () => { plan.parts.push(newPart(plan.parts, ModelLists.defaults(repo))); touched(); draw(); });
     add.disabled = plan.parts.length >= Parts.MAX;
     const save = el("div", null, "row"), discard = button("Discard changes", () => { forget(); draw(); });
@@ -38,6 +52,23 @@
     box.append(el("div", "", "err"), wide, ...plan.parts.map((p) => Parts.card(p, form())), ...Parts.undoLine(form()), last, acceptRow, save);
     box.firstChild.id = "draftNote";
     sync();
+  }
+
+  function suggestions(plan) {
+    const open = plan.open_questions.filter((q) => (plan.suggested_answers || {})[q]);
+    if (!open.length || !plan.parts.length) return [];
+    const box = el("div", null, "card");
+    const doIt = (list) => { const full = take(plan, list); touched(); draw(); if (full) $("planSuggested").querySelector(".err").textContent = full; };
+    box.id = "planSuggested";
+    box.append(el("b", "Suggested answers"));
+    for (const q of open) {
+      const line = el("div", null, "row");
+      line.append(el("span", `${q} ${plan.suggested_answers[q]}`), button("Take it", () => doIt([q])));
+      box.append(line);
+    }
+    if (open.length > 1) box.append(button("Take all of them", () => doIt(open)));
+    box.append(el("small", "Taking an answer adds it to \"Must stay true\" of every part, so the agents are told. You can edit it there.", "muted"), el("p", "", "err"));
+    return [box];
   }
 
   // Buttons and notes only, so typing never redraws the form.

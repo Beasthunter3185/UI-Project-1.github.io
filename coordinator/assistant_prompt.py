@@ -73,7 +73,7 @@ def _chat(conn, rows, cloud: bool) -> tuple[str, set[str]]:
 
 def build(conn, message, cloud: bool) -> tuple[str, set[str]]:
     """The prompt, and every repo it says something about."""
-    limit = prompt_budget.CLOUD_LIMIT if cloud else prompt_budget.LOCAL_LIMIT
+    limit = prompt_budget.CLOUD_LIMIT if cloud else prompt_budget.local_limit(conn)
     rows = conn.execute("SELECT * FROM assistant_messages WHERE chat_id = ? AND message_id < ? AND status = 'done' "
                         "ORDER BY message_id DESC LIMIT 40", (message["chat_id"], message["message_id"])).fetchall()
     chat, seen = _chat(conn, rows[::-1], cloud)

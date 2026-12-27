@@ -79,6 +79,11 @@ class RemoveRun(_Command):
     run: RunRef
 
 
+class FixRun(_Command):
+    run: RunRef
+    text: Text
+
+
 CARDS: dict[str, tuple[type[_Command], str]] = {
     "draft_plan": (DraftPlan, '{"command": "draft_plan", "text": "what to build", "repo": "name"}  for bigger work; leave repo out if there is none'),
     "copy_plan": (CopyPlan, '{"command": "copy_plan", "plan": "1a2b3c4d"}'),
@@ -86,6 +91,7 @@ CARDS: dict[str, tuple[type[_Command], str]] = {
     "start_run": (FillRun, '{"command": "start_run", "text": "one small task", "repo": "name"}'),
     "stop_pc_work": (StopPcWork, '{"command": "stop_pc_work"}  turns compute off on every PC'),
     "unblock": (Unblock, '{"command": "unblock", "run": "2c99156a", "note": "advice for the next try", "add_retries": 1}'),
+    "fix_run": (FixRun, '{"command": "fix_run", "run": "2c99156a", "text": "what is wrong"}  a new run that corrects a finished one'),
     "remove_run": (RemoveRun, '{"command": "remove_run", "run": "2c99156a"}  stops and hides a run; it can be restored'),
 }
 ALL = {**LOOKS, **CARDS}

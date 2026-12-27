@@ -5,10 +5,11 @@ Functions take a connection inside Database.transaction().
 
 import json
 
-from . import app_config, model_options, prompt_budget, providers, repo_listing, schematics, sources
+from . import (app_config, model_options, project_rules, prompt_budget, providers, repo_listing, repo_looks, schematics,
+               sources)
 
-RULES = ("You help plan a software task before anyone starts it. You cannot see the code or run "
-         "anything, so say what you assume instead of inventing file contents.")
+RULES = ("You help plan a software task before anyone starts it. You cannot run anything, and you know only the "
+         "code that is shown here, so say what you assume instead of inventing file contents.")
 ASK = {
     "chat": "Reply to the last message. Be brief and concrete, and ask what you need to know.",
     "critique": ("Argue against the current draft: missing parts, wrong order, unsafe "
@@ -18,7 +19,7 @@ ASK = {
         '{"summary": "...", "parts": [{"id": "lower-case-id", "goal": "...", '
         '"files": ["relative/path.py"], "invariants": ["..."], "risks": ["..."], '
         '"checks": ["pytest"], "depends_on": [], '
-        '"roles": ["developer", "tester", "contrarian"]}], "open_questions": ["..."]}\n'
+        '"roles": ["developer", "tester", "contrarian"]}], "open_questions": [{"question": "...", "suggested": "the answer you would take"}]}\n'
         "1 to 20 parts. Keep each part small: one purpose, few files, reviewable in one go. checks may only hold: " + ", ".join(app_config.CHECK_NAMES) + ". "
         "depends_on holds ids of other parts. In a repo, all parts are merged and checked together at the end."),
 }
@@ -63,7 +64,8 @@ def _files(conn, found: list, about: str, room: int) -> str:
     return "".join(f"{text}\n\n" for text in texts if text)
 
 
-def build(conn, message, options: dict, limit: int, chat_limit: int | None = None) -> str:
+def build(conn, message, options: dict, limit: int, chat_limit: int | None = None,
+          cloud: bool = False) -> str:
     """Raises ProviderConflict, so the next list entry is tried, if the plan does not fit."""
     session, found = schematics.get(conn, message["session_id"]), sources.rows(conn, message["session_id"])
     # A plan a model wrote is in the draft already; repeating it would push out real messages.
@@ -74,7 +76,13 @@ def build(conn, message, options: dict, limit: int, chat_limit: int | None = Non
     plan = json.dumps(saved.draft.model_dump(mode="json", exclude={"parts": {
         "__all__": {"role_models"}}}), separators=(",", ":"), ensure_ascii=False) if saved else "none yet"
     before = f"{RULES}\n\nTask: {session.title}\n\nCurrent draft: {plan}\n\n"
+    if repo_looks.may_read(found, cloud):  # AGENTS.md is contents, so the names' permission is not enough.
+        for r in found:
+            listed = repo_listing.names(conn, r["repo_id"], repo_listing.ref_of(r))
+            before += project_rules.section(listed["rules"]).lstrip() + "\n\n" if listed and listed["rules"] else ""
     after = f"\n\n{_ask(message['mode'], found, options)}"
+    room = limit - len(before) - len(after) - min(len(chat), prompt_budget.MIN_CHAT) - len(repo_looks.OFFER) - 200
+    after = repo_looks.text(conn, message, found, cloud, room) + after
     # Names are a help, not a must: they only take room the plan and the newest chat leave.
     spare = limit - len(before) - len(after) - min(len(chat), prompt_budget.MIN_CHAT) - 20
     names = _files(conn, found, chat + plan, min(limit // NAMES_SHARE, spare))

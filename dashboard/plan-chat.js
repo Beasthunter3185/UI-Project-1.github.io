@@ -32,7 +32,9 @@
     const out = { who: m.role === "user" ? "You" : m.mode === "critique" ? "Critic" : "Planner",
                   text: m.content, folded: false, state: m.status, notes: [] };
     if (m.role === "user") return out;
-    if (m.status === "pending") out.text = DOING[m.mode] + "...";
+    const looked = m.looked || [];
+    if (m.status === "pending") out.text = (looked.length ? "Looked into the repo. " : "") + DOING[m.mode] + "...";
+    if (looked.length) out.notes.push("Looked at: " + looked.join(", "));
     if (m.draft_version) { out.text = "Wrote version " + m.draft_version + " of the plan."; out.folded = true; }
     else if (m.status === "failed" && m.content) out.folded = true;
     if (m.status === "failed") out.text = "No answer: " + (m.reason || "unknown reason");

@@ -135,12 +135,14 @@ class Lookups:
     def look(self, tree, wanted: list[tuple[str, str]], outside: dict | None = None) -> None:
         """outside: the tools' answers, by request."""
         files, out, self.fresh = tree.tracked(), "", set()
+        self._open = (lambda _root, path: tree.text(path)) if hasattr(tree, "text") else _text  # planning_looks.CommitTree.
         for kind, what in wanted:
             if self.repeated((kind, what)):
                 out += f"\n[{kind} {what[:200]}]\nYou asked this before; see above."
                 continue
             found = outside[(kind, what)] if outside and (kind, what) in outside else \
-                {"READ": self._read, "SEARCH": _search, "LIST": _list}[kind](tree.path, files, what)
+                {"READ": self._read, "SEARCH": getattr(tree, "search", None) and (lambda _r, _f, w: tree.search(w)) or _search,
+                 "LIST": _list}[kind](tree.path, files, what)
             if len(found) > self.room:
                 self.fresh.discard(what.removeprefix("./"))
                 found = "Not shown: there is no room left for it."
@@ -161,7 +163,7 @@ class Lookups:
         if path not in files:
             near = [f for f in files if f.lower().endswith(path.lower().rsplit("/", 1)[-1])][:5]
             return "There is no such file." + (f" Did you mean: {', '.join(near)}" if near else "")
-        text = _text(root, path)
+        text = self._open(root, path)
         if text is None:
             return "This is not a text file, or it is too large."
         if len(text) > MAX_FILE:

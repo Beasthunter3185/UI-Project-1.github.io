@@ -56,7 +56,7 @@
         <h2 id="runTitle"></h2>
         <div class="muted"><span id="runInfo"></span> <a id="runJson" class="link" target="_blank" rel="noopener">Open as JSON</a></div>
         <div class="row"><button onclick="removeRuns([App.run])">Remove run</button></div>
-        <h3>What happened</h3><p id="storyHead"></p><details id="storyMore"><summary>Every step</summary><ol id="storyList" class="story"></ol></details>
+        <h3>What happened</h3><p id="storyHead"></p><details id="storyMore"><summary>Every step</summary><ol id="storyList" class="story"></ol></details><div id="closing"></div>
         <h3>Parts</h3>
         <label class="check"><input type="checkbox" id="cmpToggle" onchange="renderTimeline()" /> Compare the final and earlier attempts</label>
         <div id="cmpArea"></div><div id="timeline" class="muted"></div><div id="codeBox"></div>
@@ -170,6 +170,7 @@
           <label>Folder on the PC <input id="ghFolder" maxlength="80" placeholder="practice" /></label>
           <label>Main branch <input id="ghBranch" maxlength="200" value="main" /></label>
         </div>
+        <label class="check"><input type="checkbox" id="ghCloud" /> Cloud models may read this repo's code: the changes they review, files a planner asks for, and AGENTS.md. Without it, only your PCs do.</label>
         <div class="row"><button id="ghSave">Save repo</button><button id="ghCheck" disabled>Check connection</button><button id="ghRemove" disabled>Remove from list</button> <span id="ghMsg" class="muted" role="status"></span></div>
         <h3>Ready to publish</h3>
         <label class="check"><input type="checkbox" id="ghPr" checked /> Also open a draft pull request</label>
@@ -217,7 +218,7 @@
   <script src="/parts.js"></script>
   <script src="/timeline.js"></script>
   <script src="/code-files.js"></script><script src="/save-code.js"></script><script src="/runs.js"></script>
-  <script src="/cleanup.js"></script><script src="/accept-review.js"></script><script src="/story.js"></script><script src="/briefing.js"></script>
+  <script src="/cleanup.js"></script><script src="/accept-review.js"></script><script src="/story.js"></script><script src="/briefing.js"></script><script src="/closing.js"></script>
   <script src="/plan-card.js"></script>
   <script src="/approvals.js"></script>
   <script src="/plan-sources.js"></script>

@@ -153,6 +153,7 @@ class Run(Routing):
     max_rounds: int | None = None
     stop_hook_policy: dict[str, Any] | None = None
     repo_node_id: str | None = None  # The PC that holds the run's branches.
+    fix_of: str | None = None  # The finished run this one corrects (fix_run.py).
     removed_at: float | None = None  # Hidden and stopped (removal.py).
     tools: StoredTools = Field(default_factory=list)  # What was switched on when it was made.
     created_at: float

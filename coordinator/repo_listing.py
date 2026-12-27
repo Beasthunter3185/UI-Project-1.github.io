@@ -1,8 +1,8 @@
-"""File names of a repo at one commit, read by a worker that has the repo.
+"""File names of a repo at one commit, and its AGENTS.md, read by a worker that has the repo.
 
 The request is an ordinary local task without a run or a role, bound to the repo, so claiming,
 leases and the compute switch apply. Only a worker that says it can list files gets it
-(repos.CLAIMABLE); it answers POST /tasks/{id}/listing. Names only: no contents are ever read.
+(repos.CLAIMABLE); it answers POST /tasks/{id}/listing. Of the contents only AGENTS.md is read (project_rules.py).
 Functions take a connection inside Database.transaction().
 """
 
@@ -11,7 +11,7 @@ import time
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from . import leases, repos, runtime_keys
+from . import leases, project_rules, repos, runtime_keys
 from .db import add_event
 from .errors import LeaseError
 from .models import ListingJob, Stage, Task, TaskStatus, Verdict
@@ -56,7 +56,7 @@ def _names(row) -> dict | None:
         return None
     paths = json.loads(row["paths"])
     return {"sha": row["sha"], "paths": paths, "complete": len(paths) == row["total"],
-            "total": row["total"], "finished_at": row["finished_at"]}
+            "total": row["total"], "finished_at": row["finished_at"], "rules": row["rules"]}
 
 
 def names(conn, repo_id: str, ref: str) -> dict | None:
@@ -94,7 +94,7 @@ def _pending(conn, task_id: str):
 def job(conn, task: Task | None) -> ListingJob | None:
     """The claim reply's listing part, if that is what the task is."""
     row = _pending(conn, task.task_id) if task else None
-    return row and ListingJob(root_path=repos.row(conn, row["repo_id"])["root_path"], ref=row["ref"])
+    return row and ListingJob(root_path=repos.row(conn, row["repo_id"])["root_path"], ref=row["ref"], rules=True)
 
 
 def _end(conn, row, status: str, **values) -> None:
@@ -126,14 +126,14 @@ def _usable(path: str) -> bool:
 
 
 def finish(conn, task_id: str, node_id: str, lease_id: str, sha: str, paths: list[str],
-           total: int) -> Task:
+           total: int, rules: str = "") -> Task:
     leases.require_running(conn, task_id, node_id, lease_id)
     row = _pending(conn, task_id)
     if row is None:
         raise LeaseError("this task does not list files")
     kept = sorted({p for p in paths if _usable(p)})
     _end(conn, row, "done", sha=sha, paths=json.dumps(kept), total=max(total, len(kept)),
-         node_id=node_id)
+         node_id=node_id, rules=runtime_keys.redact(project_rules.clip(rules)))
     conn.execute("UPDATE tasks SET stage = ?, verdict = ? WHERE task_id = ?",
                  (Stage.REACH, Verdict.PASS, task_id))
     leases.finish(conn, task_id, TaskStatus.DONE)

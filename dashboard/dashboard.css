@@ -96,7 +96,7 @@ details.step { margin: 6px 0; } .step > summary, .part > summary { display: flex
 .turn .text { white-space: pre-wrap; } .turn details { margin-top: 4px; border: 0; } .turn summary { font-weight: 400; font-size: 12px; }
 a.link { color: var(--hub); cursor: pointer; text-decoration: underline; }
 
-nav { flex: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
+nav { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
 nav button { min-height: 56px; padding: 4px 2px; background: none; border: 0; border-radius: 0; border-top: 2px solid transparent; color: var(--muted); font-size: 12px; line-height: 1.25; }
 nav button[aria-selected=true] { color: var(--ink); font-weight: 600; border-top-color: var(--hub); }
 

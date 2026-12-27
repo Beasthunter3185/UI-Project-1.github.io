@@ -9,7 +9,7 @@ Functions take a connection inside Database.transaction().
 
 import json
 
-from . import hierarchy, leases, schematic_replies, usage
+from . import hierarchy, leases, repo_looks, schematic_replies, sources, usage
 from .db import add_event
 from .errors import LeaseError
 from .models import Stage, Task, TaskStatus, Verdict
@@ -36,7 +36,8 @@ def queue(conn, message, prompt: str, choice: dict, fallbacks: list[dict]) -> No
 
 def _message(conn, task_id: str):
     return conn.execute("SELECT * FROM schematic_messages WHERE task_id = ? "
-                        "AND status = 'pending'", (task_id,)).fetchone()
+                        "AND status = 'pending' AND NOT EXISTS (SELECT 1 FROM repo_looks k WHERE k.task_id = ?)",
+                        (task_id, task_id)).fetchone()
 
 
 def is_reply(conn, task: Task | None) -> bool:
@@ -66,8 +67,9 @@ def failed(conn, task: Task, reason: str) -> bool:
 def sweep(conn) -> None:
     """Move on from replies the PC will not deliver, so a session never waits for ever."""
     leases.expire_stale(conn)
+    repo_looks.sweep(conn)
     for message in conn.execute("SELECT * FROM schematic_messages WHERE status = 'pending' "
-                                "AND task_id IS NOT NULL").fetchall():
+                                "AND task_id IS NOT NULL AND task_id NOT IN (SELECT task_id FROM repo_looks)").fetchall():
         task = leases.get_task(conn, message["task_id"])
         if task.status in (TaskStatus.DONE, TaskStatus.FAILED):
             _give_up(conn, message, task, "the worker sent no reply; it may need an update")
@@ -92,10 +94,13 @@ def reply(conn, task_id: str, node_id: str, lease_id: str, text: str, model: str
     if problem:
         _give_up(conn, message, task, problem)
         return leases.get_task(conn, task_id)
-    schematic_replies.finish(
-        conn, message, text, "done", "",
-        {"provider_id": LOCAL, "model": model, "node_id": node_id}, _spent(conn, task),
-        schematic_replies.tried(message))
+    looked = repo_looks.take(conn, message, text, sources.rows(conn, message["session_id"]), False,
+                             schematic_replies.tried(message))
+    if not looked:
+        schematic_replies.finish(
+            conn, message, text, "done", "",
+            {"provider_id": LOCAL, "model": model, "node_id": node_id}, _spent(conn, task),
+            schematic_replies.tried(message))
     conn.execute("UPDATE tasks SET stage = ?, verdict = ? WHERE task_id = ?",
                  (Stage.REACH, Verdict.PASS, task_id))
     leases.finish(conn, task_id, TaskStatus.DONE)

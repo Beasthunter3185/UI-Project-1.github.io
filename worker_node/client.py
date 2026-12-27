@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from coordinator.artifacts import MAX_ARTIFACT_BYTES
 from coordinator.gate_models import CheckResult, GateOutcome
 from coordinator.loop_schema import ProgressReport, ProgressRequest
-from coordinator.models import (AdvanceRequest, LiveReport, ClaimRequest, ClaimResponse, FailRequest,
+from coordinator.models import (AdvanceRequest, LiveReport, LookReport, ClaimRequest, ClaimResponse, FailRequest,
                                 GateReport, HeartbeatRequest, HeartbeatResponse, ListingReport, Node,
                                 RegisterRequest, ReplyRequest, Stage, Task, UploadLease, UploadLeaseRequest,
                                 Verdict, VerdictRequest)
@@ -179,10 +179,14 @@ class CoordinatorClient:
         return await self._post(f"/tasks/{task_id}/reply", body, Task)
 
     async def listing(self, task_id: str, lease_id: str, sha: str, paths: list[str],
-                      total: int) -> Task:
+                      total: int, rules: str = "") -> Task:
         body = ListingReport(node_id=self.node_id, lease_id=lease_id, sha=sha, paths=paths,
-                             total=total)
+                             total=total, **({"rules": rules} if rules else {}))
         return await self._post(f"/tasks/{task_id}/listing", body, Task)
+
+    async def look(self, task_id: str, lease_id: str, results: str) -> Task:
+        body = LookReport(node_id=self.node_id, lease_id=lease_id, results=results)
+        return await self._post(f"/tasks/{task_id}/look", body, Task)
 
     async def advance(self, task_id: str, lease_id: str, to_stage: Stage) -> Task:
         body = AdvanceRequest(node_id=self.node_id, lease_id=lease_id, to_stage=to_stage)

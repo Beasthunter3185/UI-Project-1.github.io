@@ -4,12 +4,12 @@ import asyncio
 import logging
 import re
 
-from coordinator import file_scope
+from coordinator import file_scope, project_rules
 from coordinator.gate_models import CheckResult, RepoAssignment
 from coordinator.loop_schema import DEFAULT_SUB_LOOP, ProgressReport
 from coordinator.models import Stage, Task
 
-from . import checks, context, edits, merging, notes
+from . import checks, context, edits, merging, notes, planning_looks
 from .paths import UnsafePath, inside
 from .schemas import TaskPayload
 from .worktrees import Worktree
@@ -66,6 +66,7 @@ class RepoTask:
         self.allowed = repo.allowed_files or []  # Empty: no limit.
         self.conflict: merging.Conflict | None = None  # A merge git left open.
         self.changed: list[str] | None = None  # Reported with the check results.
+        self.rules = ""  # AGENTS.md of the commit or branch the run starts from.
 
     def _prepare(self) -> str:
         # A part that builds on several others starts from their merge. Once reported, that is its base.
@@ -81,6 +82,7 @@ class RepoTask:
                 self.conflict = exc
         if first:
             base = self.tree.base_sha = self.tree.head()
+        self.rules = planning_looks.rules(self.tree.main, self.repo.base_ref)
         return base
 
     @property
@@ -148,7 +150,7 @@ class RepoTask:
             about = "\n\nNotes on the sections you build on:" + about
         head = f"{about}\n\nFiles in the repository:\n{listed}{more}"
         # The critique is added after this by build_prompt, so it is counted here too.
-        used = self.payload.prompt + self._open_merge() + FORMAT + self._scope() + head + (self.payload.critique or "")
+        used = self.payload.prompt + project_rules.section(self.rules) + self._open_merge() + FORMAT + self._scope() + head + (self.payload.critique or "")
         out, left = "", context.chars_left(self.context_tokens, used + " " * 200, MAX_CONTEXT)
         for path in sorted(files, key=lambda p: (p not in broken, p not in changed, p not in self.allowed)):
             if path not in changed and path not in self.allowed and path not in known and not named(path):
@@ -174,7 +176,7 @@ class RepoTask:
                 + "\n".join(f"- {name}" for name in self.conflict.files))
 
     async def prompt(self) -> str:
-        return self.payload.prompt + self._open_merge() + FORMAT + self._scope() + await asyncio.to_thread(self._context)
+        return self.payload.prompt + project_rules.section(self.rules) + self._open_merge() + FORMAT + self._scope() + await asyncio.to_thread(self._context)
 
     def _check_scope(self, paths: list[str]) -> None:
         problem = file_scope.problem(paths, self.allowed)
@@ -235,6 +237,7 @@ class RepoTask:
         return (f"Verified change on {branch} at {head[:12]}, based on {self.tree.base_sha[:12]}.\n\n"
                 f"Automatic checks:\n{ran}\n\n"
                 + (f"The developer first looked at: {looked[:1000]}\n\n" if looked else "")
+                + (project_rules.section(self.rules).lstrip() + "\n\n" if self.rules else "")
                 + f"Diff:\n{diff}")
 
     async def close(self) -> None:

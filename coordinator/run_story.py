@@ -153,6 +153,8 @@ class _Teller:
                         "fail" if blocked else "ok")
         if kind == "review.accepted":
             return step("you", f"Accepted the work although the {role} blocked it: {_line(d.get('reason'))}", "warn")
+        if kind == "run.fix":
+            return step("you", f"Started this run to correct run {str(d.get('fixes'))[:8]}")
         if kind == "run.unblocked":
             note = _line(d.get("note"), 120)
             return step("you", "Unblocked the run" + (f": {note}" if note else ""), "info")

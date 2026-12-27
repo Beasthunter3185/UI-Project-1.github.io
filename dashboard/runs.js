@@ -76,6 +76,7 @@ async function renderRuns() {
   $("runJson").href = `/api/runs/${encodeURIComponent(run.run_id)}`;
   if ($("p-dag").hidden) return;  // Outputs are downloaded only while they can be seen.
   await renderStory(run);
+  await Closing.show(run).catch(() => {});  // An older coordinator has no report.
   const signature = JSON.stringify([run.run_id, run.tasks.map((t) => [t.task_id, t.status, t.attempt, t.failures, t.verdict, t.claimed_by]), run.artifacts.map((a) => a.sha256)]);
   await Briefing.show(run, signature).catch(() => {});  // Optional reads: never stops the timeline.
   if (drawn.timeline === signature) return;
