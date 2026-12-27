@@ -81,6 +81,13 @@ class StopHookPolicy(_Strict):
         return self
 
 
+class Merge(BaseModel):
+    """A finished part's verified commit, to be merged by the PC (combine.py)."""
+
+    part: str
+    sha: FullSha
+
+
 class RepoAssignment(BaseModel):
     """What a worker needs to set up a repo task. Sent only in the claim reply."""
 
@@ -91,6 +98,8 @@ class RepoAssignment(BaseModel):
     worktree_path: str  # Relative to the worker's worktrees root.
     policy: StopHookPolicy
     allowed_files: list[str] | None = None  # None: no limit (file_scope.py).
+    merges: list[Merge] = Field(default_factory=list)  # Merged before the work starts.
+    combine: bool = False  # The merge itself is the work: no model unless something is wrong.
     tools: list[str] = Field(default_factory=list)  # Ids it may use, if installed there (tools.py).
 
 

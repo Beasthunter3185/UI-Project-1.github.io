@@ -8,7 +8,7 @@ commit can be asked for. Functions take a connection inside Database.transaction
 import time
 import uuid
 
-from . import db, gates, leases, overrides, removal, repos, runtime_keys
+from . import combine, db, gates, leases, overrides, removal, repos, runtime_keys
 from .errors import LeaseError, NotFound
 from .loop_schema import DEFAULT_SUB_LOOP, ckpt_branch
 from .publish_models import Job, PublisherJob, PublisherResult, ReadyPart, github_name
@@ -19,6 +19,9 @@ EXPIRE_SECONDS = 600
 _READY = """SELECT t.task_id FROM tasks t JOIN runs r USING (run_id)
     WHERE t.repo_id IS NOT NULL AND t.status = 'done' AND t.verdict IN ('PASS', 'WARN')
     AND r.status = 'completed' AND r.removed_at IS NULL
+    AND (IFNULL(json_extract(t.payload, '$.sub_loop_id'), '') = 'combined' OR NOT EXISTS (
+        SELECT 1 FROM tasks c WHERE c.run_id = t.run_id AND c.repo_id IS NOT NULL  -- Its parts are in it.
+        AND json_extract(c.payload, '$.sub_loop_id') = 'combined'))
     AND NOT EXISTS (  -- This commit is already on this GitHub repo. A failed try stays offered.
         SELECT 1 FROM publish_jobs j JOIN repos rp ON rp.repo_id = t.repo_id
         WHERE j.task_id = t.task_id AND j.kind = 'publish' AND j.status = 'done'
@@ -48,6 +51,8 @@ def _part(conn, task_id: str) -> ReadyPart:
     removal.require_present(conn, task.run_id)
     if run["status"] != "completed" or task.status != "done" or not gates.passed(conn, task):
         raise LeaseError("the run must be completed, with its checks passed, before publishing")
+    if not combine.is_combined(task) and repos._work_task(conn, task.run_id, combine.PART):
+        raise LeaseError("this part is in the run's combined branch; publish that one")
     repo = repos.row(conn, task.repo_id)
     head = conn.execute("SELECT head_sha FROM gate_results WHERE task_id = ? AND attempt = ? LIMIT 1",
                         (task_id, task.attempt)).fetchone()["head_sha"]

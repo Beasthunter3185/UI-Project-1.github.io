@@ -189,11 +189,13 @@ def test_results_are_append_only_and_usage_still_needs_the_lease(client, app):
             conn.execute(sql)
 
 
-def test_two_dependencies_are_refused(client):
+def test_two_dependencies_are_merged_and_the_name_combined_is_taken(client):
     run_id = repo_run(client, register(client), auto_fan_out=False)
     subs = [{"sub_loop_id": s, "goal": s, "depends_on": d} for s, d in (("a", []), ("b", []), ("c", ["a", "b"]))]
     schema = {"run_id": run_id, "sub_loops": subs, "requires_approval": True}
-    assert client.post(f"/runs/{run_id}/loop-schema", json=schema, headers=DASH).status_code == 409
+    taken = {**schema, "sub_loops": [{"sub_loop_id": "combined", "goal": "g"}]}
+    assert client.post(f"/runs/{run_id}/loop-schema", json=taken, headers=DASH).status_code == 409
+    assert client.post(f"/runs/{run_id}/loop-schema", json=schema, headers=DASH).status_code == 201
 
 
 def test_v12_database_upgrades_and_keeps_its_rows(tmp_path):

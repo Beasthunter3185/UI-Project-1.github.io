@@ -16,6 +16,8 @@
       return { id: s.sub_loop_id, goal: s.goal, roles: (s.roles || []).join(", "),
                after: (s.depends_on || []).join(", "), lines };
     });
+    if (held.combine) parts.push({ id: "combined", goal: "put all parts together in one branch and run the checks on the whole", after: "all parts",
+      roles: held.combine === "nobody" ? "no reviewer" : held.combine + " reads it", lines: ["Git merges the parts on your PC. The developer model steps in only if they clash or a check fails.", "Only this branch is offered for publishing."] });
     const about = [];
     if (repo) {
       about.push("Repo " + repo.name + ", starting from " + (/^[0-9a-f]{40,}$/.test(repo.base_ref) ? "commit " + repo.base_ref.slice(0, 10) : repo.base_ref));

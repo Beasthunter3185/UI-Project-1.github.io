@@ -17,7 +17,7 @@ from .config import WorkerSettings
 from .jobs import Job, Jobs
 from .outbox import Outbox
 from .paths import repo_folders
-from .repo_task import NotVerified, RepoTask, keep_rejected
+from .repo_task import CannotStart, NotVerified, RepoTask, keep_rejected
 from .review import work_under_review
 from .runner import PromptTooLong, Runner, TransientRunnerError
 from .saved_answers import Answers, key
@@ -127,13 +127,10 @@ class Executor:
         model = self.choose_model(payload)
         work = RepoTask(self.settings.repos_root, task, repo, payload, self.settings.context_tokens)
         response = ""
-        try:
-            await self.client.progress(job.task_id, job.lease_id, await work.prepare())
-            if not payload.critique and task.failures == 0:  # A first try, before anything changes.
-                await baseline.report(work, self.client, job)
-                self.jobs.check(job)
-            await self._advance(job, Stage.RUN)
-            self.outbox.discard(task.task_id)
+
+        async def write() -> tuple[str, str]:
+            """Ask the model and commit its answer. Returns the commit and what it looked at first."""
+            nonlocal response
             prompt = build_prompt(await work.prompt(), payload.critique, False, "")
             # Not the whole prompt: it shows this branch, which the same answer may have changed.
             question = [payload.prompt, payload.critique, work.allowed, work.tree.base_sha]
@@ -156,7 +153,19 @@ class Executor:
                                   "was applied; change fewer files or keep them shorter")
             if not response.strip():
                 raise NotVerified(lookups.why_empty(response))
-            head = await work.write(response)
+            return await work.write(response), looks.summary()
+
+        try:
+            await self.client.progress(job.task_id, job.lease_id, await work.prepare())
+            if not payload.critique and task.failures == 0:  # A first try, before anything changes.
+                await baseline.report(work, self.client, job)
+                self.jobs.check(job)
+            await self._advance(job, Stage.RUN)
+            self.outbox.discard(task.task_id)
+            if work.ready_as_is:
+                head, looked = await work.merged(), ""
+            else:
+                head, looked = await write()
             await self._advance(job, Stage.GOVERN)
             results = await work.verify(head)
             self.jobs.check(job)
@@ -165,13 +174,16 @@ class Executor:
             if not outcome.passed:
                 log.info("task %s: checks failed on attempt %d", task.task_id, outcome.attempt)
                 return  # The coordinator ended this attempt.
-            verified = await work.finish(head, results, looks.summary())
+            verified = await work.finish(head, results, looked)
             # Only now does anything reach the coordinator for a reviewer to read.
             verdict, reason = await self._deliver(job, task, model, payload.prompt, verified,
                                                   Verdict.PASS, "stop_hook checks passed")
             await self.client.verdict(job.task_id, job.lease_id, verdict, reason)
             for stage in (Stage.TRACE, Stage.REACH):
                 await self._advance(job, stage)
+        except CannotStart as exc:
+            self.jobs.check(job)
+            await self.client.verdict(job.task_id, job.lease_id, Verdict.BLOCK, str(exc))
         except NotVerified as exc:
             # Kept on this PC only: it may quote a private repo.
             await asyncio.to_thread(keep_rejected, self.settings.output_dir, task, response)

@@ -51,11 +51,11 @@
   }
 
   // Puts the last removed part back, and "starts after" where it named that part. Later edits stay.
-  function undo(plan, removed, repo) {
+  function undo(plan, removed) {
     const last = removed.pop();
     if (!last) return null;
     last.part.id = freeId(plan.parts, last.part.id);
-    for (const p of last.waiting) if (!repo || !p.depends_on.length) p.depends_on.push(last.part.id);  // In a repo only one.
+    for (const p of last.waiting) p.depends_on.push(last.part.id);
     plan.parts.splice(Math.min(last.at, plan.parts.length), 0, last.part);
     return last.part;
   }
@@ -98,7 +98,7 @@
       part.id = v.trim(); rename(everyone(plan, edit.removed), before, part.id); before = part.id; touched();
     });
     id.lastChild.onchange = draw;  // Shows the new name in the parts that wait for it.
-    fields.append(id, field(repo ? "Starts after (one part)" : "Starts after (part names)", part.depends_on.join(", "), set("depends_on", ids)));
+    fields.append(id, field("Starts after (part names)", part.depends_on.join(", "), set("depends_on", ids)));
     if (session.sources.length > 1) {
       const line = el("label", "Repo"), select = el("select");
       select.append(new Option("choose one", ""), ...session.sources.map((s) => new Option(s.name, s.name)));
@@ -142,7 +142,7 @@
   function undoLine(form) {
     const { edit, repo, touched, draw } = form, last = edit.removed[edit.removed.length - 1];
     if (!last) return [];
-    const line = el("div", null, "row"), back = button("Undo", () => { undo(edit.plan, edit.removed, repo); touched(); draw(); });
+    const line = el("div", null, "row"), back = button("Undo", () => { undo(edit.plan, edit.removed); touched(); draw(); });
     if (edit.plan.parts.length >= MAX) return [];
     line.append(el("span", `Removed ${last.part.id}.`, "muted"), back);
     return [line];

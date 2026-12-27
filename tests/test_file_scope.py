@@ -138,9 +138,20 @@ def test_a_part_with_files_is_scoped_only_in_a_repo_run(client, app, tmp_path, r
         assert reply.is_success, reply.text
         return [t["allowed_files"] for t in detail(client, run_id)["tasks"]]
 
-    assert fan_out(repo_run(client, register(client), auto_fan_out=False)) == [["calc.py"], None]
+    assert fan_out(repo_run(client, register(client), auto_fan_out=False)) == [["calc.py"], None, None]
     plain = client.post("/runs", json={"topic": "r", "auto_fan_out": False}, headers=DASH).json()["run_id"]
     assert fan_out(plain) == [None, None]
+
+
+def test_a_second_attempt_is_not_refused_for_the_workers_own_note(client, app, tmp_path, repo):
+    enable(client)
+    run_id = repo_run(client, register(client), auto_fan_out=False)
+    subs = [{"sub_loop_id": "api", "goal": "fix calc.py", "roles": ["developer"], "brief": {"files": ["calc.py"]}}]
+    assert client.post(f"/runs/{run_id}/loop-schema", headers=DASH, json={
+        "run_id": run_id, "requires_approval": False, "sub_loops": subs}).is_success
+    work(app, tmp_path, Runner(block("calc.py", "def add(a, b):\n    return a * b\n")))
+    work(app, tmp_path, Runner(GOOD))
+    assert detail(client, run_id)["tasks"][0]["status"] == "done"
 
 
 def test_allowed_files_needs_a_repo_task_and_safe_paths(client, repo):

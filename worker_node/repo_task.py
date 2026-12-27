@@ -9,7 +9,7 @@ from coordinator.gate_models import CheckResult, RepoAssignment
 from coordinator.loop_schema import DEFAULT_SUB_LOOP, ProgressReport
 from coordinator.models import Stage, Task
 
-from . import checks, context, edits, notes
+from . import checks, context, edits, merging, notes
 from .paths import UnsafePath, inside
 from .schemas import TaskPayload
 from .worktrees import Worktree
@@ -51,6 +51,10 @@ def keep_rejected(output_dir, task: Task, answer: str) -> None:
         log.warning("task %s: could not keep the refused answer (%s)", task.task_id, exc)
 
 
+class CannotStart(NotVerified):
+    """No attempt could help: the operator has to change the plan."""
+
+
 class RepoTask:
     def __init__(self, repos_root, task: Task, repo: RepoAssignment, payload: TaskPayload,
                  context_tokens: int | None = None):
@@ -60,10 +64,41 @@ class RepoTask:
         self.base_files: list[str] = []
         self.shown: set[str] = set()
         self.allowed = repo.allowed_files or []  # Empty: no limit.
+        self.conflict: merging.Conflict | None = None  # A merge git left open.
         self.changed: list[str] | None = None  # Reported with the check results.
 
+    def _prepare(self) -> str:
+        # A part that builds on several others starts from their merge. Once reported, that is its base.
+        first = bool(self.repo.merges) and not self.repo.combine and not self.repo.base_sha
+        base = self.tree.create(self.repo.merges[0].sha if first else None)
+        if first or self.repo.combine:
+            try:
+                merging.run(self.tree, self.repo.merges)
+            except merging.Conflict as exc:
+                if first:
+                    raise CannotStart(f"cannot start from the parts it depends on: {exc}. Give one of them "
+                                      "the file, or let one start after the other") from None
+                self.conflict = exc
+        if first:
+            base = self.tree.base_sha = self.tree.head()
+        return base
+
+    @property
+    def ready_as_is(self) -> bool:
+        """The parts merged cleanly and nobody has objected yet, so no model is needed."""
+        return self.repo.combine and self.conflict is None and not self.payload.critique
+
+    async def merged(self) -> str:
+        head = await asyncio.to_thread(self.tree.head)
+        self.changed = (await asyncio.to_thread(self._own_files)) if self.allowed else None
+        return head
+
+    def _own_files(self) -> list[str]:
+        """What differs from the base, without the section notes this worker writes itself."""
+        return [f for f in self.tree.staged() if not f.startswith(notes.FOLDER + "/")]
+
     async def prepare(self) -> ProgressReport:
-        base = await asyncio.to_thread(self.tree.create)
+        base = await asyncio.to_thread(self._prepare)
         return ProgressReport(
             run_id=self.task.run_id, sub_loop_id=self.payload.sub_loop_id or DEFAULT_SUB_LOOP,
             attempt=self.task.attempt, last_completed_stage=Stage.ISOLATE,
@@ -78,6 +113,8 @@ class RepoTask:
 
     async def at_base(self) -> bool:
         """True on a first try: the branch still sits on the commit it started from."""
+        if self.repo.merges:
+            return False  # That commit is a merge of this run's own work, not where the run began.
         return await asyncio.to_thread(self.tree.head) == self.tree.base_sha
 
     async def describe_base(self) -> tuple[str, float | None]:
@@ -89,12 +126,16 @@ class RepoTask:
         File contents get only the room the task text, the critique and the list leave in
         the model's context. A file left out can still be asked for (lookups.py)."""
         files, tree = self.tree.tracked(), self.tree
-        self.base_files = tree.tracked(tree.base_sha)
+        # What the parts added counts as existing too, so a repair cannot weaken their new tests.
+        self.base_files = [f for f in tree.tracked("HEAD" if self.repo.combine else tree.base_sha)
+                           if not self.conflict or f not in self.conflict.files]
         sections = [*(self.payload.depends_on or []), self.payload.sub_loop_id]
         noted = [text for s in sections if s and (text := notes.read(tree.path, s))]
         known = {f for text in noted for f in notes.listed(text)}
         asked = f"{self.payload.prompt}\n{self.payload.critique or ''}".lower()
         changed = set(re.findall(r"^\+\+\+ b/(.+?)\t?$", tree.diff("HEAD"), re.M))
+        broken = set(self.conflict.files) if self.conflict else set()
+        changed |= broken
 
         def named(path: str) -> bool:
             return any(re.search(rf"(?<![\w./-]){re.escape(n)}(?![\w-])", asked)
@@ -107,9 +148,9 @@ class RepoTask:
             about = "\n\nNotes on the sections you build on:" + about
         head = f"{about}\n\nFiles in the repository:\n{listed}{more}"
         # The critique is added after this by build_prompt, so it is counted here too.
-        used = self.payload.prompt + FORMAT + self._scope() + head + (self.payload.critique or "")
+        used = self.payload.prompt + self._open_merge() + FORMAT + self._scope() + head + (self.payload.critique or "")
         out, left = "", context.chars_left(self.context_tokens, used + " " * 200, MAX_CONTEXT)
-        for path in sorted(files, key=lambda p: (p not in changed, p not in self.allowed)):
+        for path in sorted(files, key=lambda p: (p not in broken, p not in changed, p not in self.allowed)):
             if path not in changed and path not in self.allowed and path not in known and not named(path):
                 continue
             try:
@@ -124,8 +165,16 @@ class RepoTask:
             out += f"\n\n=== FILE: {path} ===\n{text.rstrip()}\n=== END FILE ==="
         return head + out
 
+    def _open_merge(self) -> str:
+        if self.conflict is None:
+            return ""
+        return (f"\n\nGit could not merge the part {self.conflict.part}. These files hold both versions between "
+                "conflict markers (<<<<<<<, =======, >>>>>>>). Write each of them complete, with the "
+                "changes of both sides working together and no markers left:\n"
+                + "\n".join(f"- {name}" for name in self.conflict.files))
+
     async def prompt(self) -> str:
-        return self.payload.prompt + FORMAT + self._scope() + await asyncio.to_thread(self._context)
+        return self.payload.prompt + self._open_merge() + FORMAT + self._scope() + await asyncio.to_thread(self._context)
 
     def _check_scope(self, paths: list[str]) -> None:
         problem = file_scope.problem(paths, self.allowed)
@@ -140,14 +189,24 @@ class RepoTask:
                         self.repo.policy.allow_test_edits)
         except edits.EditRejected as exc:
             raise NotVerified(f"your change was not applied: {exc}") from None
-        staged = self.tree.staged()
+        if self.conflict:
+            left = merging.still_marked(self.tree.path, self.conflict.files)
+            if left:
+                raise NotVerified(f"{self.conflict}. These still hold conflict markers: {', '.join(left)}")
+            merging.finish(self.tree, self.conflict.part)
+            try:
+                merging.run(self.tree, self.repo.merges)
+            except merging.Conflict as exc:  # The finished merge is kept; the next attempt does this one.
+                raise NotVerified(str(exc)) from None
+        staged = self._own_files()
         self._check_scope(staged)  # What git would really commit, whatever the answer said.
         self.changed = staged if self.allowed else None
         notes.write(self.tree.path, self.payload.sub_loop_id, self.payload.goal or self.task.topic, staged)
+        tip = self.tree.head() if self.repo.combine and not self.conflict else None
         head = self.tree.commit(f"{self.task.topic[:60]} (attempt {self.task.attempt})")
-        if head is None:
+        if head is None or head == tip:
             raise NotVerified("your answer did not change anything")
-        if len(self.tree.diff(head)) > MAX_DIFF:
+        if not self.repo.combine and len(self.tree.diff(head)) > MAX_DIFF:
             raise NotVerified(f"the change is over {MAX_DIFF} characters, too large to review")
         return head
 
@@ -169,6 +228,10 @@ class RepoTask:
         ran = "\n".join(f"- {r.name}: {r.status}, exit code {r.exit_code}, "
                         f"{r.duration_seconds:.1f} s" for r in results)
         diff = await asyncio.to_thread(self.tree.diff, head)
+        if len(diff) > MAX_DIFF:  # Only a combination: each part was read in full before.
+            files = "\n".join(f"- {name}" for name in await asyncio.to_thread(self.tree.staged))
+            diff = (f"[Too long to show whole: the first {MAX_DIFF} of {len(diff)} characters. "
+                    f"All changed files:\n{files}]\n{diff[:MAX_DIFF]}")
         return (f"Verified change on {branch} at {head[:12]}, based on {self.tree.base_sha[:12]}.\n\n"
                 f"Automatic checks:\n{ran}\n\n"
                 + (f"The developer first looked at: {looked[:1000]}\n\n" if looked else "")

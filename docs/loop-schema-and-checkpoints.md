@@ -111,7 +111,7 @@ Handshake: scope -> Loop Schema -> optional `plan_review` gate -> fan-out. Code:
   limits; if any of them differs from what was shown, the answer is 409 and nothing starts. The
   dashboard always sends it. Without a body the check is skipped (older dashboards).
 - In a repo run, two parts that do not depend on each other may not list the same file
-  (`scope_overlap.py`, 409, also when a schematic is frozen): nothing merges their branches. Case is
+  (`scope_overlap.py`, 409, also when a schematic is frozen), because they would clash when they are merged. Case is
   ignored, as on Windows. A part with no file list is only a warning.
 - `POST /action-items/{id}/resolve` on a `schema_needs_approval` item returns 409: an
   approval is decided with approve/reject, never by dismissing the item.
@@ -197,6 +197,20 @@ in the claim reply's `repo`, never in the payload.
 Limits: this is an allowlist, not a sandbox (see `worker_node/README.md`). A test added by the model
 can still be a weak one; that is for the reviewers. If the PC holding a run is gone for good, the run
 waits; start a new one.
+
+## Putting the parts together (`combine.py`, `worker_node/merging.py`)
+- Approving a repo plan with two or more parts also creates a last developer task, `sub_loop_id: combined`, that depends on all
+  of them. It exists from the start, so the run cannot be completed without it. The name is reserved in repo plans.
+- The claim reply carries `repo.merges`: the parts' verified commits, in plan order. The PC merges them with git into
+  `wip/<run>/combined`. If all of them merge, no model is asked. The result goes through the same gate as any part.
+- One reviewer (the tester, else the contrarian; nobody if no part has a reviewer) is asked only whether the parts fit together.
+- A conflict, a failing check or the reviewer's `FAIL` goes to the developer model, with the run's normal retry budget. In a
+  conflict it gets the files with git's markers, and an answer that leaves a marker is refused. It may change the parts' listed
+  files (no limit if a part has no list). Tests that the parts added count as existing tests, so it cannot weaken them.
+- A part that depends on several others starts from their merge, made the same way. If that merge conflicts, the run stops and
+  the open item names the part and the files: the plan has to change.
+- Only workers that report `repo_merge` get a task with merges. Update the worker on the PC if such a task stays queued.
+- Publishing offers the combined branch only.
 
 ## Branches
 

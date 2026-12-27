@@ -24,9 +24,9 @@
   function checkProblem(plan, repos, accepted) {
     const bad = saveProblem(plan);
     if (bad) return bad;
-    const homeless = repos > 1 && plan.parts.find((p) => !p.source), many = repos && plan.parts.find((p) => p.depends_on.length > 1);
+    const homeless = repos > 1 && plan.parts.find((p) => !p.source), taken = repos && plan.parts.find((p) => p.id === "combined");
     if (homeless) return `Part ${homeless.id} does not say which repo it is for.`;
-    if (many) return `Part ${many.id} starts after more than one part. In a repo it can follow only one.`;
+    if (taken) return "The name combined is used for the step that puts the parts together. Rename that part.";
     const n = plan.open_questions.length;
     if (n && !accepted) return `${n} open ${n === 1 ? "question is" : "questions are"} left. Answer ${n === 1 ? "it" : "them"} in the plan, or tick that you go ahead without.`;
     return "";

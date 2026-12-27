@@ -87,10 +87,10 @@ def test_the_page_and_the_coordinator_agree(env):
 def test_what_stops_a_check():
     two = plan(part("a"), part("b"), part("c", depends_on=["a", "b"]))
     asks = [(plan(part(), questions=["q"]), 0, False), (plan(part(), questions=["q"]), 0, True), (two, 0, False),
-            (two, 1, False), (plan(part()), 2, False), (plan(part(source="x")), 2, False)]
+            (plan(part("combined")), 1, False), (plan(part()), 2, False), (plan(part(source="x")), 2, False)]
     whys = js("plan-steps.js", f"{json.dumps(asks)}.map((a) => M.checkProblem(...a))")
     assert ["1 open question is left" in whys[0], whys[1], whys[2]] == [True, "", ""]
-    assert "only one" in whys[3] and "which repo" in whys[4] and whys[5] == ""
+    assert "Rename that part" in whys[3] and "which repo" in whys[4] and whys[5] == ""
 
 
 def test_a_new_plan_starts_with_one_part_and_sensible_checks(env):

@@ -1,7 +1,7 @@
 """Finds parts of one repo plan that would change the same file side by side. Pure.
 
-Each sub-loop has its own branch and nothing merges them, so two parallel parts can both pass
-their checks and still conflict when the operator merges. Parts that depend on each other are
+Each sub-loop has its own branch, so two parallel parts can both pass their checks and still
+conflict when they are merged at the end (combine.py). Parts that depend on each other are
 fine: the later one starts from the earlier one's verified commit.
 """
 

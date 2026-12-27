@@ -188,15 +188,15 @@ def test_undo_puts_back_the_part_and_what_waited_for_it():
       M.remove(plan, gone, plan.parts[1]); out.push(show(plan));
       M.remove(plan, gone, plan.parts[0]); out.push(show(plan));
       plan.parts[0].goal = "changed later";
-      M.undo(plan, gone, true); out.push(show(plan));
+      M.undo(plan, gone); out.push(show(plan));
       M.rename(M.everyone(plan, gone), "a", "x"); plan.parts[0].id = "x";
-      M.undo(plan, gone, true); out.push(show(plan), plan.parts[2].goal, M.undo(plan, gone, true));
-      // The name was taken meanwhile, and in a repo c already waits for another part.
+      M.undo(plan, gone); out.push(show(plan), plan.parts[2].goal, M.undo(plan, gone));
+      // The name was taken meanwhile, and c already waits for another part too.
       M.remove(plan, gone, plan.parts[1]); plan.parts.push(part("b")); plan.parts[1].depends_on = ["x"];
-      M.undo(plan, gone, true); out.push(show(plan));
+      M.undo(plan, gone); out.push(show(plan));
       M.move(plan, plan.parts[0], 1); M.move(plan, plan.parts[0], -1); out.push(plan.parts.map((p) => p.id).join());
       return out; })()""")
-    assert out == ["a: c:", "c:", "a: c:", "x: b:x c:b", "changed later", None, "x: b-2:x c:x b:", "b-2,x,c,b"]
+    assert out == ["a: c:", "c:", "a: c:", "x: b:x c:b", "changed later", None, "x: b-2:x c:x+b-2 b:", "b-2,x,c,b"]
 
 
 def test_names_stay_valid():

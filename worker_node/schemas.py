@@ -55,3 +55,4 @@ class HardwareProfile(BaseModel):
     local_models: list[str] = Field(default_factory=list)
     tools: list[dict] = Field(default_factory=list)  # What is installed (tools.ToolServer.public).
     repo_listing: bool = True  # Tells the coordinator that this version can list file names.
+    repo_merge: bool = True  # And that it can merge finished parts (merging.py).

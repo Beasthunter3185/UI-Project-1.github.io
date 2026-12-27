@@ -109,7 +109,7 @@ def test_a_dependent_sub_loop_starts_from_the_verified_commit(client, app, tmp_p
     assert client.post(f"/runs/{run_id}/loop-schema", json=schema, headers=DASH).status_code in (200, 201)
     work(app, tmp_path, Runner(GOOD))
     work(app, tmp_path, Runner(block("docs.md", "Docs.\n")))
-    api, docs = detail(client, run_id)["tasks"]
+    api, docs, _ = detail(client, run_id)["tasks"]
     assert docs["status"] == "done" and docs["base_sha"] == sh(repo, "rev-parse", f"ckpt/{run_id}/api-a1")
     assert api["base_sha"] == sh(repo, "rev-parse", "main")
 

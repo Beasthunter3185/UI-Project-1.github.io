@@ -8,7 +8,7 @@ Functions take a connection inside Database.transaction().
 import hashlib
 import json
 
-from . import db, providers, repo_listing, repos, scope_overlap, tools
+from . import combine, db, providers, repo_listing, repos, scope_overlap, tools
 from .loop_schema import LoopSchema
 from .role_models import LOCAL
 
@@ -20,7 +20,7 @@ def digest(run) -> str | None:
     spec = json.loads(run["spec"])
     if KEY not in spec:
         return None
-    covered = {"schema": spec[KEY]["schema"], "role_models": spec.get("role_models"),
+    covered = {"schema": spec[KEY]["schema"], "combine": spec[KEY].get(combine.KEY, False), "role_models": spec.get("role_models"),
                "take_turns": spec.get("take_turns"),
                "model": spec.get("model"), "provider_id": run["provider_id"],
                "repo_id": run["repo_id"], "base_ref": run["base_ref"],
@@ -68,6 +68,14 @@ def _new_files(conn, run, plan: dict) -> dict[str, list[str]]:
     return {part: files for part, files in new.items() if files}
 
 
+def _combined(held: dict, plan: dict) -> str:
+    """Who reads the combined parts: a role, "nobody", or "" if nothing is combined."""
+    if not held.get(combine.KEY):
+        return ""
+    roles = combine.spec("", LoopSchema(**plan))[0]["chain_roles"]
+    return roles[1] if len(roles) > 1 else "nobody"
+
+
 def facts(conn, run_id: str) -> dict:
     """digest, repo, models, new files and warnings of the plan a run holds; {} if it holds none."""
     run = db.run_row(conn, run_id)
@@ -78,6 +86,7 @@ def facts(conn, run_id: str) -> dict:
     return {"digest": digest(run), "repo": _repo(conn, run),
             "models": {s["sub_loop_id"]: _models(conn, run, spec, s) for s in plan["sub_loops"]},
             "take_turns": spec.get("take_turns", []),
+            "combine": _combined(spec[KEY], plan),
             "new_files": _new_files(conn, run, plan),
             "warnings": scope_overlap.warnings(LoopSchema(**plan).sub_loops)
             if run["repo_id"] else []}

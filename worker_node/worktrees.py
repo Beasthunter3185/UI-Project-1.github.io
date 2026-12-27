@@ -42,15 +42,16 @@ class Worktree:
         self._lock = threading.Lock()
         self._closed = False
 
-    def create(self) -> str:
-        """Check the work branch out in its own folder. Returns the commit it started from."""
+    def create(self, start: str | None = None) -> str:
+        """Check the work branch out in its own folder. Returns the commit it started from.
+        start: used instead of the assignment's base."""
         with self._lock:
             if self._closed:
                 raise GitError("the worktree was already closed")
             parsed = assert_writable(self.branch, self.repo.base_ref)
             if parsed["kind"] != "wip":
                 raise GitError("work happens on a wip/ branch")
-            base = commit_of(self.main, self.repo.base_sha or self.repo.base_ref)
+            base = commit_of(self.main, start or self.repo.base_sha or self.repo.base_ref)
             if base is None:
                 raise GitError(f"base {self.repo.base_sha or self.repo.base_ref} is not in this repo")
             self._remove()  # Left behind if the worker was killed.

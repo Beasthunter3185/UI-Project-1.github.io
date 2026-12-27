@@ -1,7 +1,7 @@
 # Next features
 
 Plans for the four "Next Objectives" in `CLAUDE.md`, checked against the code on 2026-12-26, after step 1 (schema v23).
-**Steps 1 to 5 are built; 6 to 9 are plans.** Each step gets its own branch, so you can try it, debug it and accept it
+**All steps are built.** Each step gets its own branch, so you can try it, debug it and accept it
 before the next one starts.
 
 | Step | Feature | Size | When you have tried it, say |
@@ -13,10 +13,10 @@ before the next one starts.
 | 4a | Plan tab: versions, copy, restore | built | "Step 4a: here is what I found" |
 | 4b | Plan tab: guided steps | built | "Step 4b: here is what I found" |
 | 5 | Test a cloud model before it is used | built | "Step 5: here is what I found" |
-| 6 | Take turns between free models, within their limits | plan, medium | "Start step 6" |
-| 7 | Put the parts of a repo plan together | plan, large | "Start step 7" |
-| 8 | One place to start work: Build | plan, medium | "Start step 8" |
-| 9 | Assistant chat with fixed commands | plan, large | "Start step 9" |
+| 6 | Take turns between free models, within their limits | built | "Step 6: here is what I found" |
+| 7 | Put the parts of a repo plan together | built | "Step 7: here is what I found" |
+| 8 | One place to start work: Build | built | "Step 8: here is what I found" |
+| 9 | Assistant chat with fixed commands | built | "Step 9: here is what I found" |
 
 Tried by the operator on 2026-12-26 and 27 and working: steps 1, 3, 4a, 4b. Step 2 is still to try.
 
@@ -29,9 +29,12 @@ Every step was built with its default. To change one, say so when you report on 
 | "Needs you" and "Closed" about the same thing | one line | two lines |
 | Unsaved plan edits | survive a reload, gone when the tab closes | stay on that device until saved |
 | A cloud model that was never tried | a warning when it is saved as a reviewer | refuse it |
+| A provider's day | the last 24 hours | since midnight UTC |
+| Taking turns | tester and contrarian | the developer of text runs too |
+| Putting the parts together | every repo plan with two or more parts | a tick box per plan |
 | Checking and handing off a plan | two buttons | one button that stops only at a warning |
 
-Each branch holds the steps before it, so `step-5-model-check` has everything. A problem in an early step is fixed on that
+Each branch holds the steps before it, so `step-9-assistant` has everything. A problem in an early step is fixed on that
 step's branch and then carried into the later ones.
 
 ## How each step goes
@@ -172,6 +175,16 @@ The database goes to v25 (one new table). Copy `state.db` first all the same. Go
 ignores the new table.
 
 ## Step 6. Take turns between free models, within their limits
+**Built** on branch `step-6-take-turns` (6a and 6b, schema v26: one new table, three new columns). How it works:
+`docs/schematics-and-model-lists.md`, "The day's allowance and taking turns".
+- **Different from the plan:** if no model has room for a long review, it is sent whole all the same and the run's story says so.
+  A run that waits for a model that will never come would be worse.
+
+**Try it:** set 5 requests a day on one provider and tick **Take turns** for the tester: the runs carry on with the other one,
+and Nodes & Tok/s shows the first as used up.
+
+The plan it was built from:
+
 **Why:** a list always starts at the top, so the first provider carries everything until it refuses. Only requests per
 minute are counted, in memory; the day's allowance is not known at all.
 
@@ -211,6 +224,15 @@ turns must go through the same `hierarchy.check`, never around it.
 retry is lost. Restart the coordinator: the count is still there.
 
 ## Step 7. Put the parts of a repo plan together
+**Built** on branch `step-7-combine` (7a and 7b), on for every repo plan with two or more parts. No database change, but the
+**worker program on the PC must be updated**: an older one is never given the last step, which then stays queued.
+- A repair may touch the files of all parts, not only the two that clash: a failing check does not say which parts caused it.
+- A part that starts after several others that clash cannot be repaired; the run stops and names the files.
+- Fixed on the way: a part with a file list could never pass its second attempt, because the note the worker writes itself was
+  counted as a file outside the list.
+
+The plan it was built from:
+
 **Why:** each part ends on its own branch and nothing merges them. That is also why a part may depend on only one other part
 today (`fanout.submit` refuses more).
 

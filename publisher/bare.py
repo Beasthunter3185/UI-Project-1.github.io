@@ -9,7 +9,7 @@ import os
 import subprocess
 from pathlib import Path
 
-MAX_COMMITS = 50
+MAX_COMMITS = 200  # A run's parts, their attempts and the merges between them.
 AGENT_EMAIL = "agent-worker@localhost"  # worker_node/gitops.py commits under this address.
 _BASE = "refs/github/base"
 _SETTINGS = {

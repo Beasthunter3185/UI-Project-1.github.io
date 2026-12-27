@@ -24,7 +24,9 @@ def test_freeze_checks_questions_version_and_repo_dependencies(env):
     repo = call(client, "POST", "/repos", {"name": "r", "root_path": "r"}, 201)["repo_id"]
     wide = [{"id": i, "goal": "g"} for i in "ab"] + [{"id": "c", "goal": "g", "depends_on": ["a", "b"]}]
     sid = session(client, {"parts": wide}, repo_id=repo)
-    assert "only one" in call(client, "POST", f"/schematics/{sid}/freeze", {"version": 1}, 409)["detail"]
+    call(client, "POST", f"/schematics/{sid}/freeze", {"version": 1}, 200)  # The PC merges a and b first.
+    sid = session(client, {"parts": [{"id": "combined", "goal": "g"}]}, repo_id=repo)
+    assert "rename" in call(client, "POST", f"/schematics/{sid}/freeze", {"version": 1}, 409)["detail"]
 
 
 def frozen(client, plan=PLAN, **extra):

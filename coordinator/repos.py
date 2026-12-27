@@ -8,7 +8,7 @@ import json
 import time
 import uuid
 
-from . import db, tools
+from . import combine, db, tools
 from .app_config import allowed_checks as config_checks
 from .errors import LeaseError, NotFound
 from .gate_models import Repo, RepoAssignment, RepoCreate, RepoUpdate, StopHookPolicy
@@ -22,7 +22,8 @@ from .providers import ProviderConflict
 CLAIMABLE = ("(t.repo_id IS NULL OR EXISTS (SELECT 1 FROM repos rp JOIN json_each(?) have "
              "ON have.value = rp.root_path COLLATE BINARY JOIN nodes n ON n.node_id = ? "
              "WHERE rp.repo_id = t.repo_id AND IFNULL(r.repo_node_id, n.node_id) = ? "
-             "AND (t.run_id IS NOT NULL OR json_extract(n.hardware, '$.repo_listing') = 1)))")
+             "AND (t.run_id IS NOT NULL OR json_extract(n.hardware, '$.repo_listing') = 1) "
+             f"AND {combine.CAN_MERGE}))")
 
 
 def row(conn, repo_id: str):
@@ -113,8 +114,6 @@ def bind_new_task(conn, run_id: str | None, payload: dict, provider_id: str | No
     if review:
         return {}
     sub_loop = _sub_loop(payload)
-    if len(payload.get("depends_on") or []) > 1:
-        raise LeaseError("a repo sub-loop can depend on one other sub-loop; nothing merges yet")
     if _work_task(conn, run_id, sub_loop) is not None:
         raise LeaseError(f"sub-loop {sub_loop} already has a task that changes files")
     return {"allowed_files": allowed_files or None,
@@ -134,15 +133,14 @@ def _start_commit(conn, task) -> str | None:
     if task.base_sha:
         return task.base_sha
     needs = task.payload.get("depends_on") or []
-    if needs:
+    if len(needs) > 1 and not combine.is_combined(task):
+        return None  # Starts from a merge that the PC makes and reports (combine.py).
+    if len(needs) == 1:
         before = _work_task(conn, task.run_id, needs[0])
-        done = before and conn.execute(
-            "SELECT head_sha FROM gate_results WHERE task_id = ? AND attempt = ? LIMIT 1",
-            (before["task_id"], before["attempt"])).fetchone()
-        if not done:
+        if not before:
             raise LeaseError("the sub-loop this one depends on has no verified commit")
-        return done["head_sha"]
-    # Independent sub-loops of one run share a base, even if the base branch moves meanwhile.
+        return combine.verified(conn, before)
+    # Independent sub-loops of one run share a base, and so does their combination, even if the base branch moves meanwhile.
     peer = conn.execute(
         "SELECT base_sha FROM tasks WHERE run_id = ? AND base_sha IS NOT NULL "
         "AND json_extract(payload, '$.depends_on') IS NULL LIMIT 1", (task.run_id,)).fetchone()
@@ -161,7 +159,8 @@ def assignment(conn, task) -> RepoAssignment | None:
         base_sha=_start_commit(conn, task), work_branch=task.work_branch,
         worktree_path=task.worktree_path,
         policy=StopHookPolicy(**json.loads(run["stop_hook_policy"])),
-        allowed_files=task.allowed_files, tools=tools.for_run(run, repo))
+        allowed_files=task.allowed_files, merges=combine.merges(conn, task),
+        combine=combine.is_combined(task), tools=tools.for_run(run, repo))
 
 
 def record_base(conn, task, branch: str, base_sha: str) -> None:

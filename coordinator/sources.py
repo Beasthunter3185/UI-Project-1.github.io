@@ -5,7 +5,7 @@ Functions take a connection inside Database.transaction().
 
 import time
 
-from . import db, fanout, repo_listing, repos, scope_overlap
+from . import combine, db, fanout, repo_listing, repos, scope_overlap
 from .errors import LeaseError, NotFound
 from .schematic_models import Part, Source
 
@@ -90,8 +90,8 @@ def problem(parts: list[Part], found: list) -> str | None:
     if not found:
         return None
     for part in parts:
-        if len(part.depends_on) > 1:
-            return "in a repo a part can depend on only one other; nothing merges their branches yet"
+        if part.id == combine.PART:
+            return f"'{combine.PART}' is the name of the step that puts the parts together; rename this part"
         if any(home[d] != home[part.id] for d in part.depends_on):
             return (f"part {part.id} waits for a part in another repo; approve the runs one after "
                     "the other instead")

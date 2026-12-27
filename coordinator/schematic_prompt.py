@@ -20,7 +20,7 @@ ASK = {
         '"checks": ["pytest"], "depends_on": [], '
         '"roles": ["developer", "tester", "contrarian"]}], "open_questions": ["..."]}\n'
         "1 to 20 parts. Keep each part small: one purpose, few files, reviewable in one go. checks may only hold: " + ", ".join(app_config.CHECK_NAMES) + ". "
-        "depends_on holds ids of other parts, at most one each if the plan is for a repo."),
+        "depends_on holds ids of other parts. In a repo, all parts are merged and checked together at the end."),
 }
 NAMES_SHARE = 4  # File names may take a quarter of the prompt.
 SMALLEST = 200   # Fewer characters than this are not worth a list.

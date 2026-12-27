@@ -116,6 +116,9 @@ def record_verdict(conn, task_id: str, node_id: str, lease_id: str, verdict: Ver
             if verdict == Verdict.FAIL:  # BLOCK is not a used-up retry budget.
                 actions.open_item(conn, Trigger.RETRIES_EXHAUSTED, task.run_id, task_id,
                                   f"{task.role or 'task'} failed after its retries")
+            elif task.repo_id:  # The PC could not start: only a different plan helps.
+                actions.open_item(conn, Trigger.RETRIES_EXHAUSTED, task.run_id, task_id,
+                                  f"{task.role or 'task'}: {runtime_keys.snippet(reason)}")
             elif task.payload.get("review") is True:
                 actions.open_item(conn, Trigger.REVIEW_BLOCKED, task.run_id, task_id,
                                   f"{task.role or 'review'}: {problem or runtime_keys.snippet(reason)}")

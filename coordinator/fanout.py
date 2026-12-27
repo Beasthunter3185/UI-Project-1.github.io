@@ -12,7 +12,7 @@ creates nothing and does not BLOCK the run: a revised schema may be submitted.
 import json
 import time
 
-from . import actions, db, hierarchy, leases, plan_view, scope_overlap
+from . import actions, combine, db, hierarchy, leases, plan_view, scope_overlap
 from .loop_schema import LoopSchema, Trigger
 from .role_models import dump
 
@@ -95,6 +95,10 @@ def _fan_out(conn, run, spec: dict, schema: LoopSchema, master_key: str | None) 
         leases.create_task(conn, task["topic"], payload,
                            run_id=run["run_id"], role="developer", master_key=master_key,
                            allowed_files=files)
+    if spec[KEY].get(combine.KEY):  # Made now, so the run cannot be completed without it.
+        payload, files = combine.spec(run["topic"], schema)
+        leases.create_task(conn, f"{combine.PART}: put {len(schema.sub_loops)} parts together", {**base, **payload},
+                           run_id=run["run_id"], role="developer", master_key=master_key, allowed_files=files)
 
 
 def _decide(conn, run_id: str, spec: dict, new: str) -> None:
@@ -107,9 +111,9 @@ def submit(conn, run_id: str, schema: LoopSchema, master_key: str | None) -> str
     run = _run(conn, run_id)
     if schema.run_id != run_id:
         raise leases.LeaseError("loop schema run_id does not match the run")
-    if run["repo_id"] and any(len(s.depends_on) > 1 for s in schema.sub_loops):
-        raise leases.LeaseError("in a repo run a sub-loop can depend on only one other; "
-                                "nothing merges their branches yet")
+    if run["repo_id"] and any(s.sub_loop_id == combine.PART for s in schema.sub_loops):
+        raise leases.LeaseError(f"'{combine.PART}' is the name of the step that puts the parts together; "
+                                "give this part another name")
     clash = scope_overlap.conflict(schema.sub_loops) if run["repo_id"] else None
     if clash:
         raise leases.LeaseError(clash)
@@ -121,7 +125,7 @@ def submit(conn, run_id: str, schema: LoopSchema, master_key: str | None) -> str
     if db.task_rows_for_run(conn, run_id):
         raise leases.LeaseError("run already has tasks; submit the schema before fan-out")
     spec[KEY] = {"schema": schema.model_dump(mode="json", exclude_none=True), "status": "pending",
-                 "decided_at": None}
+                 "decided_at": None, combine.KEY: combine.wanted(run, schema)}
     spec.setdefault("orchestration", {"chain_reviews": True, "role_routing": {}})
     _save(conn, run_id, spec)
     db.add_event(conn, "loop_schema.submitted", run_id=run_id,
