@@ -17,21 +17,23 @@
     ? "The coordinator needs an update before runs can be removed." : err.message);
 
   async function send(verb, ids) {
-    try { await post("/runs/" + verb, { run_ids: ids }); } catch (err) { alert(explain(err)); }
+    let done = true;
+    try { await post("/runs/" + verb, { run_ids: ids }); } catch (err) { done = false; alert(explain(err)); }
     await refreshAll();
     await loadRemoved();
+    return done;
   }
 
   async function removeRuns(runs) {
-    if (!runs.length || !runs[0] || !confirm(removeQuestion(runs))) return;
+    if (!runs.length || !runs[0] || !confirm(removeQuestion(runs))) return false;
     const ids = runs.map((r) => r.run_id);
     if (ids.includes(App.runId)) { App.pinned = false; App.runId = null; }  // Show the next run instead.
-    await send("remove", ids);
+    return send("remove", ids);
   }
 
   async function removeById(id) {
-    try { await removeRuns([App.blocked.find((r) => r.run_id === id) || await api(`/runs/${encodeURIComponent(id)}`)]); }
-    catch (err) { alert(err.message); }
+    try { return await removeRuns([App.blocked.find((r) => r.run_id === id) || await api(`/runs/${encodeURIComponent(id)}`)]); }
+    catch (err) { alert(err.message); return false; }
   }
 
   function entry(run, label, action) {

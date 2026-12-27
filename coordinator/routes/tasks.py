@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request
 
-from .. import handoff_notes, hierarchy, leases, outcomes, removal, repo_listing, repos, runtime_keys, \
+from .. import assistant, handoff_notes, hierarchy, leases, outcomes, removal, repo_listing, repos, runtime_keys, \
     schematic_local
 from ..models import (AdvanceRequest, ClaimRequest, ClaimResponse, FailRequest, ListingReport,
                       ReplyRequest, Task,
@@ -26,7 +26,7 @@ def claim(body: ClaimRequest, request: Request):
         task, lease = leases.claim(conn, body.node_id, body.repos)
         source = outcomes.review_input(conn, task) if task else None
         repo = repos.assignment(conn, task)
-        reply, listing = schematic_local.is_reply(conn, task), repo_listing.job(conn, task)
+        reply, listing = schematic_local.is_reply(conn, task) or assistant.is_reply(conn, task), repo_listing.job(conn, task)
         if not reply:
             task = handoff_notes.prepare(conn, request.app.state.runs_root, task)
     return ClaimResponse(task=task, lease=lease, review_input=source, repo=repo,
@@ -58,8 +58,8 @@ def fail(task_id: str, body: FailRequest, request: Request):
     with tx(request) as conn:
         leases.require_running(conn, task_id, body.node_id, body.lease_id)
         task, reason = leases.get_task(conn, task_id), runtime_keys.snippet(body.reason)
-        if schematic_local.failed(conn, task, reason) or repo_listing.failed(conn, task, reason) \
-                or hierarchy.step(conn, task, reason):
+        if schematic_local.failed(conn, task, reason) or assistant.failed(conn, task, reason) \
+                or repo_listing.failed(conn, task, reason) or hierarchy.step(conn, task, reason):
             return leases.get_task(conn, task_id)
         return outcomes.record_verdict(conn, task_id, verdict=Verdict.FAIL,
                                        **body.model_dump())
@@ -67,8 +67,10 @@ def fail(task_id: str, body: FailRequest, request: Request):
 
 @router.post("/tasks/{task_id}/reply", response_model=Task, dependencies=WORKER)
 def reply(task_id: str, body: ReplyRequest, request: Request):
-    """The answer to a schematic. Ends the task; it can only add text or a draft version."""
+    """The answer to a schematic or the assistant. Ends the task; it only adds text, a draft or a card."""
     with tx(request) as conn:
+        if assistant.is_reply(conn, leases.get_task(conn, task_id)):
+            return assistant.reply(conn, request.app, task_id, **body.model_dump())
         return schematic_local.reply(conn, task_id, **body.model_dump())
 
 

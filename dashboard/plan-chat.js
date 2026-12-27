@@ -169,17 +169,19 @@
   });
 
   $("buildRepo").onchange = () => { showPrivacy(); Build.show(repos); }; $("planCloud").onchange = showPrivacy;
+  async function create(text, repoId, cloud = false) {
+    const title = Build.title(text), made = await post("/schematics", { title, repo_id: repoId || null, allow_cloud: cloud });
+    await openPlan(made.session_id);
+    if (title !== text) $("planText").value = text;  // Too long for a title: it is the first message, ready to send.
+  }
   $("planCreate").onclick = async () => {
-    const text = $("topic").value.trim(), title = Build.title(text), repo = repoOf($("buildRepo").value);
+    const text = $("topic").value.trim(), repo = repoOf($("buildRepo").value);
     say("buildErr", "");
     if (!text) { say("buildErr", "Say what you want built first."); $("topic").focus(); return; }
     try {
-      const made = await post("/schematics", { title, repo_id: repo ? repo.repo_id : null,
-        allow_cloud: !!repo && !repo.allow_cloud_review && $("planCloud").checked });
+      await create(text, repo && repo.repo_id, !!repo && !repo.allow_cloud_review && $("planCloud").checked);
       $("topic").value = ""; $("planCloud").checked = false;
       showPrivacy();
-      await openPlan(made.session_id);
-      if (title !== text) $("planText").value = text;  // Too long for a title: it is the first message, ready to send.
     } catch (err) { say("buildErr", problem(err)); }
   };
   $("planSend").onclick = () => ask("chat", true);
@@ -189,5 +191,5 @@
   $("planBack").onclick = () => openPlan(null);
   const close = () => { PlanDraft.forget(); openId = session = null; PlanKeep.setOpen(null); };
 
-  Object.assign(root, { PlanChat: { ...pure, act, ask, busy: () => busy, open: openPlan, close }, loadPlan });
+  Object.assign(root, { PlanChat: { ...pure, act, ask, busy: () => busy, open: openPlan, create, close }, loadPlan });
 })(typeof window !== "undefined" ? window : globalThis);

@@ -61,8 +61,8 @@
   async function start() {
     say("");
     let body;
-    try { body = request({ ...form(), models: picker.value() }); } catch (err) { say(err.message); return; }
-    if (body.repo_id && !confirm(`Start on ${repo().name} right away? Your PC runs the checks on code a model wrote. The work stays on its own branch; ${repo().default_branch} is not changed.`)) return;
+    try { body = request({ ...form(), models: picker.value() }); } catch (err) { say(err.message); return false; }
+    if (body.repo_id && !confirm(`Start on ${repo().name} right away? Your PC runs the checks on code a model wrote. The work stays on its own branch; ${repo().default_branch} is not changed.`)) return false;
     $("start").disabled = true;
     try {
       const run = await post("/runs", body);
@@ -70,10 +70,23 @@
       App.pinned = false; App.runId = run.run_id;
       openTab("stage");
       await refreshAll();
+      $("start").disabled = false;
+      return true;
     } catch (err) { say(PlanChat.problem(err)); }
     $("start").disabled = false;
+    return false;
+  }
+
+  // From the assistant's cards (assistant.js). False if the operator keeps what they were writing.
+  async function fill(text, repoId) {
+    openTab("build");
+    await PlanChat.open(null);
+    const now = $("topic").value.trim();
+    if (now && now !== text && !confirm("Replace the text that already stands under Build?")) return false;
+    $("topic").value = text; $("buildRepo").value = repoId; $("buildRepo").onchange();
+    return true;
   }
   $("start").onclick = start;
   for (const id of ["chainReviews", "maxRetries"]) $(id).addEventListener("change", refresh);
-  root.Build = { ...pure, show, repo };
+  root.Build = { ...pure, show, repo, fill, start };
 })(typeof window !== "undefined" ? window : globalThis);

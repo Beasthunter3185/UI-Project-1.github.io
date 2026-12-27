@@ -71,6 +71,12 @@
       </details>
     </div></section>
 
+    <section role="tabpanel" id="p-ask" aria-labelledby="t-ask" hidden><div class="list">
+      <div id="askChat" aria-live="polite"></div>
+      <label>Message <textarea id="askText" rows="2" maxlength="4000"></textarea></label>
+      <div class="row"><button id="askSend" class="primary">Send</button><button id="askNew" hidden>New chat</button><button id="askRemove" hidden>Delete chat</button> <span id="askErr" class="err" role="alert"></span></div>
+      <details id="askOld" hidden><summary>Earlier chats</summary><div id="askList"></div></details>
+    </div></section>
     <section role="tabpanel" id="p-build" aria-labelledby="t-build" hidden><div class="list">
       <div id="planHome">
         <h2 id="buildAsk">What do you want built?</h2>
@@ -184,6 +190,7 @@
     <button role="tab" id="t-stage" aria-controls="p-stage">Stage</button>
     <button role="tab" id="t-nodes" aria-controls="p-nodes">Nodes &amp; Tok/s</button>
     <button role="tab" id="t-dag" aria-controls="p-dag">DAG &amp; Loops</button>
+    <button role="tab" id="t-ask" aria-controls="p-ask">Ask</button>
     <button role="tab" id="t-build" aria-controls="p-build">Build</button>
     <button role="tab" id="t-alerts" aria-controls="p-alerts">Alerts</button>
     <button role="tab" id="t-settings" aria-controls="p-settings">Settings</button>
@@ -217,6 +224,6 @@
   <script src="/plan-parts.js"></script><script src="/plan-keep.js"></script><script src="/plan-versions.js"></script><script src="/plan-draft.js"></script><script src="/plan-steps.js"></script>
   <script src="/plan-chat.js"></script><script src="/plan-library.js"></script>
   <script src="/map-model.js"></script><script src="/map-physics.js"></script><script src="/map-light.js"></script><script src="/map-draw.js"></script><script src="/map-sheet.js"></script><script src="/map-view.js"></script>
-  <script src="/shell.js"></script>
+  <script src="/assistant.js"></script><script src="/shell.js"></script>
 </body>
 </html>

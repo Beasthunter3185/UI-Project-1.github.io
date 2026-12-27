@@ -2,6 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
+Version 27 adds the assistant tables (schema_assistant.sql, new tables only).
 Version 26 adds provider_hours, the daily limits of providers and tasks.tried.
 Version 25 adds model_checks (schema_checks.sql, new table only).
 Version 24 adds schematic_sessions.archived_from (plain ADD COLUMN).
@@ -31,7 +32,8 @@ SOURCES_PATH = Path(__file__).with_name("schema_sources.sql")
 PUBLISH_PATH = Path(__file__).with_name("schema_publish.sql")
 ENROLL_PATH = Path(__file__).with_name("schema_enroll.sql")
 CHECKS_PATH = Path(__file__).with_name("schema_checks.sql")
-SCHEMA_VERSION = 26
+ASSISTANT_PATH = Path(__file__).with_name("schema_assistant.sql")
+SCHEMA_VERSION = 27
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -153,7 +155,7 @@ def _upgrade(conn: sqlite3.Connection) -> None:
         conn.execute("DROP INDEX IF EXISTS idx_actions_open")
         conn.execute("DROP INDEX IF EXISTS idx_actions_status")
     for path in (SCHEMA_PATH, REPOS_PATH, SCHEMATICS_PATH, SOURCES_PATH, PUBLISH_PATH, ENROLL_PATH,
-                 CHECKS_PATH):
+                 CHECKS_PATH, ASSISTANT_PATH):
         for statement in _statements(path.read_text(encoding="utf-8")):
             conn.execute(statement)
     if rebuild:

@@ -11,7 +11,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from . import (artifacts, leases, limits, live, model_catalog, model_check, provider_runner, providers, reassign, reports,
+from . import (artifacts, assistant, leases, limits, live, model_catalog, model_check, provider_runner, providers, reassign, reports,
                routes, runtime_keys, schematic_planner, stream, telemetry)
 from .config import Settings, load_settings
 from .db import DEFAULT_DB_PATH, Database
@@ -51,9 +51,11 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
             app.state.db, app.state.runs_root, app.state.limits))
         runner = asyncio.create_task(provider_runner.loop(app))
         planner = asyncio.create_task(schematic_planner.loop(app))
+        helper = asyncio.create_task(assistant.loop(app))
         yield
         app.state.model_checks.cancel()
         planner.cancel()
+        helper.cancel()
         runner.cancel()
         sweeper.cancel()
         app.state.broker.close()
@@ -67,6 +69,7 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     with app.state.db.transaction() as conn:
         app.state.limits.day.load(conn)
         schematic_planner.fail_interrupted(conn)
+        assistant.fail_interrupted(conn)
     app.state.runs_root = Path(runs_root)
     app.state.broker = stream.Broker(app.state.db)
     app.state.provider_transport = None  # Tests substitute a mock.
@@ -103,7 +106,7 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
 
     @app.exception_handler(RequestValidationError)
     async def invalid(request, exc):
-        if not request.url.path.startswith(("/providers", "/config", "/schematics")):
+        if not request.url.path.startswith(("/providers", "/config", "/schematics", "/assistant")):
             return await request_validation_exception_handler(request, exc)
         # The default reply quotes the input, which could echo an API key back.
         errors = [{k: e[k] for k in ("type", "loc", "msg")} for e in exc.errors()]

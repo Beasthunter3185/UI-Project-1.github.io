@@ -89,7 +89,8 @@ details.step { margin: 6px 0; } .step > summary, .part > summary { display: flex
 .cmp { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 10px; } .cmp > div { min-width: 0; }
 .pill { font-size: 12px; font-weight: 600; } .pill.FAIL, .pill.BLOCK, .failed, .needs_review { color: var(--blocked); } .pill.WARN { color: var(--gated); }
 .fields.wide { grid-template-columns: minmax(0, 1fr); }
-#planChat { max-height: 55vh; overflow-y: auto; margin: 12px 0; }
+#planChat, #askChat { max-height: 55vh; overflow-y: auto; margin: 12px 0; }
+.turn .card { margin: 8px 0 0; } .turn .quote { border-left: 2px solid var(--line); padding-left: 8px; margin: 4px 0 8px; }
 .turn { max-width: 92%; padding: 8px 12px; margin: 8px 0; border: 1px solid var(--line); border-radius: 4px; overflow-wrap: anywhere; }
 .turn.mine { margin-left: auto; background: var(--panel); width: fit-content; } .turn b { font-size: 12px; color: var(--muted); }
 .turn .text { white-space: pre-wrap; } .turn details { margin-top: 4px; border: 0; } .turn summary { font-weight: 400; font-size: 12px; }

@@ -4,7 +4,8 @@
   const MAX = 5, LOCAL = "ollama";
   const ROLES = { developer: ["Developer", "None: your PC's default model writes."], tester: ["Tester", "None: your PC reviews."],
     contrarian: ["Contrarian", "None: your PC reviews."], planner: ["Planner", "None: models cannot answer in a plan yet. You can still write plans yourself."],
-    critic: ["Critic", "None: the planner's models are used."] };
+    critic: ["Critic", "None: the planner's models are used."],
+    assistant: ["Assistant (Ask tab)", "None: the planner's models are used."] };
 
   // --- pure (tested under node) -------------------------------------------------
   const entry = (c) => (c.model ? { provider_id: c.provider_id, model: c.model } : { provider_id: c.provider_id });
@@ -106,7 +107,7 @@
     Object.assign(lists, structuredClone(found.role_models));
     if (turns) turns = new Set(found.take_turns);
     changed(); draw();
-    say(`${Choices.NAMES[name][1]} ${found.left.length ? `Left out: ${found.left.join(", ")}. ` : ""}Press Save to use this. Planner and Critic stay as they are.`);
+    say(`${Choices.NAMES[name][1]} ${found.left.length ? `Left out: ${found.left.join(", ")}. ` : ""}Press Save to use this. Planner, Critic and Assistant stay as they are.`);
   }
   $("modelChoices").append(...Object.entries(Choices.NAMES).map(([id, [name, about]]) => { const b = button(name, `${name}: ${about}`, () => fillWith(id)); b.title = about; return b; }));
 

@@ -111,7 +111,7 @@ def test_titles_stay_short():
 def test_model_lists_name_what_is_wrong(env):  # noqa: F811
     _, client, _ = env
     a, b = provider(client), provider(client, kind="gemini")
-    none = {r: [] for r in ("developer", "tester", "contrarian", "planner", "critic")}
+    none = {r: [] for r in ("developer", "tester", "contrarian", "planner", "critic", "assistant")}
     problem = lambda **extra: js("model-lists.js", f"M.problem({json.dumps({**none, **extra})})")  # noqa: E731
     assert problem() == "" and "listed twice" in problem(tester=[PC, PC])
     assert "not a model id" in problem(planner=[{**PC, "model": "has space"}])

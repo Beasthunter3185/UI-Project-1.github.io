@@ -41,7 +41,7 @@
 
   async function stopWork() {
     const ids = barModel(App.run, "", App.nodes).stop;
-    if (!confirm(`Turn compute off on ${ids.join(", ")}? Work in progress there stops and goes back in the queue. Cloud calls are not stopped.`)) return;
+    if (!confirm(`Turn compute off on ${ids.join(", ")}? Work in progress there stops and goes back in the queue. Cloud calls are not stopped.`)) return false;
     $("stop").disabled = true;
     const done = await Promise.allSettled(ids.map((id) => post(`/nodes/${encodeURIComponent(id)}/compute`, { enabled: false })));
     const failed = ids.filter((_, i) => done[i].status === "rejected");
@@ -62,7 +62,7 @@
     }
     history.replaceState(null, "", "#" + name);
     scheduleStage();
-    if (App.loaded && (name === "dag" || name === "build" || name === "settings" || name === "nodes")) refreshAll();  // Through the queue, so two runs never draw at once.
+    if (App.loaded && (name === "dag" || name === "ask" || name === "build" || name === "settings" || name === "nodes")) refreshAll();  // Through the queue, so two runs never draw at once.
   }
 
   // Form selects are rebuilt only when the provider list really changed, not on every poll.
@@ -99,6 +99,7 @@
     renderStage(); renderBar(); renderNodes();
     if (App.staleSince) return;
     renderBlocked();
+    if (!$("p-ask").hidden) loadAsk();
     if (!$("p-build").hidden) loadPlan();
     if (!$("p-settings").hidden) { Settings.load().catch(() => {}); loadGithub(); loadTools(); }
     if (!$("p-nodes").hidden) loadPairing();
@@ -115,7 +116,7 @@
   }
 
   const initMap = () => MapView.initMap();
-  Object.assign(root, { openTab, refreshAll });
+  Object.assign(root, { openTab, refreshAll, stopWork });
 
   tabs.forEach((t, i) => {
     t.onclick = () => openTab(t.id.slice(2));

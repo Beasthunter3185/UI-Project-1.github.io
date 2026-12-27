@@ -1,0 +1,251 @@
+"""Answers the assistant's chat, one step at a time.
+
+A step: ask the first usable model of the `assistant` list (else the planner's list). Its answer is
+text, a looking command, or a card. Ordinary code (assistant_commands.py) decides which; a look is
+run and the message goes back in line for the next step, at most ROUNDS times. A PC entry becomes a
+`planner` task without a run, like a plan reply (schematic_local.py), so workers need no change.
+Cloud answers do not use the planner slot. Nothing here changes a run, a plan, a PC or a setting.
+"""
+
+import asyncio
+import json
+import logging
+import time
+
+from . import (app_config, assistant_commands, assistant_looks, assistant_prompt, hierarchy, leases, providers,
+               runtime_keys, schematic_local, schematic_replies, schematics)
+from .assistant_commands import Malformed
+from .db import add_event
+from .errors import LeaseError
+from .models import Stage, Task, TaskStatus, Verdict
+from .provider_client import ProviderBusy, ProviderRateLimited, ProviderRejected, ProviderUnavailable, complete
+from .role_models import LOCAL, dump
+
+log = logging.getLogger(__name__)
+POLL_SECONDS, ANSWER_LIMIT = 0.5, 20_000
+NO_ANSWER = "I looked these things up, but the model gave no answer. What it found is below."
+
+
+def _models(conn) -> tuple[str, list[dict]]:
+    saved = dump(app_config.load(conn).role_models)
+    role = "assistant" if saved.get("assistant") else "planner"
+    return role, saved.get(role, [])
+
+
+def _check_entry(conn, role: str, choice: dict) -> dict:
+    if choice["provider_id"] == LOCAL:
+        schematic_local.check(conn)
+    route = hierarchy.check(conn, role, choice)
+    if route["provider_id"] and runtime_keys.source(providers.get_row(conn, route["provider_id"])) == "none":
+        raise providers.ProviderConflict("the provider has no API key")
+    return route
+
+
+def require_model(conn) -> None:
+    """Refuse a message at once if nothing could answer it, saying why."""
+    role, choices = _models(conn)
+    if not choices:
+        raise providers.ProviderConflict("no model is set for the assistant: add one under Settings, Models")
+    reasons = []
+    for choice in choices:
+        try:
+            _check_entry(conn, role, choice)
+            return
+        except providers.ProviderConflict as exc:
+            reasons.append(str(exc))
+    raise providers.ProviderConflict("no model of the assistant can be used now: " + "; ".join(dict.fromkeys(reasons)))
+
+
+def _finish(conn, message, status: str, content: str, reason: str = "", route: dict | None = None, spent=None, **more) -> None:
+    route = route or {}
+    values = {"status": status, "content": schematics.scrub(content)[:ANSWER_LIMIT], "reason": runtime_keys.snippet(reason, 300),
+              "provider_id": route.get("provider_id"), "model": route.get("model"), "node_id": route.get("node_id"),
+              "input_tokens": spent and spent.input_tokens, "output_tokens": spent and spent.output_tokens,
+              "finished_at": time.time(), "task_id": None, **more}
+    conn.execute(f"UPDATE assistant_messages SET {', '.join(f'{k} = ?' for k in values)} WHERE message_id = ? "
+                 "AND status = 'pending'", (*values.values(), message["message_id"]))
+
+
+def _again(conn, message, looks: list, malformed: int = 0) -> None:
+    conn.execute("UPDATE assistant_messages SET lookups = ?, malformed = malformed + ?, started_at = NULL, task_id = NULL "
+                 "WHERE message_id = ?", (json.dumps(looks), malformed, message["message_id"]))
+
+
+def take(conn, app, message, text: str, route: dict, spent, seen: set) -> None:
+    """What a model wrote: a look, a card or the answer."""
+    looks = json.loads(message["lookups"])
+    last = len(looks) >= assistant_prompt.ROUNDS
+    try:
+        said, name, fields = assistant_commands.find(text)
+    except Malformed as exc:
+        if last:
+            return _finish(conn, message, "done", NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
+        note = assistant_looks.Line(text=f"That command could not be used: {exc}").model_dump()
+        return _again(conn, message, [*looks, {"command": "?", "fields": {}, "about": None, "lines": [note]}], 1)
+    if name in assistant_commands.LOOKS:
+        if last:
+            return _finish(conn, message, "done", said or NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
+        found = assistant_looks.run(conn, app, name, fields)
+        return _again(conn, message, [*looks, {"command": name, "fields": fields, **found.model_dump()}])
+    card = json.dumps({"command": name, "fields": schematics.scrub(_pinned(conn, name, fields))}) if name else None
+    _finish(conn, message, "done", said, route=route, spent=spent, repos=json.dumps(sorted(seen)), card=card)
+
+
+def _pinned(conn, name: str, fields: dict) -> dict:
+    from .assistant_cards import pin
+    return pin(conn, name, fields)
+
+
+# --- on the PC ------------------------------------------------------------------
+
+def _of_task(conn, task_id: str):
+    return conn.execute("SELECT * FROM assistant_messages WHERE task_id = ? AND status = 'pending'", (task_id,)).fetchone()
+
+
+def is_reply(conn, task: Task | None) -> bool:
+    return task is not None and _of_task(conn, task.task_id) is not None
+
+
+def _hand_to_pc(conn, message, role: str, choice: dict, passed: list[dict]) -> None:
+    _check_entry(conn, role, choice)
+    prompt, seen = assistant_prompt.build(conn, message, cloud=False)
+    payload = {"prompt": prompt, **({"model": choice["model"]} if choice.get("model") else {})}
+    task = leases.create_task(conn, "assistant answer", payload, role=schematic_local.ROLE, preferred_backend=LOCAL)
+    conn.execute("UPDATE assistant_messages SET task_id = ?, fallbacks = ?, repos = ? WHERE message_id = ?",
+                 (task.task_id, json.dumps(passed), json.dumps(sorted(seen)), message["message_id"]))
+
+
+def _give_up(conn, message, task: Task, reason: str) -> None:
+    if task.status in (TaskStatus.QUEUED, TaskStatus.LEASED):
+        leases.finish(conn, task.task_id, TaskStatus.FAILED)
+        add_event(conn, "task.failed", task_id=task.task_id, reason=reason[:200])
+    passed = [*schematic_replies.tried(message),
+              schematic_replies.fallback({"provider_id": LOCAL, "model": task.payload.get("model")}, reason)]
+    conn.execute("UPDATE assistant_messages SET task_id = NULL, started_at = NULL, fallbacks = ? WHERE message_id = ?",
+                 (json.dumps(passed), message["message_id"]))
+
+
+def failed(conn, task: Task, reason: str) -> bool:
+    message = _of_task(conn, task.task_id)
+    if message is not None:
+        _give_up(conn, message, task, reason or "the PC could not run the model")
+    return message is not None
+
+
+def reply(conn, app, task_id: str, node_id: str, lease_id: str, text: str, model: str, truncated: bool) -> Task:
+    leases.require_running(conn, task_id, node_id, lease_id)
+    task, message = leases.get_task(conn, task_id), _of_task(conn, task_id)
+    if message is None:
+        raise LeaseError("this task does not answer a chat")
+    if not text.strip():
+        _give_up(conn, message, task, "the reply was empty")
+        return leases.get_task(conn, task_id)
+    take(conn, app, message, text, {"provider_id": LOCAL, "model": model, "node_id": node_id},
+         schematic_local._spent(conn, task), set(json.loads(message["repos"])))
+    conn.execute("UPDATE tasks SET stage = ?, verdict = ? WHERE task_id = ?", (Stage.REACH, Verdict.PASS, task_id))
+    leases.finish(conn, task_id, TaskStatus.DONE)
+    return leases.get_task(conn, task_id)
+
+
+def _sweep(conn) -> None:
+    """Move on from answers the PC will not deliver."""
+    for message in conn.execute("SELECT * FROM assistant_messages WHERE status = 'pending' AND task_id IS NOT NULL").fetchall():
+        task = leases.get_task(conn, message["task_id"])
+        if task.status in (TaskStatus.DONE, TaskStatus.FAILED):
+            _give_up(conn, message, task, "the worker sent no answer; it may need an update")
+        elif task.status == TaskStatus.QUEUED and not hierarchy._worker_ready(conn, schematic_local.ROLE):
+            _give_up(conn, message, task, "the PC went offline or was switched off")
+
+
+# --- the loop ---------------------------------------------------------------------
+
+def fail_interrupted(conn) -> None:
+    conn.execute("UPDATE assistant_messages SET status = 'failed', finished_at = ?, reason = 'the coordinator restarted' "
+                 "WHERE status = 'pending' AND task_id IS NULL AND started_at IS NOT NULL", (time.time(),))
+
+
+def _claim(conn):
+    _sweep(conn)
+    message = conn.execute("SELECT * FROM assistant_messages WHERE status = 'pending' AND started_at IS NULL "
+                           "ORDER BY message_id LIMIT 1").fetchone()
+    if message is None:
+        return None
+    conn.execute("UPDATE assistant_messages SET started_at = ? WHERE message_id = ?", (time.time(), message["message_id"]))
+    role, choices = _models(conn)
+    # A question about a private repo goes to a PC first, wherever the PC stands in the list.
+    if any(assistant_prompt.hides(conn, [x["about"]] if x["about"] else [], True) for x in json.loads(message["lookups"])):
+        choices = sorted(choices, key=lambda c: c["provider_id"] != LOCAL)
+    return dict(message), role, choices
+
+
+def _open(app, conn, message, role: str, choice: dict):
+    route = _check_entry(conn, role, choice)
+    row = providers.get_row(conn, route["provider_id"])
+    if row["provider_id"] in app.state.limits.skip(conn):
+        raise ProviderBusy
+    prompt, seen = assistant_prompt.build(conn, message, cloud=True)
+    return route, runtime_keys.effective(row), prompt, seen, runtime_keys.resolve_key(row, app.state.settings.master_key)
+
+
+async def _step(app, message: dict, role: str, choices: list[dict]) -> None:
+    def tx(action, *args, **kwargs):
+        with app.state.db.transaction() as conn:
+            return action(conn, *args, **kwargs)
+
+    passed, limiter = schematic_replies.tried(message), app.state.limits
+    done = {(f["provider_id"], f["model"]) for f in passed}
+    for choice in choices:
+        if (choice["provider_id"], choice.get("model")) in done:
+            continue
+        pid = choice["provider_id"]
+        try:
+            if pid == LOCAL:
+                await asyncio.to_thread(tx, _hand_to_pc, message, role, choice, passed)
+                return
+            route, row, prompt, seen, key = await asyncio.to_thread(tx, lambda conn: _open(app, conn, message, role, choice))
+            answer = await complete(row, route["model"], prompt, key, app.state.provider_transport,
+                                    on_attempt=lambda: limiter.reserve(row))
+            limiter.succeeded(pid, answer.usage)
+            text = answer.replace(key, "[redacted]")
+            if text.strip():
+                await asyncio.to_thread(tx, lambda conn: conn.execute(
+                    "UPDATE assistant_messages SET fallbacks = ? WHERE message_id = ?", (json.dumps(passed), message["message_id"])))
+                await asyncio.to_thread(tx, lambda conn: take(conn, app, message, text, route, answer.usage, seen))
+                return
+            reason = "the reply was empty"
+        except ProviderRateLimited as exc:
+            limiter.rate_limited(pid, exc.retry_after)
+            reason = str(exc)
+        except (ProviderUnavailable, ProviderRejected, providers.ProviderConflict, providers.MasterKeyError) as exc:
+            reason = str(exc)
+        passed.append(schematic_replies.fallback(choice, reason))
+    await asyncio.to_thread(tx, _finish, message, "failed", "", passed[-1]["reason"] if passed else "no model is set for the assistant",
+                            fallbacks=json.dumps(passed))
+
+
+async def run_once(app) -> bool:
+    """One step of one waiting answer. False: nothing to do."""
+    def tx(action, *args):
+        with app.state.db.transaction() as conn:
+            return action(conn, *args)
+
+    claimed = await asyncio.to_thread(tx, _claim)
+    if claimed is None:
+        return False
+    try:
+        await _step(app, *claimed)
+    except Exception as exc:  # Never leave it pending: that would block the chat.
+        log.error("assistant answer failed (%s)", type(exc).__name__)
+        await asyncio.to_thread(tx, _finish, claimed[0], "failed", "", f"internal error: {type(exc).__name__}")
+    return True
+
+
+async def loop(app) -> None:
+    while True:
+        try:
+            worked = await run_once(app)
+        except Exception as exc:
+            log.error("assistant failed (%s)", type(exc).__name__)
+            worked = False
+        if not worked:
+            await asyncio.sleep(POLL_SECONDS)
