@@ -2,8 +2,8 @@
 const $ = (id) => document.getElementById(id);
 let info = null, stopRecording = null, abort = null;
 
-async function call(path, body, raw) {
-  const answer = await fetch(path, { method: body === undefined ? "GET" : "POST", body: raw || body === undefined ? body : JSON.stringify(body), signal: raw || path !== "/speak" ? undefined : abort.signal });
+async function call(path, body, raw, words) {
+  const answer = await fetch(path, { method: body === undefined ? "GET" : "POST", body: raw || body === undefined ? body : JSON.stringify(body), headers: words ? { "X-Sample-Text": encodeURIComponent(words) } : {}, signal: raw || path !== "/speak" ? undefined : abort.signal });
   if (!answer.ok) throw new Error((await answer.json().catch(() => ({}))).detail || `error ${answer.status}`);
   return path === "/speak" ? answer : answer.json();
 }
@@ -12,7 +12,7 @@ const tuning = () => ({ temperature: +$("temperature").value, steps: +$("steps")
 
 function shown() {
   const t = tuning();
-  $("temperatureOut").textContent = t.temperature + (t.temperature < 0.2 ? " (steady)" : t.temperature > 0.6 ? " (lively, may slip)" : "");
+  $("temperatureOut").textContent = t.temperature + (t.temperature < 0.2 ? " (steady)" : t.temperature > (info ? info.defaults.temperature : 0.3) + 0.3 ? " (lively, may slip)" : "");
   $("stepsOut").textContent = t.steps + (t.steps === 1 ? " (fastest)" : " (slower)");
   $("pitchOut").textContent = t.pitch + (t.pitch < 0.98 ? " (deeper, slower)" : t.pitch > 1.02 ? " (higher, faster)" : "");
 }
@@ -20,12 +20,17 @@ const savedVoice = () => info.saved.find((v) => "keep:" + v.name === $("voice").
 const source = () => (savedVoice() ? savedVoice().id : $("voice").value);
 
 async function load(choose) {
+  const start = !info;
   info = await call("/voices");
+  $("model").textContent = "Voice model: " + info.model;
+  $("wordsRow").hidden = !info.needs_text; $("stepsRow").hidden = info.defaults.steps === null;
+  if (start) $("temperature").value = info.defaults.temperature;
   const group = (label, items) => { const g = document.createElement("optgroup"); g.label = label; g.append(...items); return g; };
   $("voice").replaceChildren(...(info.saved.length ? [group("Saved by you", info.saved.map((v) => new Option(v.name, "keep:" + v.name)))] : []),
-    group("Built in", info.builtin.map((v) => new Option(v.replace("_", " "), v))));
+    ...(info.builtin.length ? [group("Built in", info.builtin.map((v) => new Option(v.replace("_", " "), v)))] : []));
   if (choose) { if (choose === "sample") addSample(); $("voice").value = choose; }
-  else if (!info.saved.length) $("voice").value = "alba";
+  else if (!info.saved.length && info.builtin.length) $("voice").value = "alba";
+  if (!info.builtin.length && !info.saved.length) say("sampleState", "This model has no voices of its own. Give it a sample here first.");
   if (!info.can_clone) { for (const id of ["record", "file", "allowed"]) $(id).disabled = true; say("sampleState", "Not available yet: the model's terms must be accepted once. See 'Your own voice' in docs/voice.md."); }
   picked();
 }
@@ -42,7 +47,7 @@ async function useSample(blob) {
   try {
     const { samples, rate } = await Sound.decode(blob), problem = Sound.sampleProblem(samples, rate);
     if (problem) return say("sampleState", problem, true);
-    await call("/sample", Sound.wav(samples, rate), true);
+    await call("/sample", Sound.wav(samples, rate), true, info.needs_text ? $("words").value : "");
     addSample(); $("voice").value = "sample"; picked();
     say("sampleState", "Ready. Press Speak below.");
   } catch (err) { say("sampleState", err.message, true); }

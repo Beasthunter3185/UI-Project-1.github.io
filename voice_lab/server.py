@@ -4,6 +4,7 @@ no other website open in the browser can use the microphone sample or the model.
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
 from .store import Store, Tuning, new_voice
 
@@ -52,7 +53,8 @@ def build_handler(engine, store: Store, port: int):
                 return self._send(200, (HERE / name).read_bytes(), kind)
             if self.path == "/voices":
                 return self._json({"builtin": engine.builtin, "can_clone": engine.can_clone, "rate": engine.rate,
-                                   "saved": [{**v.model_dump(), "id": _voice_source(v)} for v in store.all()]})
+                                   "model": engine.name, "needs_text": engine.needs_text, "defaults": engine.defaults,
+                                   "saved": [{**v.model_dump(), "id": _voice_source(v)} for v in store.all() if v.engine == engine.name]})
             self._json({"detail": "not found"}, 404)
 
         def do_POST(self):
@@ -62,7 +64,7 @@ def build_handler(engine, store: Store, port: int):
                 if self.path == "/sample":
                     if not engine.can_clone:
                         raise ValueError("this needs the larger model: see 'Your own voice' in docs/voice.md")
-                    engine.learn(self._body(MAX_SAMPLE))
+                    engine.learn(self._body(MAX_SAMPLE), unquote(self.headers.get("X-Sample-Text") or ""))
                     return self._json({})
                 body = json.loads(self._body(MAX_JSON))
                 if self.path == "/speak":
@@ -82,7 +84,7 @@ def build_handler(engine, store: Store, port: int):
                 self._json({"detail": str(exc)[:300]}, 422)
             except Exception as exc:  # Such as a voice that could not be downloaded. Details are in the black window.
                 print(f"Failed: {type(exc).__name__}: {str(exc)[:300]}", flush=True)
-                self._json({"detail": f"This did not work ({type(exc).__name__}). A built-in voice is downloaded the first time it is used: is this PC online?"}, 500)
+                self._json({"detail": f"This did not work ({type(exc).__name__}). A built-in voice is downloaded the first time it is used: is this PC online? The black window says more."}, 500)
 
         def _speak(self, body: dict):
             text = str(body["text"]).strip()

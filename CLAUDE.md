@@ -199,8 +199,8 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `closing_report.py` is written by code from the records, never by a model. `fix_run.py` makes a new run (`runs.fix_of`) with the old run's models: work kept on a PC must not reach the cloud because the saved lists changed. The finished run is never changed, and a fix stays on the PC that has the commit.
 
 ## Voice (`docs/voice.md`, `docs/live-assistant.md`)
-- `voice_lab/` is a separate page on one PC (Pocket TTS on the processor) in a Python environment of its own. Never import it, or torch, from the coordinator, worker or dashboard. It listens on `127.0.0.1` only and checks Host and Origin.
-- A voice from a sample can only be saved after the operator says they may use it; the recording is never kept. Do not remove either.
+- `voice_lab/` is a separate page on one PC (Pocket TTS on the processor, or Qwen3-TTS on an NVIDIA card: `qwen_engine.py`) in a Python environment of its own. Never import it, or torch, from the coordinator, worker or dashboard. It listens on `127.0.0.1` only and checks Host and Origin.
+- A voice from a sample can only be saved after the operator says they may use it; the recording file is never kept (a saved Qwen voice holds a compressed copy and its words; the docs say so). Do not remove either. All Qwen work runs on one thread; `requirements-qwen.txt` pins versions that were tried.
 - `docs/live-assistant.md` is a plan (steps 11 to 15), not built. Speech must never count as permission.
 
 ## Dashboard (`dashboard/`)

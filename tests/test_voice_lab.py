@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from voice_lab.qwen_engine import QwenEngine
 from voice_lab.server import serve
-from voice_lab.store import Store
+from voice_lab.speed import measure, verdict
+from voice_lab.store import Store, Tuning
 
 ROOT = Path(__file__).resolve().parent.parent
 TUNING = {"temperature": 0.3, "steps": 1, "pitch": 1.0, "effect": "none"}
@@ -17,9 +19,10 @@ TUNING = {"temperature": 0.3, "steps": 1, "pitch": 1.0, "effect": "none"}
 
 class Fake:
     name, builtin, rate, can_clone, sample = "fake", ["alba", "marius"], 24000, True, None
+    needs_text, defaults, words = False, {"temperature": 0.3, "steps": 1}, None
 
-    def learn(self, wav):
-        self.sample = wav
+    def learn(self, wav, text=""):
+        self.sample, self.words = wav, text
 
     def speak(self, source, text, tuning):
         if source == "marius":
@@ -43,9 +46,9 @@ def lab(tmp_path):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
 
-    def call(path, body=None, origin=base, host=None):
+    def call(path, body=None, origin=base, host=None, **headers):
         data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
-        request = urllib.request.Request(base + path, data=data, headers={"Origin": origin, **({"Host": host} if host else {})})
+        request = urllib.request.Request(base + path, data=data, headers={"Origin": origin, **({"Host": host} if host else {}), **headers})
         try:
             with urllib.request.urlopen(request, timeout=5) as answer:
                 return answer.status, answer.read()
@@ -93,6 +96,42 @@ def test_a_sample_needs_permission_and_the_recording_is_not_kept(lab):
     assert call("/remove", {"name": "mine"})[0] == 200 and not (folder / "mine").exists()
     engine.can_clone = False
     assert b"docs/voice.md" in call("/sample", b"RIFF")[1]
+
+
+def test_the_words_of_a_sample_arrive_and_other_models_voices_stay_hidden(lab):
+    call, engine, _ = lab
+    assert call("/sample", b"RIFF", **{"X-Sample-Text": "It%E2%80%99s%20fine%2C%20really."})[0] == 200
+    assert engine.words == "It\u2019s fine, really."
+    assert call("/save", {"name": "mine", "source": "sample", "tuning": TUNING, "allowed": True})[0] == 200
+    engine.name = "other"
+    assert json.loads(call("/voices")[1])["saved"] == []
+
+
+def test_the_larger_voice_asks_for_a_sample_and_its_words(tmp_path):
+    engine = QwenEngine(Store(tmp_path), size="small", load=lambda size: size)
+    assert (engine.name, engine.model) == ("qwen3-tts-small", "small")
+    with pytest.raises(ValueError, match="word for word"):
+        engine.learn(b"RIFF", "  ")
+    with pytest.raises(ValueError, match="sample first"):
+        next(engine.speak("sample", "Hello", Tuning()))
+    with pytest.raises(ValueError, match="no such voice"):
+        next(engine.speak("alba", "Hello", Tuning()))
+
+
+def test_the_speed_test_notices_a_stutter():
+    def run(*waits):
+        now = [0.0]
+
+        def pieces():
+            for wait in waits:
+                now[0] += wait
+                yield b"\0\0" * 12000  # Half a second.
+        return measure(pieces(), 24000, clock=lambda: now[0])
+    good, late, slow = run(0.4, 0.2, 0.2, 0.2), run(0.4, 0.2, 1.3, 0.1), run(1.5, 0.1, 0.1, 0.1, 0.1)
+    assert good["first"] == 0.4 and good["length"] == 2.0 and good["gap"] == 0 and round(good["speed"], 2) == 2.0
+    assert round(late["gap"], 2) == 0.5
+    assert verdict([good]).startswith("Fast enough") and verdict([good, late]).startswith("Too slow")
+    assert verdict([slow]).startswith("Smooth")
 
 
 def test_the_sound_code():

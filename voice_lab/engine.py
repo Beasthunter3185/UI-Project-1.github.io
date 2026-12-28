@@ -11,7 +11,8 @@ MAX_TEXT = 1000
 
 
 class Engine:
-    name = "pocket-tts"
+    name, needs_text = "pocket-tts", False
+    defaults = {"temperature": 0.3, "steps": 1}
 
     def __init__(self, store: Store, language: str = "english"):
         from pocket_tts import TTSModel  # Large, so only here.
@@ -33,7 +34,7 @@ class Engine:
         """False when the terms on the model's page were not accepted: then a smaller download is used."""
         return self.model.has_voice_cloning
 
-    def learn(self, wav: bytes) -> None:
+    def learn(self, wav: bytes, text: str = "") -> None:
         with self._lock, tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "sample.wav"
             path.write_bytes(wav)

@@ -25,7 +25,7 @@ The window shows what will happen, built by code from the checked fields and nev
 ## Steps
 | Step | What you get | Size | Needs |
 |---|---|---|---|
-| 10 | The voice: lab, tuning, your own sample | built, to be tried | nothing |
+| 10 | The voice: lab, tuning, your own sample, the larger voice on the laptop | built, to be tried | nothing |
 | 11 | It knows your repos and may look into allowed folders | medium | nothing |
 | 12 | The permission window, and changing files in a workspace | large | 11 |
 | 13 | It works on its own through several steps, and suggests | large | 12 |
@@ -69,6 +69,11 @@ The window shows what will happen, built by code from the checked fields and nev
   maintain and has to be proven to work with passkeys.
 - Where it can disappoint: the thinking, not the voice, takes the time. A free cloud model answers in seconds; a PC that is busy
   with a run makes you wait. So a talk uses a small, quick model first.
+
+**Which PC speaks:** the laptop, with the larger voice, if the speed test says it can. The voice runs beside the worker with a switch of its own,
+connects outward only, and gets one finished sentence at a time. Is it off or busy, Pocket TTS on the main PC speaks, or there is only text.
+Its graphics memory (12 GB) is shared with the review model, so the test decides between the small voice, unloading that model while you
+talk, and a smaller review model.
 
 ## Decisions for you (default first)
 | Question | Default | Other choice |

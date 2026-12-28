@@ -1,0 +1,5 @@
+# The larger voice, only on a PC with an NVIDIA card and in an environment of its own.
+# PyTorch for the card is installed first, from its own address: see 'The larger voice' in docs/voice.md.
+faster-qwen3-tts==0.5.4
+# Newer ones (5.24) cannot load the Qwen voice.
+transformers==5.15.1

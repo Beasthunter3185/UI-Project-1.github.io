@@ -37,15 +37,33 @@ The larger download, which can learn a voice, needs one step first:
 3. Start the lab again.
 
 Record 10 to 20 seconds, one person, no music or noise. The voice also copies the mood and the room of the sample.
-What the model learned is saved; the recording is not.
+What the model learned is saved; the recording is not (for Qwen, see below).
 
 **Whose voice:** use your own, or one you have permission for. The model's terms ask for that, and it applies to the actor behind a
 film or game character too. For a character, invent one: act it yourself, or describe it to a voice design model (below).
 
-## A character from a description (later, on the laptop)
-**Qwen3-TTS VoiceDesign** (Apache 2.0) makes a voice from words, such as "calm older man, dry humour, slight rasp". It needs
-the laptop's NVIDIA card. The idea: let it speak one 15 second sample, give that sample to the voice lab, and from then on
-the light model speaks with it. Not tried yet.
+## A character from a description
+**Qwen3-TTS VoiceDesign** (Apache 2.0) makes a voice from words, such as "calm older man, dry humour, slight rasp". One good
+clip of 10 to 15 seconds is enough. Pocket TTS copies the sound of such a clip but flattens its acting; the larger voice keeps more.
+
+## The larger voice (a PC with an NVIDIA card, such as the laptop)
+**Qwen3-TTS** (Apache 2.0) through `faster-qwen3-tts` (MIT). It has no voices of its own and always speaks like your sample. It
+needs the sample's words, **exactly** as spoken. Set it up once, in PowerShell, in your copy of this project:
+```
+python -m venv "$env:LOCALAPPDATA\AgentVoice\qwen"
+$py = "$env:LOCALAPPDATA\AgentVoice\qwen\Scripts\python.exe"
+& $py -m pip install torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+& $py -m pip install -r voice_lab\requirements-qwen.txt
+```
+Measure it, with your clip and its words. The line with the result says whether it is fast enough for live talking:
+```
+& $py -m voice_lab.speed "$env:USERPROFILE\Downloads\butler-1.wav" "Good evening. I had a look at ..."
+```
+Then open the page: `& $py -m voice_lab --model qwen`. `--size small` and `--model qwen-small` use the smaller model, which needs
+less graphics memory. A message that SoX could not be found is harmless.
+
+What is saved for a Qwen voice includes a compressed copy of the sample's sound and its words, because the acting is lost without them.
+So treat that folder like the recording. Each saved voice belongs to the model it was made with.
 
 ## Where things are
 - Saved voices: `%LOCALAPPDATA%\AgentVoice\voices\<name>\`, with `voice.json` and, for a sample, `voice.safetensors`.

@@ -18,6 +18,7 @@
 </head>
 <body>
 <h1>Voice lab</h1>
+<p id="model" class="muted"></p>
 <p class="muted">Everything here runs and stays on this PC. Close the window with the black screen to end it.</p>
 <section>
   <h2>1. Choose a voice</h2>
@@ -28,6 +29,7 @@
   <h2>2. Or use your own sample</h2>
   <p class="muted">10 to 20 seconds of one person, without music or noise. The voice copies the sample's mood too, so speak the way it should sound.</p>
   <p class="muted">To read aloud: "Good evening. I had a look at your project while you were away. Two things went well, and one still needs a decision from you. Shall we go through it together, one step at a time?"</p>
+  <label id="wordsRow" hidden>What is said in the sample, word for word <textarea id="words" rows="3" maxlength="1000">Good evening. I had a look at your project while you were away. Two things went well, and one still needs a decision from you. Shall we go through it together, one step at a time?</textarea></label>
   <div class="row"><button id="record">Record</button> <label>or a sound file <input type="file" id="file" accept="audio/*" /></label></div>
   <label><input type="checkbox" id="allowed" /> This is my own voice, or I have permission to use it.</label>
   <p id="sampleState" role="status" class="muted"></p>
@@ -36,7 +38,7 @@
   <h2>3. Listen and tune</h2>
   <label>Say this <textarea id="text" rows="3" maxlength="1000">The run is finished. All five tests pass, but the reviewer has one question for you.</textarea></label>
   <label>Liveliness: <output id="temperatureOut"></output><input type="range" id="temperature" min="0" max="1" step="0.05" value="0.3" /></label>
-  <label>Care: <output id="stepsOut"></output><input type="range" id="steps" min="1" max="8" step="1" value="1" /></label>
+  <label id="stepsRow">Care: <output id="stepsOut"></output><input type="range" id="steps" min="1" max="8" step="1" value="1" /></label>
   <label>Pitch and speed: <output id="pitchOut"></output><input type="range" id="pitch" min="0.75" max="1.3" step="0.01" value="1" /></label>
   <label>Effect <select id="effect"><option value="none">None</option><option value="radio">Radio</option><option value="robot">Robot</option></select></label>
   <div class="row"><button id="speak" class="primary">Speak</button><button id="stop">Stop</button></div>

@@ -1,5 +1,6 @@
 """Saved voices: one folder each, on this PC only. voice.json holds the settings, voice.safetensors what the
-model learned from a sample. The recording itself is never kept."""
+model learned from a sample. The recording file is never kept. For Qwen, what it learned includes a compressed copy of
+the sample's sound and its words: without them the acting is lost."""
 
 import json
 import os
@@ -63,7 +64,7 @@ class Store:
         """export(path) writes the learned state; None for a built-in voice."""
         folder = self._folder(voice.name)
         if (folder / "voice.json").exists():
-            raise ValueError(f"there is already a voice called {voice.name}")
+            raise ValueError(f"there is already a voice called {voice.name}, perhaps for the other voice model")
         folder.mkdir(parents=True, exist_ok=True)
         if export:
             export(folder / "voice.safetensors")
