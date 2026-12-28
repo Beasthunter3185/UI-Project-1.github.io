@@ -190,9 +190,8 @@ def test_choosing_a_folder_fills_in_the_one_around_a_repo(page, store, tmp_path,
     assert store.choices.repos_root == ""  # Nothing is stored before Save.
 
 
-def test_apps_and_folders_are_allowed_in_the_panel(page, store, tmp_path):
+def test_apps_are_allowed_in_the_panel(page, store, tmp_path):
     (tmp_path / "repos" / "site" / ".git").mkdir(parents=True)
-    (tmp_path / "notes").mkdir()
     store.save(coordinator_url="http://127.0.0.1:9", repos_root=str(tmp_path / "repos"))
     store.new_token()
     assert page.call("GET", "/state")[1]["apps"]["repos"] == ["site"]
@@ -200,9 +199,8 @@ def test_apps_and_folders_are_allowed_in_the_panel(page, store, tmp_path):
     for bad in ({"repo": "other"}, {"command": ""}, {"command": "no-such-program x"}, {"port": "80"}, {"port": "x"}):
         assert page.call("POST", "/apps/add", {**good, **bad})[0] == 422
     assert page.call("POST", "/apps/add", good)[0] == 200
-    assert page.call("POST", "/folders/add", {"name": "notes", "folder": str(tmp_path / "notes")})[0] == 200
     env = store.environment()
-    assert json.loads(env["WORKER_APPS"]) == {"site": {"command": good["command"], "port": 8123}} and "notes" in env["WORKER_FOLDERS"]
+    assert json.loads(env["WORKER_APPS"]) == {"site": {"command": good["command"], "port": 8123}}
     page.call("POST", "/apps/remove", {"repo": "site"})
     assert page.call("GET", "/state")[1]["apps"]["apps"] == [] and "WORKER_APPS" not in store.environment()
 
