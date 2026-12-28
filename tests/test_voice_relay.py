@@ -84,12 +84,14 @@ def hub(tmp_path):
 def pc(hub):
     made = []
 
-    def start(node, rank, token=None):
-        part = VoicePart("mouth", lambda: [sys.executable, str(ROOT / "tests/voice_program.py"), node + "-voice", str(rank)],
+    def start(node, rank, token=None, part="mouth"):
+        name = "ears" if part == "ears" else node + "-voice"
+        part = VoicePart(part, lambda: [sys.executable, str(ROOT / "tests/voice_program.py"), name, str(rank)],
                          lambda: (f"{hub.ws}/voice/link/{node}", token or node + "-token"), ROOT, wait=0.2)
         made.append(part)
         part.update()
         return part
+    start.made = made
     yield start
     for part in made:
         part.close()

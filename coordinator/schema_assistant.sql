@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS assistant_messages (
     lookups       TEXT NOT NULL DEFAULT '[]',   -- JSON: commands that only looked, with what they found
     card          TEXT,                         -- JSON: the command it proposes. Nothing ran yet.
     pressed_at    REAL,                         -- when the operator used that card
+    spoken        INTEGER NOT NULL DEFAULT 0,   -- asked in live mode: the answer is heard, not read
     repos         TEXT NOT NULL DEFAULT '[]',   -- JSON: repos this answer may say something about
     malformed     INTEGER NOT NULL DEFAULT 0,   -- commands that could not be used
     provider_id   TEXT,

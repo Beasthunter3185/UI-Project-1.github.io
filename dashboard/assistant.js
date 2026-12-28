@@ -52,12 +52,13 @@
     await loadAsk();
   }
 
-  function drawCard(m) {
+  // done: what else to do once it was pressed.
+  function drawCard(m, done) {
     const c = m.card, box = el("div", null, "card"), button = el("button", c.button, "primary");
     box.append(el("strong", c.title));
     if (c.text) box.append(el("div", "The text it would use:", "muted"), el("div", c.text, "text quote"));
     box.append(...c.lines.map((line) => el("div", line)));
-    button.disabled = !!c.off; button.onclick = () => press(m, button);
+    button.disabled = !!c.off; button.onclick = async () => { await press(m, button); if (done) done(); };
     const line = el("div", null, "row");
     if (c.button) line.append(button);
     if (c.off) line.append(el("span", c.off, "muted"));
@@ -145,5 +146,7 @@
     try { await api(path(openId), { method: "DELETE" }); } catch (err) { say(PlanChat.problem(err)); return; }
     await open(null);
   };
-  Object.assign(root, { loadAsk });
+  // For live mode, which talks in the same chat.
+  const Ask = { current: () => openId, show: (id) => (id === openId ? loadAsk() : open(id)), card: drawCard };
+  Object.assign(root, { loadAsk, Ask });
 })(typeof window !== "undefined" ? window : globalThis);

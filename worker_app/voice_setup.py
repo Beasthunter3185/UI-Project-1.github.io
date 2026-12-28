@@ -1,4 +1,4 @@
-"""The Voice section of the panel: which saved voice speaks on this PC. Chosen here, and only here.
+"""The Voice section of the panel: which saved voice speaks on this PC, and whether it listens. Chosen here, and only here.
 
 The voice programs live in environments of their own, made as docs/voice.md says. Everything in a command is fixed or
 comes from the folder of saved voices; nothing comes from the coordinator.
@@ -51,6 +51,7 @@ class VoiceSetup:
         """changed(): the worker has to know how much graphics memory the voice takes."""
         self._store, self._changed = store, changed
         self.mouth = VoicePart("mouth", self._mouth, self._address, APP)
+        self.ears = VoicePart("ears", self._ears, self._address, APP)
 
     def _address(self) -> tuple[str, str] | None:
         c, token = self._store.choices, self._store.token()
@@ -63,17 +64,29 @@ class VoiceSetup:
         environment, model, _ = ENGINES[chosen["engine"]]
         return [str(python(environment)), "-m", "voice_lab.mouth", "--model", model, "--voice", chosen["name"]]
 
+    def _ears(self) -> list[str] | None:
+        return [str(python("ears")), "-m", "voice_lab.ears"] if self._store.choices.ears and python("ears").is_file() else None
+
     def start(self) -> None:
         self.mouth.update()
+        self.ears.update()
 
     def close(self) -> None:
         self.mouth.close()
+        self.ears.close()
 
     def state(self) -> dict:
-        return {"voices": voices(), "voice": self._store.choices.voice, "ready": self.mouth.ready, "text": self.mouth.text}
+        return {"voices": voices(), "voice": self._store.choices.voice, "ready": self.mouth.ready, "text": self.mouth.text,
+                "ears": {"on": self._store.choices.ears, "there": python("ears").is_file(), "ready": self.ears.ready, "text": self.ears.text}}
 
     def actions(self) -> dict:
-        return {"/voice/speak": self._speak}
+        return {"/voice/speak": self._speak, "/voice/hear": self._hear}
+
+    def _hear(self, values: dict) -> None:
+        if values.get("on") is True and not python("ears").is_file():
+            raise ValueError("The program that listens is not set up on this PC. docs/voice.md says how.")
+        self._store.save(ears=values.get("on") is True)
+        self.ears.update()
 
     def _speak(self, values: dict) -> None:
         name = str(values.get("voice") or "")

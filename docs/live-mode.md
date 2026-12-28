@@ -1,6 +1,6 @@
 # Plan: live mode and the phone app
 
-Asked for by the operator on 2026-12-28. **Step 11 is built** (`docs/voice.md`); 13 and 14 see below. It covers steps 11, 13 and 14 of `docs/live-assistant.md`.
+Asked for by the operator on 2026-12-28. **Steps 11 and 13 are built** (`docs/voice.md`); 14 see below. It covers steps 11, 13 and 14 of `docs/live-assistant.md`.
 
 **The aim:** you open an app on the phone, tap an orb and talk. The butler answers aloud, stops when you interrupt, and the orb moves
 with the real sound of both of you. On the PCs you type, and he can read the answers aloud there too.
@@ -12,6 +12,17 @@ with the real sound of both of you. On the PCs you type, and he can read the ans
 | The same with `gemma4:12b` loaded | no slower |
 | Main PC, Pocket TTS | first sound 0.1 s, but it flattens the character |
 | Cloud reviews in earlier runs | 2.3 and 4.7 s for an answer |
+
+**The ears, on 4 processor cores of a cloud machine, with 8 sentences of a computer voice:**
+
+| Model | One sentence of 1 to 4 s takes | Silence and noise |
+|---|---|---|
+| **Parakeet v3** | 0.06 to 0.17 s | stays silent |
+| Whisper small.en | 0.19 to 0.54 s | writes something |
+| Whisper base.en | 0.08 to 0.29 s | writes something |
+
+All three got the sentences right except "add", which they wrote as "ad". The Whisper files were adapted by that machine to need less processor time, so
+elsewhere they may be slower. With the pause of 0.6 s that ends a sentence, the words were there 0.25 to 0.57 s after the sound ended.
 
 **Still open:** the card showed 7.1 GB in use with gemma loaded and 7.3 GB without it. So gemma was probably not on the NVIDIA card at that
 moment; it may have been moved out, or run on the laptop's other graphics chip. The voice is fine either way, but reviews could be slow. Step 11 measures
@@ -35,7 +46,7 @@ gemma's speed with and without the voice, also while both work.
 |---|---|---|
 | **Relay** | the coordinator on the VM | passes sound between one phone and one PC, in memory only. Never stored, never logged |
 | **Mouth** | the laptop, beside the worker | Qwen with your saved voice. Backup: Pocket TTS on the main PC, then text only |
-| **Ears** | the main PC, on the processor | Parakeet or Whisper, both free. Measured before one is chosen |
+| **Ears** | the main PC, on the processor | Parakeet v3 (CC-BY-4.0, 25 languages). Chosen after the measurement below |
 | **Head** | as today | the assistant of the Ask tab, with its rules, its chats and its model list |
 | **App** | the phone | microphone, speaker, orb. No conversations, no sound, no code |
 
@@ -51,7 +62,7 @@ How they connect:
 | After you stop talking | About |
 |---|---|
 | noticing that you are done | 0.6 s |
-| turning speech into words | 0.3 s (to be measured) |
+| turning speech into words | under 0.2 s (measured, see above) |
 | thinking | 1 to 5 s |
 | the voice and the way back | 0.4 s |
 
@@ -122,7 +133,8 @@ browser version stays as a backup.
 - PC side: `WebSocket /voice/link` with the paired PC's token; `node_id` where `auth._claimed_node` reads it. What a PC can do is known from its open connections.
 - Sound: 16-bit mono, 24 kHz down, 16 kHz up, pieces of at most 0.2 s, small bounded queues; a slow phone drops the talk, never fills memory.
 - Ears and mouth never see a chat's history, only the current sentence. `voice_lab.qwen_engine` is reused; torch stays out of coordinator and worker.
-- The transcript goes through the same route as typed text. A spoken sentence can never press a card.
+- **The coordinator leads the talk** (`coordinator/live_talk.py`): states, pauses, interrupting, goodbye. A device gives sound, plays sound and shows the state it is told,
+  so the browser and the app behave the same. What was said is stored like typed text (`assistant_chats.say`). It can never press a card.
 - App: foreground service of type `microphone`, started while the app is visible; `VOICE_COMMUNICATION` source with echo cancelling.
 
 ## Decisions for you (default first)

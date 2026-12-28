@@ -16,6 +16,9 @@ RULES = ("You are the assistant of a system that builds software with several mo
          "Answer briefly, in plain words, in the operator's language. You know nothing about their runs, PCs, limits or files "
          "until you look it up, so look first and never invent. To do so, write ONLY one command as JSON, for example "
          '{"command": "needs_you"}. You then get the result and can answer or look again.')
+SPOKEN = ("\n\nThe operator is talking with you and hears your answer. Answer in one to three short sentences of plain speech, without "
+          "lists, code, ids or links; those are shown on the screen. Your manner is that of a calm, courteous butler with dry humour. "
+          "Keep facts, numbers and warnings exact and plain. Their words were written down by a machine, so a name may be misspelt.")
 ACT = ("To do something, write a short sentence and one of these commands. The operator then sees a card with a button; "
        "nothing happens until they press it, so never say that it is done. Use one only when the operator asked for it:")
 
@@ -93,6 +96,7 @@ def build(conn, message, cloud: bool) -> tuple[str, set[str]]:
     after += ("\n\nAnswer the operator now from what you found. Do not look up anything more." if len(looks) >= ROUNDS
               else "\n\nYou asked for something you already have; it is above. Answer the operator now, in words, without a command."
               if looks and looks[-1].get("again") else "\n\nAnswer the operator's last message, or look something up first.")
+    after += SPOKEN if message["spoken"] else ""
     try:
         return prompt_budget.fit(before, chat, after, limit, prompt_budget.CLOUD_CHAT if cloud else None)[0], seen
     except prompt_budget.PromptTooLarge as exc:

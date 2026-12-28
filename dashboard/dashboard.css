@@ -123,3 +123,10 @@ details.feedback { margin: 6px 0 0; border-top: 0; } .feedback > summary { min-h
 dialog.ask { width: min(520px, calc(100vw - 32px)); max-height: 90vh; overflow: auto; padding: 16px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
 dialog.ask::backdrop { background: rgb(0 0 0 / .6); } .ask h2 { margin-top: 0; } .ask label { display: grid; gap: 4px; }
 .ask blockquote { margin: 8px 0 12px; padding-left: 12px; border-left: 2px solid var(--gated); overflow-wrap: anywhere; } .why button { margin-top: 10px; }
+
+/* Live mode fills the screen: the orb, then the words. */
+#live { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); border: 0; color: var(--ink); background: var(--bg); }
+#live[open] { display: flex; flex-direction: column; align-items: center; gap: 8px; } #live > * { max-width: 560px; }
+#liveState { min-height: 20px; text-align: center; } #liveOrb { flex: none; width: min(70vw, 38dvh); aspect-ratio: 1; cursor: pointer; }
+#liveWords { flex: 1; width: 100%; min-height: 0; overflow-y: auto; } #liveAnswer { font-size: 16px; }
+#live .row { width: 100%; justify-content: center; } #live .row button { flex: 1; max-width: 200px; }

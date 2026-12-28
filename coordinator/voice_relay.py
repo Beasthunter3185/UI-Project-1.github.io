@@ -91,6 +91,27 @@ class Station:
             except Exception:
                 self.gone = True  # listen() notices as well; nothing is waiting for this answer.
 
+    async def feed(self, number: int, sound: bytes) -> None:
+        await asyncio.wait_for(self.socket.send_bytes(number.to_bytes(4, "big") + sound), 10)
+
+    async def hear(self, opened):
+        """What the ears notice: {"speech": bool} and {"heard": words}. opened(number): sound goes to feed() with it."""
+        number, queue = self.open()
+        try:
+            await self.send({"listen": number})
+            opened(number)
+            while True:
+                item = await queue.get()  # Silence is normal here, so no time limit; a lost PC ends it (listen()).
+                if isinstance(item, dict) and "failed" in item:
+                    raise StationError(str(item["failed"])[:200])
+                yield item
+        except StationError:
+            raise
+        except Exception as exc:
+            raise StationError(f"{self.node_id} disconnected") from exc
+        finally:
+            await self.close(number)
+
     async def say(self, text: str):
         """Yields the sound of one sentence. Leaving early stops the PC too."""
         number, queue = self.open()

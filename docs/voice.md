@@ -83,6 +83,27 @@ So treat that folder like the recording. Each saved voice belongs to the model i
 - **Is the coding model slower beside the voice?** Close the voice in Agent Worker, then:
   `& $py -m voice_lab.together gemma4:12b --voice butler`. It measures the model alone, with the voice loaded, and while it speaks.
 
+## Talking with him (step 13)
+**Set up the ears once**, on the main PC, in PowerShell, in your copy of this project:
+```
+python -m venv "$env:LOCALAPPDATA\AgentVoice\ears"
+& "$env:LOCALAPPDATA\AgentVoice\ears\Scripts\python.exe" -m pip install -r voice_lab\requirements-ears.txt
+```
+Then tick **Listen on this PC** in Agent Worker, step 7. The first time it downloads about 670 MB. It uses the processor and about 1 GB of memory.
+
+**On the phone**, open the dashboard at its `https` address, tab **Ask**, and tap **Talk**. Allow the microphone when the browser asks. Talk in English,
+German or one of 23 other European languages.
+
+- **Tap the orb** to interrupt him, or to go on after a pause. **End** ends it; so does saying only "goodbye" or "stop listening".
+- He pauses after a minute of silence, after half an hour, when a call or another app takes the microphone, when headphones are unplugged, and when the
+  page goes into the background (a browser cannot listen there; the app can). It ends below 15 % battery, after 15 seconds without a connection, and
+  when another device starts.
+- **If he interrupts himself**, the phone does not remove his voice well enough from the microphone: turn off "I may interrupt him by talking". Then he
+  hears you only when he is silent, and a tap interrupts him.
+- Red ring: something needs your hand. The card stands below the orb. Saying "yes" never presses it.
+- The talk is an ordinary chat in the Ask tab. Sound is never stored.
+- **Talk** is shown only on devices with a touch screen and no mouse, and only while a PC listens.
+
 **How it works.** `coordinator/voice_relay.py` passes sound from the PC to the page, in memory only. The PC connects outward to
 `/voice/link/{node_id}` with its own token (`worker_app/voice.py`); the voice program behind it (`voice_lab/mouth.py`) gets one sentence at a time through a
 pipe, and neither a token nor an address. The page connects to `/live` at the dashboard, which checks your account and passes the connection

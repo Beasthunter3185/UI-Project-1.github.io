@@ -47,6 +47,7 @@ def test_only_the_listed_files_are_served(front):
         assert kind.startswith(server.KINDS[path.suffix]), path.name
     html = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
     used = re.findall(r'(?:src|href)="/([^"#]+)"', html)
+    used.append("live-worklet.js")  # Loaded by live-mic.js, not by the page.
     assert sorted(used) == sorted(p.name for p in files)  # Nothing missing, nothing unused.
     for path in ("/server.py", "/dashboard_config.json", "/fixtures.js", "/orbital-spec.md",
                  "/docs/orbital/orbital-geometry.js", "/dashboard_config.example.json", "/../server.py", "/approvals.js/",

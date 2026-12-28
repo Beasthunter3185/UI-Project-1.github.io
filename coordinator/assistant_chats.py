@@ -66,6 +66,7 @@ class ChatList(BaseModel):
 
 class Say(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
+    spoken: bool = False
 
 
 def _row(conn, chat_id: str):
@@ -120,7 +121,7 @@ def pending(conn, chat_id: str):
     return conn.execute("SELECT * FROM assistant_messages WHERE chat_id = ? AND status = 'pending'", (chat_id,)).fetchone()
 
 
-def say(conn, chat_id: str | None, content: str) -> str:
+def say(conn, chat_id: str | None, content: str, spoken: bool = False) -> str:
     """Store what the operator wrote and queue an answer. Returns the chat's id."""
     text, now = schematics.scrub(content.strip()), time.time()
     if not text:
@@ -134,7 +135,7 @@ def say(conn, chat_id: str | None, content: str) -> str:
         raise LeaseError("an answer is still being written")
     conn.execute("UPDATE assistant_chats SET updated_at = ? WHERE chat_id = ?", (now, chat_id))
     db._insert(conn, "assistant_messages", {"chat_id": chat_id, "role": "user", "content": text, "created_at": now, "finished_at": now})
-    db._insert(conn, "assistant_messages", {"chat_id": chat_id, "role": "assistant", "status": "pending", "created_at": now})
+    db._insert(conn, "assistant_messages", {"chat_id": chat_id, "role": "assistant", "status": "pending", "spoken": int(spoken), "created_at": now})
     return chat_id
 
 

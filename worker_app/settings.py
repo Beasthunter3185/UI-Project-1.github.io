@@ -35,6 +35,7 @@ class Choices(BaseModel):
     paused: bool = False
     folders: dict[str, str] = Field(default_factory=dict)  # What the assistant may read (folder_setup.py): name, path.
     voice: str = ""  # The saved voice that speaks on this PC (voice_setup.py). Empty: none.
+    ears: bool = False  # Turns speech from the live mode into words here.
     request_id: str = ""  # An open question to the coordinator (pairing.py).
     paired: bool = False
 

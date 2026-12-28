@@ -19,7 +19,7 @@ def list_chats(request: Request):
 def start_chat(body: Say, request: Request):
     with tx(request) as conn:
         assistant.require_model(conn)
-        return assistant_chats.detail(conn, assistant_chats.say(conn, None, body.content))
+        return assistant_chats.detail(conn, assistant_chats.say(conn, None, body.content, body.spoken))
 
 
 @router.get("/{chat_id}", response_model=ChatDetail)
@@ -32,7 +32,7 @@ def read_chat(chat_id: str, request: Request):
 def say(chat_id: str, body: Say, request: Request):
     with tx(request) as conn:
         assistant.require_model(conn)
-        return assistant_chats.detail(conn, assistant_chats.say(conn, chat_id, body.content))
+        return assistant_chats.detail(conn, assistant_chats.say(conn, chat_id, body.content, body.spoken))
 
 
 @router.post("/{chat_id}/cards/{message_id}/pressed", status_code=204)
