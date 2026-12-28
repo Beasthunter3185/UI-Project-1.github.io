@@ -25,6 +25,9 @@ KEYS = Path(os.environ["LOCALAPPDATA"] if WINDOWS else Path.home() / ".local/sha
 VERSION, CODE = "1.0", 1
 OLDEST, TARGET = 29, 35  # Android 10; Android 15.
 SOURCE = "https://dl.google.com/android/repository/"
+PLATFORM = ("platform-36_r02.zip", "37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e")
+TOOLS = {"win32": ("build-tools_r36_windows.zip", "aa1095cb14d83e483818a748a2c06faaeb8e601561b06a356a119a1b2ca280d3"),
+         "linux": ("build-tools_r36_linux.zip", "5d9ac77fb6ff43d9da518a337b4fcf8f9097113df531d99ccefe80ef7ce8250b")}
 
 
 def tool(name: str) -> str:
@@ -102,7 +105,7 @@ def main() -> None:
     store, password = signing_key()
     out = DIST / "Butler.apk"
     signer = ("-jar", tools / "lib" / "apksigner.jar")
-    run(java, *signer, "sign", "--ks", store, "--ks-key-alias", "phone", "--ks-pass", f"file:{password}", "--out", out, BUILD / "aligned.apk")
+    run(java, *signer, "sign", "--v4-signing-enabled", "false", "--ks", store, "--ks-key-alias", "phone", "--ks-pass", f"file:{password}", "--out", out, BUILD / "aligned.apk")
     run(java, *signer, "verify", "--min-sdk-version", OLDEST, out)
     print("Built", out)
     if wanted.install:

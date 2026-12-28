@@ -102,18 +102,30 @@ the app listens only when he is silent, and a tap interrupts him.
 **Talking never allows anything.** "Yes" in the room could come from a video. He says what he needs, the orb turns red, and you press.
 
 ## The phone app
-A small native Android app (Kotlin), because a web page stops hearing you when the screen locks or you switch to another app.
+A small native Android app called **Butler** (`apps/phone`, plain Java without libraries), because a web page stops hearing you when the
+screen locks or you switch to another app. Android 10 or newer.
 
-- **In the app:** the orb, text, End, mute, and settings (address, screen lock, reduced motion).
-- **Not in the app:** plans, approvals, settings of the coordinator. A button opens the dashboard in Chrome. Passkeys belong to your private address, which
-  Android probably cannot confirm for an app, so everything with a passkey stays in Chrome. This is tried first, before anything else is built.
-- **On the phone** there is only the app, its settings and a key of its own in Android's key store. You pair it once with a code, as you do a PC, and can shut
-  it out under Settings if the phone is lost.
-- **Permissions:** microphone, notifications, network. Nothing else: no files, contacts or location.
-- **Building:** `apps/phone/build.py` on the main PC makes the `.apk`. Its signing key stays on that PC and must be backed up: without it the app can only
-  be removed and installed again. No app store.
-- **Installing:** by hand. Google is adding steps for apps from developers it has not verified: since September 2026 in four countries, elsewhere planned for
-  2027. Then you either go once through Android's "advanced flow", with a day of waiting, or install over USB.
+- **In the app:** the orb, what was said, Pause, End, and settings (address, go on when the screen is locked, interrupt by talking).
+- **Not in the app:** plans, approvals, permissions, settings of the coordinator. **Open the dashboard** shows those in Chrome, where your passkey works.
+- **On the phone** there is only the app and its settings. It has no key and needs no pairing: Tailscale tells the coordinator who you are, as for
+  Chrome on the same phone. If the phone is lost, remove it in Tailscale's list of machines; that shuts out the app and Chrome together.
+- **Android asks** for the microphone and notifications. The app may also use the network, keep the processor awake and hold a talk in the background;
+  Android does not ask for those. No files, contacts or location.
+
+**Build it on the main PC** (needs Java 17 or newer; the first time it loads Android's build tools from Google, whose licence you accept with this):
+```
+python apps\phone\build.py
+```
+This makes `dist\Butler.apk`. On the first build it also makes a signing key in `%LOCALAPPDATA%\CommandCenterPhoneKey`. **Keep a copy of that folder**:
+without it an update cannot be installed over the old app; you would have to remove the app first.
+
+**Install it**, one of two ways:
+- By cable: `winget install Google.PlatformTools`, switch on USB debugging on the phone (tap the build number seven times under Settings, About phone; then
+  Developer options), and run `python apps\phone\build.py --install`.
+- By hand: copy the file to the phone, open it, and allow that app to install unknown apps. Google is adding steps for apps from developers it has not
+  verified, in more and more countries. If Android refuses, use the cable.
+
+Then open Butler, enter the dashboard's address as in Chrome (`https://...`), and tap the orb. Tailscale has to be on.
 
 ## Steps
 | Step | What you get | Size | You test |
@@ -121,7 +133,7 @@ A small native Android app (Kotlin), because a web page stops hearing you when t
 | 11 | **He speaks.** Relay, mouth on the laptop, a speaker button in Ask on phone and PCs | medium | type a question, hear the butler |
 | 12 | He knows your repos and folders (`docs/live-assistant.md`) | medium | "What repositories do I have?" |
 | 13 | **Live mode in the phone's browser.** Ears, orb, interrupting, all ways to end it except those that need the app | large | talk with the screen on |
-| 14 | **The app.** The same with the screen locked, a notification, calls and headphones | large | talk with the phone in your pocket |
+| 14 | **The app.** (built, to be tried on a phone) The same with the screen locked, a notification, calls and headphones | large | talk with the phone in your pocket |
 
 The app comes after the browser version on purpose: relay, ears, mouth and orb are the same, so problems show up before an app is involved, and the
 browser version stays as a backup.

@@ -29,7 +29,7 @@ The window shows what will happen, built by code from the checked fields and nev
 | 11 | He speaks: the laptop's voice reads answers aloud (`docs/voice.md`) | built, to be tried | 10 |
 | 12 | It knows your repos and may look into allowed folders (`docs/assistant.md`) | built, to be tried | nothing |
 | 13 | Live mode in the phone's browser, with the orb (`docs/voice.md`) | built, to be tried | 11 |
-| 14 | The phone app (`docs/live-mode.md`) | large | 13 |
+| 14 | The phone app (`docs/live-mode.md`) | built, to be tried | 13 |
 | 15 | The permission window, and changing files in a workspace (`docs/assistant.md`) | built, to be tried | 12 |
 | 16 | It works on its own through several steps, and suggests (`docs/assistant.md`) | built, to be tried | 15 |
 | 17 | Diagnostics: starts the app, looks at it with Playwright (`docs/assistant.md`) | built, to be tried | 15 |
