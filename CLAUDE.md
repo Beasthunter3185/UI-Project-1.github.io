@@ -201,7 +201,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 ## Voice (`docs/voice.md`, `docs/live-assistant.md`)
 - `voice_lab/` is a separate page on one PC (Pocket TTS on the processor, or Qwen3-TTS on an NVIDIA card: `qwen_engine.py`) in a Python environment of its own. Never import it, or torch, from the coordinator, worker or dashboard. It listens on `127.0.0.1` only and checks Host and Origin.
 - A voice from a sample can only be saved after the operator says they may use it; the recording file is never kept (a saved Qwen voice holds a compressed copy and its words; the docs say so). Do not remove either. All Qwen work runs on one thread; `requirements-qwen.txt` pins versions that were tried.
-- `docs/live-assistant.md` is a plan (steps 11 to 15), not built. Speech must never count as permission.
+- `docs/live-assistant.md` and `docs/live-mode.md` (voice, orb, phone app) are plans (steps 11 to 17), not built. Speech must never count as permission.
 
 ## Dashboard (`dashboard/`)
 - Plain HTML, CSS and classic scripts, no build step. Tabs: Stage (default), Nodes & Tok/s, DAG & Loops, Ask (`assistant.js`), Build, Alerts, Settings. `shell.OLD` keeps `#plan` and `#deploy` links working. `core.js` (helpers, `App` state) loads first, `shell.js` (tabs, run bar, polling) last.
