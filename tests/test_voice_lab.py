@@ -22,6 +22,8 @@ class Fake:
         self.sample = wav
 
     def speak(self, source, text, tuning):
+        if source == "marius":
+            raise ConnectionError("no network")
         if source != "alba" and not source.startswith("saved:"):
             raise ValueError("there is no such voice")
         yield b"\1\0" * 10
@@ -62,6 +64,11 @@ def test_it_speaks_and_says_what_is_wrong(lab):
                           ({"tuning": {**TUNING, "temperature": 9}}, b"temperature")):
         code, body = call("/speak", {**said, **change})
         assert code == 422 and words in body
+
+
+def test_a_failed_download_is_explained(lab):
+    code, body = lab[0]("/speak", {"source": "marius", "text": "Hello", "tuning": TUNING})
+    assert code == 500 and b"is this PC online" in body
 
 
 def test_only_this_pc_and_this_page(lab):

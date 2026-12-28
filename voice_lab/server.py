@@ -80,6 +80,9 @@ def build_handler(engine, store: Store, port: int):
                 self._json({"detail": "not found"}, 404)
             except (ValueError, KeyError, TypeError) as exc:
                 self._json({"detail": str(exc)[:300]}, 422)
+            except Exception as exc:  # Such as a voice that could not be downloaded. Details are in the black window.
+                print(f"Failed: {type(exc).__name__}: {str(exc)[:300]}", flush=True)
+                self._json({"detail": f"This did not work ({type(exc).__name__}). A built-in voice is downloaded the first time it is used: is this PC online?"}, 500)
 
         def _speak(self, body: dict):
             text = str(body["text"]).strip()

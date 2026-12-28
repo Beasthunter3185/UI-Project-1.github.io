@@ -1,2 +1,4 @@
 # Only for the voice lab, in an environment of its own: torch is large, and nothing else here needs it.
 pocket-tts==4.0.1
+# 1.0 removed calls that pocket-tts 4.0.1 uses: the lab would not start.
+tokenizers==0.23.3
