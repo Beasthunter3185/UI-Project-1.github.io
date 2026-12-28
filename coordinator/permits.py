@@ -113,7 +113,7 @@ def _close(conn, permit, answer: str) -> None:
 def refusal(conn, permit, text: str) -> dict:
     """The look that tells the model that it may not."""
     about = workspaces.row(conn, permit["workspace_id"])["repo_id"]
-    return {"command": permit["command"], "fields": json.loads(permit["fields"]), "about": about, "lines": [Line(text=text, repo=about).model_dump()]}
+    return {"command": permit["command"], "fields": json.loads(permit["fields"]), "about": about, "lines": [Line(text=text, repo=about).model_dump()], "ok": False}
 
 
 def answer(conn, permit_id: str, said: str) -> tuple[int, dict | None]:

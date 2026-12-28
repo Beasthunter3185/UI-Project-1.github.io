@@ -14,6 +14,7 @@
   function turn(m, names) {
     const label = (id) => (id === LOCAL ? "your PC" : names[id] || "a removed provider");
     const out = { mine: m.role === "user", text: m.content, state: m.status, card: m.card || null, notes: [],
+      todo: m.todo || [], step: m.status === "pending" && m.step ? `Step ${m.step} of at most 25. Stop ends it.` : "",
       looks: (m.lookups || []).map((l) => ({ title: `${DOES.has(l.command) ? "Asked to" : "Looked up"} ${NAMES[l.command] || l.command}${detail(l.fields)}`, text: l.text })) };
     if (out.mine) return out;
     if (m.status === "pending") out.text = m.waiting;
@@ -28,7 +29,7 @@
 
   // --- page ---------------------------------------------------------------------
   const START = ["What needs me?", "What repositories do I have?", "Why did my last run stop?", "Are my PCs ready?"];
-  let openId = null, chat = null, busy = false, timer = null;
+  let openId = null, chat = null, ideas = [], busy = false, timer = null;
   const path = (...rest) => ["/assistant/chats", ...rest.map(encodeURIComponent)].join("/");
   const say = (text) => { $("askErr").textContent = text; };
 
@@ -72,6 +73,8 @@
     const t = turn(m, names), box = el("div", null, "turn " + (t.mine ? "mine" : "theirs"));
     box.append(el("b", t.mine ? "You" : "Assistant"));
     if (t.text) box.append(el("div", t.text, t.state === "failed" ? "text err" : "text"));
+    if (t.step) box.append(el("div", t.step, "muted"));
+    if (t.todo.length) box.append(el("div", t.todo.map((p) => `${p.done ? "\u2611" : "\u2610"} ${p.text}`).join("\n"), "text"));
     if (t.card) box.append(drawCard(m));
     for (const look of t.looks) {
       const more = el("details");
@@ -86,13 +89,15 @@
 
   function draw() {
     const names = Object.fromEntries(providers.map((p) => [p.provider_id, p.label]));
-    renderIf("ask", [openId, chat, names, Voice.state()], () => {
+    renderIf("ask", [openId, chat, names, Voice.state(), ideas], () => {
       const box = $("askChat"), opened = [...box.querySelectorAll("details")].map((d) => d.open);
       if (chat) box.replaceChildren(...chat.messages.map((m) => drawTurn(m, names)));
       else {
         const line = el("div", null, "row");
         line.append(...START.map((text) => { const b = el("button", text); b.onclick = () => send(text); return b; }));
-        box.replaceChildren(el("p", "Ask about your runs, PCs and limits, or say what you want built. It looks things up by itself. Anything that changes something is a card, and waits for your press.", "muted"), line);
+        const found = el("div", null, "row");
+        found.append(...ideas.map((x) => { const b = el("button", x.text); b.onclick = () => (x.ask ? send(x.ask) : x.chat_id ? open(x.chat_id) : openTab(x.tab)); return b; }));
+        box.replaceChildren(el("p", "Ask about your runs, PCs and limits, or say what you want built. It looks things up by itself. Anything that changes something is a card, and waits for your press.", "muted"), line, ...(ideas.length ? [el("p", "Open right now:", "muted"), found] : []));
       }
       box.querySelectorAll("details").forEach((d, i) => { d.open = !!opened[i]; });  // Keeps what was being read.
       box.scrollTop = box.scrollHeight;
@@ -108,6 +113,7 @@
       const id = openId, [list, found] = await Promise.all([api(path()), id ? api(path(id)) : null]);
       if (openId !== id) return;
       chat = found;
+      if (!id) ideas = await api("/assistant/suggestions").catch(() => []);
       renderIf("askList", [list.chats, openId], () => {
         $("askOld").hidden = !list.chats.length;
         $("askList").replaceChildren(...list.chats.map((c) => {

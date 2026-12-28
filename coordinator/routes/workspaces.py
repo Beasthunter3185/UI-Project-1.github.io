@@ -3,8 +3,9 @@ needs a passkey, except saying no and throwing away."""
 
 from fastapi import APIRouter, Request
 
-from .. import assistant, permits, workspaces
+from .. import assistant, permits, suggestions, workspaces
 from ..permits import Answer, Permit
+from ..suggestions import Suggestion
 from ..workspaces import Kept, Workspace
 from .common import DASHBOARD, tx
 
@@ -23,6 +24,12 @@ def answer(permit_id: str, body: Answer, request: Request):
     with tx(request) as conn:
         assistant.answered(conn, permit_id, body.answer)
         return permits.pending(conn)
+
+
+@router.get("/suggestions", response_model=list[Suggestion])
+def suggested(request: Request):
+    with tx(request) as conn:
+        return suggestions.now(conn, bool(request.app.state.settings.publisher_auth_token))
 
 
 @router.get("/chats/{chat_id}/workspaces", response_model=list[Workspace])

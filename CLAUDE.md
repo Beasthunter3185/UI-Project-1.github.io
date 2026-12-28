@@ -198,6 +198,9 @@ Build a mobile-accessible web command center and hybrid compute mesh:
   in the window. The window's text and the job are fixed when asked (`assistant_permits.request`); the model's words are never shown there. Allowing and Keep
   need a passkey; Keep must name the head the operator saw. `permits.KINDS` sets which commands one "for this chat" covers: a new ability gets a kind of its own.
   `assistant_permits` and `assistant_log` are append-only and never leave out a step. Only `workspace.keep` touches the owner's folder, by an ordinary merge.
+- `assistant_work.py` holds every limit of one message (steps, minutes, failures in a row) and the to-do list; `take` asks it before each step. A new
+  command must count as a step. `suggestions.py` reads facts only and never asks a model.
+- What a model on a PC wrote (a path, a search, the to-do list) can repeat a private repo: `assistant_prompt` leaves it out for a cloud model.
 - `project_rules.py`: AGENTS.md is advice in a prompt, cut at 4,000 characters. It never changes a scope, a check, a tool or a permission.
 - `repo_looks.py`: a planner's read-only requests, answered by a PC at one commit (`worker_node/planning_looks.py`). `may_read` decides whether contents may enter a prompt: `allow_cloud` covers a plan's chat, never code. Erase the results once the message is finished. Only workers with `repo_look` get the task.
 - `chain._repo_facts` tells reviewers of repo work what the checks prove and that existing tests are protected. Keep it: without it they demand changes the worker refuses.

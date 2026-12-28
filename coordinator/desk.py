@@ -138,7 +138,10 @@ def _end(conn, row, status: str, text: str, state: DeskState | None = None) -> d
         workspaces.report(conn, row["workspace_id"], row["command"], status == "done", text, state)
     conn.execute("UPDATE desk_jobs SET status = ?, finished_at = ? WHERE job_id = ?", (status, time.time(), row["job_id"]))
     line = Line(text=schematics.scrub(text), repo=row["about"])
-    return {"command": row["command"], "fields": json.loads(row["fields"]), "about": row["about"], "lines": [line.model_dump()]}
+    look = {"command": row["command"], "fields": json.loads(row["fields"]), "about": row["about"], "lines": [line.model_dump()]}
+    if row["workspace_id"]:
+        look["ok"] = status == "done" and state is not None and (state.check is None or state.check.status == "passed")
+    return look
 
 
 def finish(conn, task_id: str, node_id: str, lease_id: str, results: str, state: DeskState | None = None) -> dict:

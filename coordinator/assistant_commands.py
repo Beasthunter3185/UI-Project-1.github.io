@@ -136,6 +136,13 @@ class RunCheck(_Command):
     check: CheckName
 
 
+class Todo(_Command):
+    points: Annotated[list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]], Field(min_length=1, max_length=10)]
+
+
+TODO = {"todo": (Todo, '{"command": "todo", "points": ["Read calc.py", "Correct add", "Run pytest"]}  your to-do list, for work of several steps')}
+
+
 # Change something, only in a copy of a repo, and only after the operator allowed it (permits.py).
 WORKS: dict[str, tuple[type[_Command], str]] = {
     "write_file": (WriteFile, '{"command": "write_file", "place": "practice", "path": "src/new.py"}  a new file; the whole text follows in one ``` block'),
@@ -158,7 +165,7 @@ CARDS: dict[str, tuple[type[_Command], str]] = {
     "fix_run": (FixRun, '{"command": "fix_run", "run": "2c99156a", "text": "what is wrong"}  a new run that corrects a finished one'),
     "remove_run": (RemoveRun, '{"command": "remove_run", "run": "2c99156a"}  stops and hides a run; it can be restored'),
 }
-ALL = {**LOOKS, **WORKS, **CARDS}
+ALL = {**LOOKS, **TODO, **WORKS, **CARDS}
 _FENCE = re.compile(r"```[a-z]*\s*```", re.I)
 
 
@@ -206,6 +213,7 @@ def find(answer: str) -> tuple[str, str | None, dict]:
     value, start, end = found[0]
     text = _FENCE.sub("", answer[:start] + answer[end:]).strip()
     name = value.pop("command")
+    done = value.pop("done", None)
     if not isinstance(name, str) or name not in ALL:
         raise Malformed("there is no such command. Known: " + ", ".join(ALL))
     if name in ("write_file", "change_file"):  # What follows is the file, which may hold anything.
@@ -220,4 +228,5 @@ def find(answer: str) -> tuple[str, str | None, dict]:
         first = exc.errors()[0]
         where = ".".join(str(p) for p in first["loc"])[:60]
         raise Malformed(f"{name}: {where}: {first['msg']}. Write it like this: {ALL[name][1]}") from None
-    return text, name, fields.model_dump(exclude_none=True)
+    ticked = {"done": done} if type(done) is int else {}  # A point of its to-do list, with any command.
+    return text, name, {**fields.model_dump(exclude_none=True), **ticked}

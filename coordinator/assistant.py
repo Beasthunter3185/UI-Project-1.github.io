@@ -1,8 +1,8 @@
 """Answers the assistant's chat, one step at a time.
 
 A step: ask the first usable model of the `assistant` list (else the planner's list). Its answer is
-text, a looking command, or a card. Ordinary code (assistant_commands.py) decides which; a look is
-run and the message goes back in line for the next step, at most ROUNDS times. A PC entry becomes a
+text, a looking command, a change to files (permits.py), or a card. Ordinary code (assistant_commands.py) decides which; a look is
+run and the message goes back in line for the next step, within the limits of assistant_work.py. A PC entry becomes a
 `planner` task without a run, like a plan reply (schematic_local.py), so workers need no change.
 Cloud answers do not use the planner slot. Nothing here changes a run, a plan, a PC or a setting.
 """
@@ -12,7 +12,7 @@ import json
 import logging
 import time
 
-from . import (app_config, assistant_chats, assistant_commands, assistant_looks, assistant_prompt, desk, hierarchy, leases, permits, providers,
+from . import (app_config, assistant_chats, assistant_commands, assistant_looks, assistant_prompt, assistant_work, desk, hierarchy, leases, permits, providers,
                runtime_keys, schematic_local, schematic_replies, schematics)
 from .assistant_commands import Malformed
 from .db import add_event
@@ -68,52 +68,65 @@ def _finish(conn, message, status: str, content: str, reason: str = "", route: d
 
 
 def _again(conn, message, looks: list, malformed: int = 0) -> None:
-    conn.execute("UPDATE assistant_messages SET lookups = ?, malformed = malformed + ?, started_at = NULL, task_id = NULL "
+    conn.execute("UPDATE assistant_messages SET lookups = ?, malformed = malformed + ?, steps = steps + 1, started_at = NULL, task_id = NULL "
                  "WHERE message_id = ?", (json.dumps(looks), malformed, message["message_id"]))
 
 
 def take(conn, app, message, text: str, route: dict, spent, seen: set) -> None:
-    """What a model wrote: a look, a card or the answer."""
-    looks = json.loads(message["lookups"])
-    last = len(looks) >= assistant_prompt.ROUNDS
+    """What a model wrote: a look, a change, a card or the answer."""
+    looks, limit = json.loads(message["lookups"]), assistant_work.limit(conn, message, json.loads(message["lookups"]))
+
+    def end(content: str, **more) -> None:
+        _finish(conn, message, "done", content, route=route, spent=spent, repos=json.dumps(sorted(seen)), **more)
+
+    def told(command: str, fields: dict, words: str, malformed: int = 0) -> None:
+        note = {"command": command, "fields": fields, "about": None, "lines": [assistant_looks.Line(text=words).model_dump()]}
+        _again(conn, message, [*looks, note], malformed)
+
+    no_answer = f"I stopped because {limit}, and the model gave no answer. What it did and found is below." if limit else NO_ANSWER
     try:
         said, name, fields = assistant_commands.find(text)
     except Malformed as exc:
-        if last:
-            return _finish(conn, message, "done", NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
-        note = assistant_looks.Line(text=f"That command could not be used: {exc}").model_dump()
-        return _again(conn, message, [*looks, {"command": "?", "fields": {}, "about": None, "lines": [note]}], 1)
+        return end(no_answer) if limit else told("?", {}, f"That command could not be used: {exc}", 1)
+    if point := fields.pop("done", None):
+        conn.execute("UPDATE assistant_messages SET todo = ? WHERE message_id = ?", (assistant_work.tick(message, point), message["message_id"]))
+    if name is None:
+        return end(f"{said}\n\n(I stopped because {limit}.)" if limit and assistant_work.working(message, looks) else said)
+    if limit and name not in assistant_commands.CARDS:
+        return end(said or no_answer)
+    if name in assistant_commands.TODO:
+        conn.execute("UPDATE assistant_messages SET todo = ? WHERE message_id = ?", (assistant_work.make(message, fields["points"]), message["message_id"]))
+        return _again(conn, message, looks)
     if name in assistant_commands.LOOKS:
-        if last:
-            return _finish(conn, message, "done", said or NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
-        same = next((x for x in looks if x["command"] == name and x["fields"] == fields), None)
-        if name in desk.KINDS and not same:
-            found = desk.start(conn, app, message, name, fields)
-            if found is None:
-                return None  # A PC looks; then the message comes back here (looked).
-        else:
-            found = assistant_looks.run(conn, app, name, fields) if name not in desk.KINDS else None
-        same = same or next((x for x in looks if x["command"] == name and x["lines"] == found.model_dump()["lines"]), None)
-        if same:  # A small model may ask for the same thing until its rounds are used up. One reminder is enough.
-            if looks[-1].get("again"):
-                return _finish(conn, message, "done", said or NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
-            return _again(conn, message, [*(x for x in looks if x is not same), {**same, "again": True}])
-        return _again(conn, message, [*looks, {"command": name, "fields": fields, **found.model_dump()}])
+        return _look(conn, app, message, looks, name, fields, lambda: end(said or NO_ANSWER))
     if name in assistant_commands.WORKS:
-        if last:
-            return _finish(conn, message, "done", said or NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
         found = permits.start(conn, app, message, name, fields)
         if found is None:
             return None  # The operator is asked, or a PC does it; then the message goes on (answered, looked).
-        return _again(conn, message, [*looks, {"command": name, "fields": permits.short(name, fields), **found.model_dump()}])
-    off = _off(conn, name, fields) if name else ""
-    if off:  # A button that cannot be pressed helps nobody: the model hears why and answers in words.
-        if last:
-            return _finish(conn, message, "done", f"{said}\n\n{off}".strip(), route=route, spent=spent, repos=json.dumps(sorted(seen)))
-        note = assistant_looks.Line(text=f"This card is not shown, because it cannot be used now: {off} Answer in words instead.").model_dump()
-        return _again(conn, message, [*looks, {"command": name, "fields": {}, "about": None, "lines": [note]}])
-    card = json.dumps({"command": name, "fields": schematics.scrub(_pinned(conn, name, fields))}) if name else None
-    _finish(conn, message, "done", said, route=route, spent=spent, repos=json.dumps(sorted(seen)), card=card)
+        look = {"command": name, "fields": permits.short(name, fields), **found.model_dump(), "ok": False}
+        return _again(conn, message, [*looks, look])
+    if off := _off(conn, name, fields):  # A button that cannot be pressed helps nobody: the model hears why and answers in words.
+        return end(f"{said}\n\n{off}".strip()) if limit else told(
+            name, {}, f"This card is not shown, because it cannot be used now: {off} Answer in words instead.")
+    return end(said, card=json.dumps({"command": name, "fields": schematics.scrub(_pinned(conn, name, fields))}))
+
+
+def _look(conn, app, message, looks: list, name: str, fields: dict, give_up) -> None:
+    changed = max((i for i, x in enumerate(looks) if x["command"] in assistant_commands.WORKS), default=-1)
+    current = looks[changed + 1:] if name in desk.KINDS else looks  # A file may be read again once something changed.
+    same = next((x for x in current if x["command"] == name and x["fields"] == fields), None)
+    if name in desk.KINDS and not same:
+        found = desk.start(conn, app, message, name, fields)
+        if found is None:
+            return None  # A PC looks; then the message comes back here (looked).
+    else:
+        found = assistant_looks.run(conn, app, name, fields) if name not in desk.KINDS else None
+    same = same or next((x for x in current if x["command"] == name and x["lines"] == found.model_dump()["lines"]), None)
+    if same:  # A small model may ask for the same thing until its rounds are used up. One reminder is enough.
+        if looks[-1].get("again"):
+            return give_up()
+        return _again(conn, message, [*(x for x in looks if x is not same), {**same, "again": True}])
+    return _again(conn, message, [*looks, {"command": name, "fields": fields, **found.model_dump()}])
 
 
 def _off(conn, name: str, fields: dict) -> str:
@@ -253,7 +266,7 @@ def fail_interrupted(conn) -> None:
 def _claim(conn):
     _sweep(conn)
     message = conn.execute("SELECT * FROM assistant_messages WHERE status = 'pending' AND started_at IS NULL "
-                           "ORDER BY message_id LIMIT 1").fetchone()
+                           "ORDER BY steps, message_id LIMIT 1").fetchone()  # A new question need not wait for long work.
     if message is None:
         return None
     conn.execute("UPDATE assistant_messages SET started_at = ? WHERE message_id = ?", (time.time(), message["message_id"]))

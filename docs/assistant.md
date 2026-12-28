@@ -53,6 +53,20 @@ Ask "Fix add in practice and run the tests". It reads what it needs, and before 
 - Nothing is sent to GitHub. Do that yourself after Keep.
 - Both PCs need the newest worker; an older one only looks.
 
+### Working on its own (`assistant_work.py`, `suggestions.py`)
+
+Ask for something of several steps: "Find out why pytest fails in practice, correct it and check it." It writes a to-do list, then looks,
+changes and checks until it is done. You see the step it is at, its list with ticks, and everything it did. **Stop** ends it at once.
+
+- It stops by itself after 25 steps, 15 minutes (waiting for your answers does not count), a check that failed 3 times in a row, or 3 changes in
+  a row that were not made. Then it says what is done and what is not. Write "go on" to give it another round.
+- A plain question gets 6 looks, as before.
+- Each step gets a short prompt: your message, the list, and the last 4 results whole. That helps small models keep their aim.
+- Each step is one request to a model. With free cloud models, 25 steps are 25 requests of the day's allowance.
+- For bigger work, a plan or a run is still better: there, other models test and question the result.
+- **Suggestions** stand in the empty chat, at most three: changes nobody decided on, a stopped run, a check that failed before work began,
+  finished work that is not on GitHub. They come from the records, not from a model, and nothing starts until you press.
+
 ## AGENTS.md: rules every role gets (`project_rules.py`)
 
 Put a file `AGENTS.md` in the root of a repo and commit it. The planner, the developer and the reviewers get it in their prompt, from the
