@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS assistant_workspaces (
     files        TEXT NOT NULL DEFAULT '[]',    -- JSON: what differs from the base
     diff         TEXT NOT NULL DEFAULT '',      -- for the operator's eyes; emptied at the end
     checks       TEXT NOT NULL DEFAULT '{}',    -- JSON: name -> {status, sha}
+    shot         TEXT NOT NULL DEFAULT '',      -- the newest picture of its app, base64; emptied at the end
+    shot_sha     TEXT,                          -- of which state
     status       TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'keeping', 'kept', 'dropping', 'dropped')),
     reason       TEXT NOT NULL DEFAULT '',      -- why keeping or throwing away did not work
     created_at   REAL NOT NULL,

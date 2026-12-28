@@ -39,6 +39,8 @@ class WorkerSettings(BaseModel):
     tool_keys: SecretStr | None = None
     # Folders the assistant may read (desk_trees.py), as a JSON object {name: full path}.
     folders: str | None = None
+    # Apps the assistant may start (apps.py), as a JSON object {repo folder: {command, port}}.
+    apps: str | None = None
     # When to leave new work alone (load.py). Off unless set, as in Worker.exe.
     hours: str | None = None  # "22-7": from 22:00 until 07:00.
     pause_on_battery: bool = False
@@ -61,6 +63,16 @@ class WorkerSettings(BaseModel):
                 check(name, Path(path))
         except (AttributeError, TypeError):
             raise ValueError("must be a JSON object of names and paths") from None
+        return value
+
+    @field_validator("apps")
+    @classmethod
+    def known_apps(cls, value):
+        from .apps import parse  # Lazy, as above.
+        try:
+            parse(value)
+        except (AttributeError, TypeError, ValueError):
+            raise ValueError("must be a JSON object of repo folders, each with a command and a port") from None
         return value
 
     @field_validator("tool_keys")
@@ -118,6 +130,7 @@ ENV_NAMES = {
     "tools_file": "WORKER_TOOLS_FILE",
     "tool_keys": "WORKER_TOOL_KEYS",
     "folders": "WORKER_FOLDERS",
+    "apps": "WORKER_APPS",
 }
 
 

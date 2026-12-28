@@ -38,6 +38,13 @@ def of_chat(chat_id: str, request: Request):
         return workspaces.of_chat(conn, chat_id)
 
 
+@router.get("/workspaces/{workspace_id}/picture")
+def picture(workspace_id: str, request: Request):
+    """The newest picture of its app, as base64: a page cannot send its token with an <img>."""
+    with tx(request) as conn:
+        return {"jpeg": workspaces.row(conn, workspace_id)["shot"]}
+
+
 @router.post("/workspaces/{workspace_id}/keep", response_model=Workspace)
 def keep(workspace_id: str, body: Kept, request: Request):
     """Merges the changes into the folder on the PC, if nothing of the operator's is in the way."""

@@ -32,7 +32,7 @@ The window shows what will happen, built by code from the checked fields and nev
 | 14 | The phone app (`docs/live-mode.md`) | large | 13 |
 | 15 | The permission window, and changing files in a workspace (`docs/assistant.md`) | built, to be tried | 12 |
 | 16 | It works on its own through several steps, and suggests (`docs/assistant.md`) | built, to be tried | 15 |
-| 17 | Diagnostics: starts the app, looks at it with Playwright | large | 15 |
+| 17 | Diagnostics: starts the app, looks at it with Playwright (`docs/assistant.md`) | built, to be tried | 15 |
 
 ### 12. Repos and folders
 - New looks: `list_repos`, `list_folder`, `read_file`, `search`, each limited in size. A PC answers, as it does for plans today

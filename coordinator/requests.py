@@ -187,7 +187,7 @@ class DeskJob(BaseModel):
     """One step of the assistant on a PC (desk.py): a look into a repo or an allowed folder, by name, or a change in
     a copy of a repo (workspaces.py). Those have a branch."""
 
-    kind: Literal["list", "read", "search", "write", "change", "delete", "rename", "check", "keep", "drop"]
+    kind: Literal["list", "read", "search", "write", "change", "delete", "rename", "check", "try", "keep", "drop"]
     repo: FolderName | None = None
     ref: BranchName | None = None
     folder: FolderName | None = None
@@ -197,6 +197,8 @@ class DeskJob(BaseModel):
     old: str = Field(default="", max_length=20_000)
     to: str = Field(default="", max_length=240)
     check: CheckName | None = None
+    steps: list[Annotated[str, StringConstraints(max_length=400)]] = Field(default_factory=list, max_length=10)  # try: in the page.
+    phone: bool = False
     branch: BranchName | None = None
     base: FullSha | None = None  # None: the copy does not exist yet.
     head: FullSha | None = None  # keep: only exactly this.
@@ -220,6 +222,7 @@ class DeskState(BaseModel):
     diff: str = Field(default="", max_length=110_000)
     what: str = Field(default="", max_length=500)
     check: CheckResult | None = None
+    shot: str = Field(default="", max_length=700_000, repr=False)  # try: the page, a JPEG as base64.
     done: bool = False  # keep and drop: it worked.
 
 

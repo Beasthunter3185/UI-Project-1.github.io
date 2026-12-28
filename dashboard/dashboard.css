@@ -136,3 +136,4 @@ dialog.ask::backdrop { background: rgb(0 0 0 / .6); } .ask h2 { margin-top: 0; }
 #permitText { white-space: pre-wrap; overflow-wrap: anywhere; } .diff div { white-space: pre; min-height: 1.45em; }
 .diff .file { margin-top: 8px; font-weight: 700; color: var(--hub); } .diff .plus { color: var(--ok, #8fc78f); } .diff .minus { color: var(--blocked); } .diff .place { color: var(--muted); }
 #askSpaces .card { margin: 12px 0; }
+.shot { width: 100%; border: 1px solid var(--line); }

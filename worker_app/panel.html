@@ -97,8 +97,19 @@
     <div class="row"><button id="folderPick">Choose folder</button><button id="folderAdd">Allow reading</button></div>
     <p id="folderNote" class="muted" role="status"></p>
   </section>
+  <section>
+    <h2>9. Apps the assistant may start (optional)</h2>
+    <p class="muted">So that the assistant can look at what it built. You write the command; nobody else can see or change it. After your yes in the dashboard it starts the app in its copy of the repo, looks at the page in a hidden browser, and ends it again. This runs the project's code, also what a model wrote, with your Windows account.</p>
+    <p id="appBrowser" class="muted" role="status"></p>
+    <div id="apps"></div>
+    <label>Repo <select id="appRepo"></select></label>
+    <label>Command that starts it <input id="appCommand" maxlength="300" placeholder="npm run dev" /></label>
+    <label>Port it answers at <input id="appPort" inputmode="numeric" maxlength="5" placeholder="5173" /></label>
+    <div class="row"><button id="appAdd">Allow starting</button></div>
+    <p id="appNote" class="muted" role="status"></p>
+  </section>
   <details id="logs"><summary>Log</summary><pre id="log"></pre></details>
   <p class="muted">You can close this window. The worker keeps running. Version <span id="version"></span></p>
-  <script src="/panel.js"></script><script src="/tools.js"></script><script src="/voice.js"></script><script src="/folders.js"></script>
+  <script src="/panel.js"></script><script src="/tools.js"></script><script src="/voice.js"></script><script src="/folders.js"></script><script src="/apps.js"></script>
 </body>
 </html>

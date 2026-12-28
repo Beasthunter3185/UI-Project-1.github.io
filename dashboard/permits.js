@@ -12,6 +12,7 @@
   // What stands above the changes.
   function summary(s) {
     const n = s.files.length, name = s.repo;
+    if (!n && s.status === "open") return `Looked at the app of ${name} on ${s.node_id}; nothing was changed`;
     return { open: `Changed ${n} file${n === 1 ? "" : "s"} in a copy of ${name} on ${s.node_id}`, keeping: `${s.node_id} is putting the changes into ${name}...`, kept: `Kept: the changes are in ${name} on ${s.node_id}`,
       dropping: `${s.node_id} is throwing the changes away...`, dropped: `Thrown away: the changes to ${name}` }[s.status];
   }
@@ -79,18 +80,29 @@
   function space(s) {
     const box = el("div", null, "card"), closed = s.status === "kept" || s.status === "dropped";
     box.append(el("strong", summary(s)));
-    if (!closed) box.append(el("div", checks(s), "muted"));
+    if (!closed && s.files.length) box.append(el("div", checks(s), "muted"));
     if (s.tests_changed.length) box.append(el("div", `Existing tests were changed: ${s.tests_changed.join(", ")}. Look at that closely.`, "err"));
     if (s.reason) box.append(el("div", s.reason, closed ? "muted" : "err"));
-    if (!closed) {
+    if (!closed && s.files.length) {
       const more = el("details");
       more.append(el("summary", "Show the changes"), diffBox(s));
       box.append(more);
     }
+    if (s.picture) {
+      const look = el("details"), img = el("img");
+      img.alt = `The app of ${s.repo}`; img.className = "shot";
+      look.append(el("summary", s.picture === "now" ? "Show the app" : "Show the app (before the last change)"), img);
+      look.ontoggle = async () => {
+        if (!look.open || img.src) return;
+        try { img.src = "data:image/jpeg;base64," + (await api(`/assistant/workspaces/${encodeURIComponent(s.workspace_id)}/picture`)).jpeg; }
+        catch (err) { $("askErr").textContent = problem(err); }
+      };
+      box.append(look);
+    }
     const log = el("details");
     log.append(el("summary", "What was asked and done"), ...s.log.map((e) => el("div", `${new Date(e.at * 1000).toLocaleTimeString()}  ${e.what}`, "muted")));
     box.append(log);
-    if (s.status === "open") {
+    if (s.status === "open" && s.files.length) {
       const line = el("div", null, "row"), keep = el("button", "Keep", "primary"), drop = el("button", "Throw away");
       keep.disabled = drop.disabled = s.busy;
       keep.onclick = () => decide(s, "keep", keep); drop.onclick = () => decide(s, "drop", drop);

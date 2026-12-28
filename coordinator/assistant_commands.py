@@ -143,6 +143,12 @@ class Todo(_Command):
 TODO = {"todo": (Todo, '{"command": "todo", "points": ["Read calc.py", "Correct add", "Run pytest"]}  your to-do list, for work of several steps')}
 
 
+class TryApp(_Command):
+    place: RepoName
+    steps: Annotated[list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]], Field(max_length=10)] = []
+    phone: bool = False
+
+
 # Change something, only in a copy of a repo, and only after the operator allowed it (permits.py).
 WORKS: dict[str, tuple[type[_Command], str]] = {
     "write_file": (WriteFile, '{"command": "write_file", "place": "practice", "path": "src/new.py"}  a new file; the whole text follows in one ``` block'),
@@ -150,6 +156,7 @@ WORKS: dict[str, tuple[type[_Command], str]] = {
     "delete_file": (DeleteFile, '{"command": "delete_file", "place": "practice", "path": "src/old.py"}'),
     "rename_file": (RenameFile, '{"command": "rename_file", "place": "practice", "path": "a.py", "to": "b.py"}'),
     "run_check": (RunCheck, '{"command": "run_check", "place": "practice", "check": "pytest"}  or ruff, node-check, svg-build'),
+    "try_app": (TryApp, '{"command": "try_app", "place": "practice", "steps": ["open /login", "fill Name: Ann", "click Save"], "phone": false}  starts the app and tells you what is on the page and which errors it has; steps may be empty'),
 }
 _BODY = re.compile(r"^(?P<fence>`{3,}|~{3,})[^\n]*\n(?P<body>.*)^(?P=fence)[ \t]*$", re.M | re.S)
 _SWAP = re.compile(r"\A\s*<{5,9} ?OLD[ \t]*\n(?P<old>.*?)^={5,9}[ \t]*\n(?P<new>.*?)^>{5,9} ?NEW[ \t]*\s*\Z", re.M | re.S)

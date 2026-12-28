@@ -20,8 +20,8 @@ from .errors import LeaseError, NotFound
 from .requests import DeskJob
 
 EXPIRE_SECONDS = 600
-KINDS = {"write_file": "change", "change_file": "change", "delete_file": "change", "rename_file": "change", "run_check": "check"}
-_JOB = {"write_file": "write", "change_file": "change", "delete_file": "delete", "rename_file": "rename", "run_check": "check"}
+KINDS = {"write_file": "change", "change_file": "change", "delete_file": "change", "rename_file": "change", "run_check": "check", "try_app": "app"}
+_JOB = {"write_file": "write", "change_file": "change", "delete_file": "delete", "rename_file": "rename", "run_check": "check", "try_app": "try"}
 NO = "The operator did not allow this. Do not try it again; ask in words what they would like instead."
 EXPIRED = "The operator did not answer within 10 minutes, so nothing was done. Say in words what you wanted to do."
 
@@ -50,10 +50,10 @@ def short(command: str, fields: dict) -> dict:
 def start(conn, app, message, command: str, fields: dict) -> Found | None:
     """Do it if this is already allowed, else ask. Something to tell the model instead, if it cannot be done."""
     try:
-        space = workspaces.find(conn, app, message["chat_id"], fields["place"])
+        space = workspaces.find(conn, app, message["chat_id"], fields["place"], app_needed=command == "try_app")
     except NothingThere as exc:
         return Found(lines=[Line(text=f"Not possible: {exc}.")])
-    more = {k: v for k, v in fields.items() if k in ("path", "to", "text", "old", "check")}
+    more = {k: v for k, v in fields.items() if k in ("path", "to", "text", "old", "check", "steps", "phone")}
     if command == "change_file":
         more["text"] = fields["new"]
     wanted, kind = workspaces.job(conn, space, _JOB[command], **more), KINDS[command]
@@ -80,7 +80,7 @@ def waiting(conn, message_id: int):
 
 def _does(command: str, fields: dict) -> str:
     return {"write_file": "write {path}", "change_file": "change {path}", "delete_file": "delete {path}", "rename_file": "rename {path} to {to}",
-            "run_check": "run the check {check}"}[command].format(**fields)
+            "run_check": "run the check {check}", "try_app": "start the app of {place} and look at it"}[command].format(**fields)
 
 
 def _view(conn, permit) -> Permit:
@@ -91,10 +91,14 @@ def _view(conn, permit) -> Permit:
     if permit["kind"] == "change":
         lines.append(f"Files it changed there so far: {len(json.loads(space['files']))}")
         for_chat = f"It may write, change, rename and delete files in this copy of {name} without asking again."
+    elif permit["kind"] == "app":
+        lines += ["It uses the command you wrote in Agent Worker on that PC, opens only this app in a hidden browser, and ends it again.",
+                  "This runs the project's code, also what the model just wrote, with your Windows account. The copy is no wall against that."]
+        for_chat = f"It may start the app of {name} and click through it without asking again."
     else:
         lines.append("This runs the project's code, also what the model just wrote, with your Windows account. The copy is no wall against that.")
         for_chat = f"It may run the fixed checks (pytest, ruff, node-check, svg-build) in this copy of {name} without asking again."
-    text = f"Replace:\n{wanted.old}\n\nWith:\n{wanted.text}" if permit["command"] == "change_file" else wanted.text
+    text = f"Replace:\n{wanted.old}\n\nWith:\n{wanted.text}" if permit["command"] == "change_file" else "\n".join(wanted.steps) or wanted.text
     return Permit(permit_id=permit["permit_id"], chat_id=permit["chat_id"], title=f"May the assistant {_does(permit['command'], fields)}?", lines=lines,
                   text=text, for_chat=for_chat, expires_at=permit["created_at"] + EXPIRE_SECONDS)
 

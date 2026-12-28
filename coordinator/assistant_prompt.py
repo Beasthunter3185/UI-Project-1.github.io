@@ -88,6 +88,10 @@ def _can_work(conn) -> bool:
         and conn.execute("SELECT 1 FROM repos LIMIT 1").fetchone() is not None
 
 
+def _can_try(conn) -> bool:
+    return any(h.get("apps") for h in desk.ready(conn).values())
+
+
 def build(conn, message, cloud: bool) -> tuple[str, set[str]]:
     """The prompt, and every repo it says something about."""
     limit = prompt_budget.CLOUD_LIMIT if cloud else prompt_budget.local_limit(conn)
@@ -102,7 +106,7 @@ def build(conn, message, cloud: bool) -> tuple[str, set[str]]:
     names = ", ".join(r["name"] for r in conn.execute("SELECT name FROM repos WHERE allow_cloud_review >= ? "
                                                       "ORDER BY name LIMIT 20", (int(cloud),))) or "none"
     before = (f"{RULES}\n\nLooking up:\n" + "\n".join(f"- {text}" for _, text in LOOKS.values())
-              + (f"\n\n{WORK}\n" + "\n".join(f"- {text}" for _, text in [*TODO.values(), *WORKS.values()]) if _can_work(conn) else "")
+              + (f"\n\n{WORK}\n" + "\n".join(f"- {text}" for _, text in [*TODO.values(), *(v for k, v in WORKS.items() if k != "try_app" or _can_try(conn))]) if _can_work(conn) else "")
               + f"\n\n{ACT}\n" + "\n".join(f"- {text}" for _, text in CARDS.values())
               + f"\n\nRepos: {names}\n\nConversation:\n")
     for look in looks:

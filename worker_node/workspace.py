@@ -12,6 +12,7 @@ import re
 from coordinator.gate_models import CheckSpec, RepoAssignment, StopHookPolicy
 from coordinator.requests import DeskJob, DeskState, FileChange
 
+from . import apps
 from .checks import run_check
 from .edits import EditRejected, Edits, apply
 from .gitops import GitError, commit_of, git
@@ -20,7 +21,7 @@ from .paths import UnsafePath, inside, repo_folders
 from .planning_looks import SECRET
 from .worktrees import Worktree
 
-KINDS = {"write", "change", "delete", "rename", "check", "keep", "drop"}
+KINDS = {"write", "change", "delete", "rename", "check", "try", "keep", "drop"}
 MAX_DIFF, MAX_FILES = 100_000, 200
 
 
@@ -99,6 +100,12 @@ def _tree(settings, job: DeskJob) -> Worktree:
         policy=StopHookPolicy(checks=[CheckSpec(name="pytest")])))
 
 
+def _leave(tree: Worktree) -> None:
+    tree.close()
+    if tree.base_sha and commit_of(tree.main, f"refs/heads/{tree.branch}") == tree.base_sha:
+        git(tree.main, "branch", "-D", tree.branch)  # Nothing was changed, so nothing is kept.
+
+
 def _edit(tree: Worktree, job: DeskJob) -> tuple[str, DeskState]:
     tree.create()
     what = _change(tree, job)
@@ -115,6 +122,17 @@ async def _check(settings, tree: Worktree, job: DeskJob) -> tuple[str, DeskState
     await asyncio.to_thread(tree.restore)
     now = await asyncio.to_thread(state, tree, "", found)
     return f"{job.check}: {found.status}.\n{found.output[-3000:]}", now
+
+
+async def _try(settings, tree: Worktree, job: DeskJob) -> tuple[str, DeskState]:
+    app = apps.parse(settings.apps).get(job.repo)
+    if app is None:
+        raise Refused("this PC's owner has not allowed starting this app; that is done in Agent Worker, step 9")
+    await asyncio.to_thread(tree.create)
+    text, shot = await apps.look(app, tree, job.steps, job.phone)
+    await asyncio.to_thread(tree.restore)
+    now = await asyncio.to_thread(state, tree, "; ".join(job.steps)[:300])
+    return text, now.model_copy(update={"shot": shot})
 
 
 def keep(settings, job: DeskJob) -> tuple[str, DeskState]:
@@ -164,10 +182,12 @@ async def do(settings, job: DeskJob) -> tuple[str, DeskState | None]:
         _folder(settings, job)
         tree = _tree(settings, job)
         try:
-            return await _check(settings, tree, job) if job.kind == "check" else await asyncio.to_thread(_edit, tree, job)
+            if job.kind in ("check", "try"):
+                return await (_check if job.kind == "check" else _try)(settings, tree, job)
+            return await asyncio.to_thread(_edit, tree, job)
         finally:
-            await asyncio.to_thread(tree.close)
-    except (Refused, EditRejected, UnsafePath) as exc:
+            await asyncio.to_thread(_leave, tree)
+    except (Refused, EditRejected, UnsafePath, apps.CannotTry) as exc:
         return f"Not done: {exc}.", None
 
 

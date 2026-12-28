@@ -72,7 +72,7 @@ def test_anything_else_is_malformed(text, words):
 def test_nothing_that_needs_the_operators_own_hand_is_a_command():
     assert set(assistant_commands.ALL) == {
         "list_runs", "show_run", "why_stopped", "needs_you", "pcs", "limits", "model_tests", "list_plans", "help",
-        "list_repos", "list_folder", "read_file", "search", "todo", "write_file", "change_file", "delete_file", "rename_file", "run_check", "draft_plan", "copy_plan", "fill_run", "start_run", "stop_pc_work", "unblock", "remove_run", "fix_run"}
+        "list_repos", "list_folder", "read_file", "search", "todo", "write_file", "change_file", "delete_file", "rename_file", "run_check", "try_app", "draft_plan", "copy_plan", "fill_run", "start_run", "stop_pc_work", "unblock", "remove_run", "fix_run"}
 
 
 # --- looking ------------------------------------------------------------------

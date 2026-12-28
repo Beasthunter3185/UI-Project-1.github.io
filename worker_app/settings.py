@@ -34,6 +34,7 @@ class Choices(BaseModel):
     yield_gpu: bool = True
     paused: bool = False
     folders: dict[str, str] = Field(default_factory=dict)  # What the assistant may read (folder_setup.py): name, path.
+    apps: dict[str, dict] = Field(default_factory=dict)  # Which apps the assistant may start (app_setup.py): repo, {command, port}.
     voice: str = ""  # The saved voice that speaks on this PC (voice_setup.py). Empty: none.
     ears: bool = False  # Turns speech from the live mode into words here.
     request_id: str = ""  # An open question to the coordinator (pairing.py).
@@ -67,6 +68,7 @@ class Store:
                 "allow_checks": c.allow_checks and "1", "hours": c.hours,
                 "pause_on_battery": c.pause_on_battery and "1", "yield_gpu": c.yield_gpu and "1",
                 "voice_mb": voice_setup.memory_mb(c.voice) if c.voice else 0, "output_dir": str(self.folder / "output"), "tools_file": str(self.tools_file),
+                "apps": json.dumps(c.apps) if c.apps else "",
                 # One that is gone (a drive not plugged in) must not keep the worker from starting.
                 "folders": json.dumps(kept) if (kept := {n: p for n, p in c.folders.items() if Path(p).is_dir()}) else ""}
 

@@ -67,6 +67,30 @@ changes and checks until it is done. You see the step it is at, its list with ti
 - **Suggestions** stand in the empty chat, at most three: changes nobody decided on, a stopped run, a check that failed before work began,
   finished work that is not on GitHub. They come from the records, not from a model, and nothing starts until you press.
 
+### Looking at the app it built (`worker_node/apps.py`, `page_probe.py`, `worker_app/app_setup.py`)
+
+Ask "Start the app and see whether the login page works." After your yes it starts the app in its copy, opens it in a hidden browser, clicks through
+the steps, and reads what is on the page and which errors it has. You see a picture under **Show the app**. Then the app is ended.
+
+Set it up once on the PC that has the repo:
+
+1. The browser part, in PowerShell from the project folder. It uses the Edge that Windows already has:
+   ```
+   python -m venv "$env:LOCALAPPDATA\AgentBrowser\env"
+   & "$env:LOCALAPPDATA\AgentBrowser\env\Scripts\python.exe" -m pip install -r worker_node\requirements-browser.txt
+   ```
+2. In Agent Worker, step 9: choose the repo, write the command that starts it (such as `npm run dev`) and the port it answers at.
+
+- **It runs code a model wrote, with your Windows account.** The copy is no wall against that. A container or Windows Sandbox would be.
+- The command stays on that PC. The dashboard knows only that this repo may be started. A model can neither see nor change it.
+- The browser opens only that port on that PC. Fonts, pictures or programs from the internet are not loaded, and the answer says so.
+- The app gets no keys from the worker, and an empty user folder. If it needs settings, give it a start script of its own.
+- `node_modules` of your own folder is used, so run `npm install` there once. For Python, name the Python that has the packages:
+  `C:\envs\site\Scripts\python.exe app.py`.
+- The port must be free: close your own copy of the app first. An app gets 60 seconds to start and 60 to be looked at.
+- Steps are only: open a path, click a text, fill a field, press a key.
+- The newest picture is kept until you decide on the changes or delete the chat.
+
 ## AGENTS.md: rules every role gets (`project_rules.py`)
 
 Put a file `AGENTS.md` in the root of a repo and commit it. The planner, the developer and the reviewers get it in their prompt, from the

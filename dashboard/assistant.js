@@ -4,9 +4,9 @@
   const LOCAL = "ollama";
   const NAMES = { list_runs: "the runs", show_run: "one run", why_stopped: "why a run stopped", needs_you: "what needs you", pcs: "the PCs",
     limits: "the providers' limits", model_tests: "the model tests", list_plans: "the plans", help: "how this works",
-    list_repos: "your repos and folders", list_folder: "a folder", read_file: "a file", search: "a search", write_file: "write a file", change_file: "change a file", delete_file: "delete a file", rename_file: "rename a file", run_check: "run a check", "?": "a command it wrote wrong" };
+    list_repos: "your repos and folders", list_folder: "a folder", read_file: "a file", search: "a search", write_file: "write a file", change_file: "change a file", delete_file: "delete a file", rename_file: "rename a file", run_check: "run a check", try_app: "start the app and look at it", "?": "a command it wrote wrong" };
 
-  const DOES = new Set(["write_file", "change_file", "delete_file", "rename_file", "run_check"]);
+  const DOES = new Set(["write_file", "change_file", "delete_file", "rename_file", "run_check", "try_app"]);
 
   // --- pure (tested under node) -------------------------------------------------
   const detail = (f) => (f.run ? ` (${f.run.slice(0, 8)})` : f.place ? ` (${[f.place, f.text ? `"${f.text}"` : f.check || f.path].filter(Boolean).join(", ")})` : "");

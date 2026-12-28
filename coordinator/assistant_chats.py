@@ -165,5 +165,6 @@ def remove(conn, chat_id: str) -> None:
     _row(conn, chat_id)
     if workspaces.unfinished(conn, chat_id):
         raise LeaseError("this chat has changed files that are neither kept nor thrown away; decide that first")
+    conn.execute("UPDATE assistant_workspaces SET shot = '' WHERE chat_id = ? AND shot != ''", (chat_id,))
     conn.execute("DELETE FROM assistant_messages WHERE chat_id = ?", (chat_id,))
     conn.execute("DELETE FROM assistant_chats WHERE chat_id = ?", (chat_id,))

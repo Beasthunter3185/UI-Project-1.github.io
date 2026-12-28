@@ -66,11 +66,12 @@ _GATE = ("import subprocess,sys; sys.stdin.readline(); "
          "sys.exit(subprocess.run(sys.argv[1:], stdin=subprocess.DEVNULL).returncode)")
 
 
-async def run(argv: list[str], cwd: Path, env: dict[str, str], timeout: float) -> Finished:
-    """Never uses a shell. Cancelling this also kills the whole process tree."""
+async def run(argv: list[str], cwd: Path, env: dict[str, str], timeout: float,
+              tail: bytearray | None = None) -> Finished:
+    """Never uses a shell. Cancelling this also kills the whole process tree. tail: gets the end of the output while it runs."""
     job = _Job() if WINDOWS else None
     started, process = time.monotonic(), None
-    tail = bytearray()
+    tail = bytearray() if tail is None else tail
 
     async def read() -> None:
         while chunk := await process.stdout.read(8192):

@@ -18,13 +18,14 @@ from worker_node.paths import repo_folders
 from worker_node.profiler import _hardware
 
 from . import VERSION, pairing, setup_steps, windows
+from .app_setup import AppSetup
 from .folder_setup import FolderSetup
 from .tool_setup import ToolSetup
 from .voice_setup import VoiceSetup
 
 PAGES = {"/": ("panel.html", "text/html"), "/panel.css": ("panel.css", "text/css"),
          "/panel.js": ("panel.js", "application/javascript"), "/tools.js": ("tools.js", "application/javascript"),
-         "/folders.js": ("folders.js", "application/javascript"), "/voice.js": ("voice.js", "application/javascript")}
+         "/apps.js": ("apps.js", "application/javascript"), "/folders.js": ("folders.js", "application/javascript"), "/voice.js": ("voice.js", "application/javascript")}
 _FIELDS = {"node_id", "default_model", "context_tokens", "repos_root", "allow_checks", "hours",
            "pause_on_battery", "yield_gpu"}
 
@@ -35,6 +36,7 @@ class Panel:
         self.tools = ToolSetup(store, lambda: supervisor.update(restart=True))
         self.voice = VoiceSetup(store, lambda: supervisor.update(restart=True))
         self.folders = FolderSetup(store, lambda: supervisor.update(restart=True))
+        self.apps = AppSetup(store, lambda: supervisor.update(restart=True))
         self.secret, self._cookie, self._links = secrets.token_urlsafe(32), secrets.token_urlsafe(32), {}
         self.hardware = _hardware().model_dump(mode="json")
         self.pairing, self._slow, self._slow_at, self._picking = "", {}, 0.0, threading.Lock()
@@ -142,7 +144,7 @@ class Panel:
                 "running": self.supervisor.running, "refused": self.supervisor.refused,
                 "worker": self.supervisor.state, "work": {"text": self.work.text, "running": self.work.running},
                 "autostart": windows.autostart(), "installed": windows.launcher() is not None,
-                "tools": self.tools.state(), "speech": self.voice.state(), "folders": self.folders.state()}
+                "tools": self.tools.state(), "speech": self.voice.state(), "folders": self.folders.state(), "apps": self.apps.state()}
 
     # --- what the page can do ---
     def actions(self) -> dict:
@@ -151,7 +153,7 @@ class Panel:
                 "/autostart": lambda v: windows.set_autostart(v.get("on") is True),
                 "/install": lambda v: self.work.install(str(v.get("program"))),
                 "/pull": lambda v: self.work.pull(self.store.choices.ollama_url, str(v.get("model"))),
-                "/choose-folder": self._choose_folder, **self.tools.actions(), **self.voice.actions(), **self.folders.actions(),
+                "/choose-folder": self._choose_folder, **self.tools.actions(), **self.voice.actions(), **self.folders.actions(), **self.apps.actions(),
                 "/log": lambda v: {"lines": self.supervisor.log_tail()}}
 
     def _ask(self, values: dict) -> None:

@@ -201,6 +201,9 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `assistant_work.py` holds every limit of one message (steps, minutes, failures in a row) and the to-do list; `take` asks it before each step. A new
   command must count as a step. `suggestions.py` reads facts only and never asks a model.
 - What a model on a PC wrote (a path, a search, the to-do list) can repeat a private repo: `assistant_prompt` leaves it out for a cloud model.
+- `worker_node/apps.py` starts a repo's app for `try_app`: command and port come only from the panel on that PC (`WORKER_APPS`); the coordinator knows
+  the repo's name alone (`HardwareProfile.apps`). `page_probe.py` runs in a Python of its own, imports nothing of this project, opens only that
+  port, and knows four kinds of steps. Never add one that runs a script in the page. `_Modules` removes its link, never the folder behind it.
 - `project_rules.py`: AGENTS.md is advice in a prompt, cut at 4,000 characters. It never changes a scope, a check, a tool or a permission.
 - `repo_looks.py`: a planner's read-only requests, answered by a PC at one commit (`worker_node/planning_looks.py`). `may_read` decides whether contents may enter a prompt: `allow_cloud` covers a plan's chat, never code. Erase the results once the message is finished. Only workers with `repo_look` get the task.
 - `chain._repo_facts` tells reviewers of repo work what the checks prove and that existing tests are protected. Keep it: without it they demand changes the worker refuses.
