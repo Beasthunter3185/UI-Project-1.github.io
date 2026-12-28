@@ -1,0 +1,2 @@
+# Only for the voice lab, in an environment of its own: torch is large, and nothing else here needs it.
+pocket-tts==4.0.1

@@ -198,6 +198,11 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `chain._repo_facts` tells reviewers of repo work what the checks prove and that existing tests are protected. Keep it: without it they demand changes the worker refuses.
 - `closing_report.py` is written by code from the records, never by a model. `fix_run.py` makes a new run (`runs.fix_of`) with the old run's models: work kept on a PC must not reach the cloud because the saved lists changed. The finished run is never changed, and a fix stays on the PC that has the commit.
 
+## Voice (`docs/voice.md`, `docs/live-assistant.md`)
+- `voice_lab/` is a separate page on one PC (Pocket TTS on the processor) in a Python environment of its own. Never import it, or torch, from the coordinator, worker or dashboard. It listens on `127.0.0.1` only and checks Host and Origin.
+- A voice from a sample can only be saved after the operator says they may use it; the recording is never kept. Do not remove either.
+- `docs/live-assistant.md` is a plan (steps 11 to 15), not built. Speech must never count as permission.
+
 ## Dashboard (`dashboard/`)
 - Plain HTML, CSS and classic scripts, no build step. Tabs: Stage (default), Nodes & Tok/s, DAG & Loops, Ask (`assistant.js`), Build, Alerts, Settings. `shell.OLD` keeps `#plan` and `#deploy` links working. `core.js` (helpers, `App` state) loads first, `shell.js` (tabs, run bar, polling) last.
 - `server.py` serves only the names in `ASSET_NAMES` and `ORBITAL_NAMES`; a new file must be added there and in `index.html` (a test compares them). The orbital modules are served from `docs/orbital/`, their only copy, so deploy that directory too.
