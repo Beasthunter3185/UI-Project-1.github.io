@@ -73,8 +73,9 @@
 
     <section role="tabpanel" id="p-ask" aria-labelledby="t-ask" hidden><div class="list">
       <div id="askChat" aria-live="polite"></div>
+      <div id="askSpaces"></div>
       <label>Message <textarea id="askText" rows="2" maxlength="4000"></textarea></label>
-      <div class="row"><button id="askSend" class="primary">Send</button><button id="askLive" hidden>Talk</button><button id="askNew" hidden>New chat</button><button id="askRemove" hidden>Delete chat</button> <span id="askErr" class="err" role="alert"></span></div>
+      <div class="row"><button id="askSend" class="primary">Send</button><button id="askLive" hidden>Talk</button><button id="askStop" hidden>Stop</button><button id="askLater" class="danger" hidden>It needs your permission</button><button id="askNew" hidden>New chat</button><button id="askRemove" hidden>Delete chat</button> <span id="askErr" class="err" role="alert"></span></div>
       <label class="check" id="askAloudRow" hidden><input type="checkbox" id="askAloud" /> Read new answers aloud <span id="askAloudNote" class="muted"></span></label>
       <details id="askOld" hidden><summary>Earlier chats</summary><div id="askList"></div></details>
     </div></section>
@@ -198,6 +199,14 @@
     <button role="tab" id="t-settings" aria-controls="p-settings">Settings</button>
   </nav>
 
+  <dialog id="permit" class="ask" aria-labelledby="permitTitle">
+    <h2 id="permitTitle"></h2>
+    <div id="permitLines"></div>
+    <pre id="permitText"></pre>
+    <p id="permitChatMeans" class="muted"></p>
+    <div class="row"><button id="permitOnce" class="primary">Allow once</button><button id="permitChat">Allow for this chat</button><button id="permitNo">No</button></div>
+    <p id="permitLeft" class="muted"></p><p id="permitErr" class="err" role="alert"></p>
+  </dialog>
   <dialog id="live" aria-labelledby="liveState">
     <p id="liveState" role="status"></p>
     <canvas id="liveOrb" role="button" aria-label="Interrupt, or go on after a pause"></canvas>
@@ -233,6 +242,6 @@
   <script src="/plan-parts.js"></script><script src="/plan-keep.js"></script><script src="/plan-versions.js"></script><script src="/plan-draft.js"></script><script src="/plan-steps.js"></script>
   <script src="/plan-chat.js"></script><script src="/plan-library.js"></script>
   <script src="/map-model.js"></script><script src="/map-physics.js"></script><script src="/map-light.js"></script><script src="/map-draw.js"></script><script src="/map-sheet.js"></script><script src="/map-view.js"></script>
-  <script src="/live-sound.js"></script><script src="/live-mic.js"></script><script src="/live-orb.js"></script><script src="/voice.js"></script><script src="/assistant.js"></script><script src="/live.js"></script><script src="/shell.js"></script>
+  <script src="/live-sound.js"></script><script src="/live-mic.js"></script><script src="/live-orb.js"></script><script src="/voice.js"></script><script src="/permits.js"></script><script src="/assistant.js"></script><script src="/live.js"></script><script src="/shell.js"></script>
 </body>
 </html>

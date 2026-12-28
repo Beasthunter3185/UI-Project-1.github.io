@@ -12,7 +12,7 @@ import json
 import logging
 import time
 
-from . import (app_config, assistant_commands, assistant_looks, assistant_prompt, desk, hierarchy, leases, providers,
+from . import (app_config, assistant_chats, assistant_commands, assistant_looks, assistant_prompt, desk, hierarchy, leases, permits, providers,
                runtime_keys, schematic_local, schematic_replies, schematics)
 from .assistant_commands import Malformed
 from .db import add_event
@@ -99,6 +99,13 @@ def take(conn, app, message, text: str, route: dict, spent, seen: set) -> None:
                 return _finish(conn, message, "done", said or NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
             return _again(conn, message, [*(x for x in looks if x is not same), {**same, "again": True}])
         return _again(conn, message, [*looks, {"command": name, "fields": fields, **found.model_dump()}])
+    if name in assistant_commands.WORKS:
+        if last:
+            return _finish(conn, message, "done", said or NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
+        found = permits.start(conn, app, message, name, fields)
+        if found is None:
+            return None  # The operator is asked, or a PC does it; then the message goes on (answered, looked).
+        return _again(conn, message, [*looks, {"command": name, "fields": permits.short(name, fields), **found.model_dump()}])
     off = _off(conn, name, fields) if name else ""
     if off:  # A button that cannot be pressed helps nobody: the model hears why and answers in words.
         if last:
@@ -130,9 +137,9 @@ def _waiting_for(conn, task_id: str):
     return conn.execute("SELECT * FROM assistant_messages WHERE task_id = ? AND status = 'pending'", (task_id,)).fetchone()
 
 
-def looked(conn, task_id: str, node_id: str, lease_id: str, results: str) -> Task:
-    """A PC did what the model asked to see; the model goes on with it."""
-    message, look = _waiting_for(conn, task_id), desk.finish(conn, task_id, node_id, lease_id, results)
+def looked(conn, task_id: str, node_id: str, lease_id: str, results: str, state=None) -> Task:
+    """A PC did what the model asked for; the model goes on with it."""
+    message, look = _waiting_for(conn, task_id), desk.finish(conn, task_id, node_id, lease_id, results, state)
     if message is not None:
         _again(conn, message, [*json.loads(message["lookups"]), look])
     return leases.get_task(conn, task_id)
@@ -143,6 +150,33 @@ def _not_looked(conn, task: Task, reason: str) -> bool:
     if look and message is not None:
         _again(conn, message, [*json.loads(message["lookups"]), look])
     return look is not None
+
+
+def _go_on(conn, message_id: int, look: dict) -> None:
+    message = conn.execute("SELECT * FROM assistant_messages WHERE message_id = ? AND status = 'pending'", (message_id,)).fetchone()
+    if message is not None:
+        _again(conn, message, [*json.loads(message["lookups"]), look])
+
+
+def answered(conn, permit_id: str, said: str) -> None:
+    """The operator allowed something, or did not."""
+    message_id, look = permits.answer(conn, permit_id, said)
+    if look:
+        _go_on(conn, message_id, look)
+
+
+def halt(conn, chat_id: str) -> bool:
+    """End what is going on in a chat. Whatever a PC does for it ends too."""
+    message = assistant_chats.pending(conn, chat_id)
+    if message is None:
+        return False
+    permits.withdraw(conn, message["message_id"])
+    if message["task_id"]:
+        task = leases.get_task(conn, message["task_id"])
+        if desk.give_up(conn, task, "stopped by the operator") is None and task.status in (TaskStatus.QUEUED, TaskStatus.LEASED):
+            leases.finish(conn, task.task_id, TaskStatus.FAILED)
+    _finish(conn, message, "done", "Stopped.")
+    return True
 
 
 def is_reply(conn, task: Task | None) -> bool:
@@ -194,9 +228,13 @@ def reply(conn, app, task_id: str, node_id: str, lease_id: str, text: str, model
 
 def _sweep(conn) -> None:
     """Move on from answers and looks the PC will not deliver."""
+    for message_id, look in permits.expired(conn):
+        _go_on(conn, message_id, look)
     for task, reason in desk.overdue(conn):
         _not_looked(conn, task, reason)
     for message in conn.execute("SELECT * FROM assistant_messages WHERE status = 'pending' AND task_id IS NOT NULL").fetchall():
+        if desk.of_task(conn, message["task_id"]):
+            continue  # A step on a PC, which needs no role. desk.overdue has looked at it.
         task = leases.get_task(conn, message["task_id"])
         if task.status in (TaskStatus.DONE, TaskStatus.FAILED):
             _give_up(conn, message, task, "the worker sent no answer; it may need an update")
@@ -208,7 +246,8 @@ def _sweep(conn) -> None:
 
 def fail_interrupted(conn) -> None:
     conn.execute("UPDATE assistant_messages SET status = 'failed', finished_at = ?, reason = 'the coordinator restarted' "
-                 "WHERE status = 'pending' AND task_id IS NULL AND started_at IS NOT NULL", (time.time(),))
+                 "WHERE status = 'pending' AND task_id IS NULL AND started_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM assistant_permits p "
+                 "WHERE p.message_id = assistant_messages.message_id AND p.answer IS NULL)", (time.time(),))
 
 
 def _claim(conn):

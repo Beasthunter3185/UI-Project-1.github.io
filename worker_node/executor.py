@@ -11,7 +11,7 @@ from coordinator.prompting import NO_VERDICT, build_prompt, judge, verdict_quest
 from coordinator.role_models import is_cloud_model
 from coordinator.usage import Completion
 
-from . import baseline, desk, listing, live_report, lookups, planning_looks, replies, tools
+from . import baseline, desk, listing, live_report, lookups, planning_looks, replies, tools, workspace
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .jobs import Job, Jobs
@@ -248,7 +248,7 @@ class Executor:
             elif look is not None:
                 await planning_looks.run(self, job, look)
             elif errand is not None:
-                await desk.run(self, job, errand)
+                await (workspace if errand.kind in workspace.KINDS else desk).run(self, job, errand)
             elif repo is not None:
                 await self._repo_pipeline(job, task, repo)
             else:

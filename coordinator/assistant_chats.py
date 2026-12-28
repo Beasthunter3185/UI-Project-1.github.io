@@ -9,7 +9,7 @@ import uuid
 
 from pydantic import BaseModel, Field
 
-from . import assistant_cards, db, desk, leases, schematics
+from . import assistant_cards, db, desk, permits, schematics, workspaces
 from .errors import LeaseError, NotFound
 from .models import TaskStatus
 
@@ -39,6 +39,7 @@ class Message(BaseModel):
     lookups: list[Look]
     card: assistant_cards.Card | None = None
     waiting: str = ""  # While pending: for what.
+    permission: bool = False  # It waits for the operator's yes or no (permits.py).
     provider_id: str | None
     model: str | None
     node_id: str | None
@@ -86,12 +87,17 @@ def list_all(conn) -> ChatList:
 def _waiting(conn, row) -> str:
     if row["status"] != "pending":
         return ""
+    if permits.waiting(conn, row["message_id"]):
+        return "Waiting for your permission..."
     if not row["task_id"]:
         return "Looking things up and writing..."
     task = db.task_row(conn, row["task_id"])
     look = desk.of_task(conn, row["task_id"])
     if look:
         where = json.loads(look["fields"]).get("place", "")
+        if look["workspace_id"]:
+            does = "runs a check in" if look["command"] == "run_check" else "changes files in a copy of"
+            return f"{task['claimed_by']} {does} {where}..." if task["status"] == TaskStatus.LEASED else f"Waiting for {look['node_id']} to go on in {where}..."
         return f"{task['claimed_by']} looks into {where}..." if task["status"] == TaskStatus.LEASED else f"Waiting for a PC to look into {where}..."
     if task["status"] == TaskStatus.LEASED:
         return f"{task['claimed_by']} is writing..."
@@ -108,6 +114,7 @@ def _message(conn, row) -> Message:
     looks = [Look(command=x["command"], fields=x["fields"], text="\n".join(line["text"] for line in x["lines"]))
              for x in json.loads(row["lookups"])]
     return Message(**{**dict(row), "lookups": looks, "fallbacks": json.loads(row["fallbacks"]), "waiting": _waiting(conn, row),
+                      "permission": row["status"] == "pending" and permits.waiting(conn, row["message_id"]) is not None,
                       "card": card and assistant_cards.view(conn, card["command"], card["fields"], bool(row["pressed_at"]))})
 
 
@@ -148,10 +155,7 @@ def press(conn, chat_id: str, message_id: int) -> None:
 
 def remove(conn, chat_id: str) -> None:
     _row(conn, chat_id)
-    row = pending(conn, chat_id)
-    if row and row["task_id"]:
-        task = leases.get_task(conn, row["task_id"])
-        if task.status in (TaskStatus.QUEUED, TaskStatus.LEASED):
-            leases.finish(conn, task.task_id, TaskStatus.FAILED)
+    if workspaces.unfinished(conn, chat_id):
+        raise LeaseError("this chat has changed files that are neither kept nor thrown away; decide that first")
     conn.execute("DELETE FROM assistant_messages WHERE chat_id = ?", (chat_id,))
     conn.execute("DELETE FROM assistant_chats WHERE chat_id = ?", (chat_id,))

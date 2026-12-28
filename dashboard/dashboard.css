@@ -130,3 +130,9 @@ dialog.ask::backdrop { background: rgb(0 0 0 / .6); } .ask h2 { margin-top: 0; }
 #liveState { min-height: 20px; text-align: center; } #liveOrb { flex: none; width: min(70vw, 38dvh); aspect-ratio: 1; cursor: pointer; }
 #liveWords { flex: 1; width: 100%; min-height: 0; overflow-y: auto; } #liveAnswer { font-size: 16px; }
 #live .row { width: 100%; justify-content: center; } #live .row button { flex: 1; max-width: 200px; }
+
+/* The question for permission, and what the assistant changed. */
+#permitText, .diff { max-height: 40vh; overflow: auto; margin: 8px 0; padding: 8px; border: 1px solid var(--line); background: var(--bg); font: 13px/1.45 ui-monospace, Consolas, monospace; }
+#permitText { white-space: pre-wrap; overflow-wrap: anywhere; } .diff div { white-space: pre; min-height: 1.45em; }
+.diff .file { margin-top: 8px; font-weight: 700; color: var(--hub); } .diff .plus { color: var(--ok, #8fc78f); } .diff .minus { color: var(--blocked); } .diff .place { color: var(--muted); }
+#askSpaces .card { margin: 12px 0; }

@@ -34,6 +34,25 @@ Ask "What repositories do I have?", "What is in practice?" or "Where is add used
 - After the answer, the chat keeps at most 4,000 characters of each thing it read.
 - **Set the context size** in Agent Worker, step 2 (for example 16384). Without it a prompt stays at 8,000 characters, too little to read files.
 
+### Changing files (`permits.py`, `workspaces.py`, `worker_node/workspace.py`, `dashboard/permits.js`)
+
+Ask "Fix add in practice and run the tests". It reads what it needs, and before the first change **a window asks you**: **Allow once**,
+**Allow for this chat** or **No**. The window says which PC, which repo and which file, and shows the text. The system writes it, never the model.
+
+- It works in **a copy**: a branch of its own on your PC, `wip/<id>/assistant`. Your folder stays as it is.
+- Changing files and running checks are asked for separately. A check runs the project's code, also what the model just wrote, with your
+  Windows account, and only on a PC where you allowed checks (Agent Worker, step 4).
+- Allowing needs your passkey. **No**, **Stop** and **Throw away** do not. Without an answer for 10 minutes, nothing is done.
+- Speaking never allows anything. In a live talk he says that something needs your hand, and the window waits on the screen.
+- Below the chat you see what it changed, line by line, whether the check ran after the last change, and what was asked and done.
+  If an existing test was changed, it says so in red.
+- **Keep** merges it into your folder. It refuses, and changes nothing, if your folder is on another branch, if something of yours is in the way,
+  or if the same lines have changed since. **Throw away** deletes the copy.
+- Changes are kept or thrown away before their chat can be deleted.
+- Only repos you added can be changed, not the other folders. It may not touch `.env`, key files or anything under `.github/`.
+- Nothing is sent to GitHub. Do that yourself after Keep.
+- Both PCs need the newest worker; an older one only looks.
+
 ## AGENTS.md: rules every role gets (`project_rules.py`)
 
 Put a file `AGENTS.md` in the root of a repo and commit it. The planner, the developer and the reviewers get it in their prompt, from the

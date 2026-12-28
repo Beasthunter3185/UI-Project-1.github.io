@@ -6,7 +6,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, StringConstrain
 
 from .entities import Backend, Lease, Stage, Task, Verdict, WorkerNodeId
 from .file_scope import AllowedFiles
-from .gate_models import CheckResult, FolderName, FullSha, RepoAssignment, StopHookPolicy
+from .gate_models import CheckName, CheckResult, FolderName, FullSha, RepoAssignment, StopHookPolicy
 from .names import BranchName, CommitSha, RepoRef, RoleName, Roles
 from .node_load import Load
 from .role_models import RunModels, TurnRole
@@ -184,15 +184,43 @@ class LookJob(BaseModel):
 
 
 class DeskJob(BaseModel):
-    """One look of the assistant on a PC (desk.py): a repo at its branch, or a folder allowed there, by name."""
+    """One step of the assistant on a PC (desk.py): a look into a repo or an allowed folder, by name, or a change in
+    a copy of a repo (workspaces.py). Those have a branch."""
 
-    kind: Literal["list", "read", "search"]
+    kind: Literal["list", "read", "search", "write", "change", "delete", "rename", "check", "keep", "drop"]
     repo: FolderName | None = None
     ref: BranchName | None = None
     folder: FolderName | None = None
     path: str = Field(default=".", max_length=240)
     from_line: int = Field(default=1, ge=1)
-    text: str = Field(default="", max_length=200)
+    text: str = Field(default="", max_length=60_000)  # Searched for, or written.
+    old: str = Field(default="", max_length=20_000)
+    to: str = Field(default="", max_length=240)
+    check: CheckName | None = None
+    branch: BranchName | None = None
+    base: FullSha | None = None  # None: the copy does not exist yet.
+    head: FullSha | None = None  # keep: only exactly this.
+    title: str = Field(default="", max_length=80)
+
+
+class FileChange(BaseModel):
+    path: str = Field(max_length=400)
+    added: int
+    removed: int
+    added_file: bool = False
+    removed_file: bool = False
+
+
+class DeskState(BaseModel):
+    """How the copy stands after a step."""
+
+    base: FullSha | None = None
+    head: FullSha | None = None
+    files: list[FileChange] = Field(default_factory=list, max_length=200)
+    diff: str = Field(default="", max_length=110_000)
+    what: str = Field(default="", max_length=500)
+    check: CheckResult | None = None
+    done: bool = False  # keep and drop: it worked.
 
 
 class ClaimResponse(BaseModel):
@@ -259,6 +287,7 @@ class LookReport(LeaseProof):
 
 class DeskReport(LeaseProof):
     results: str = Field(max_length=40_000)
+    state: DeskState | None = None  # Only for a step in a copy.
 
 
 class FailRequest(LeaseProof):

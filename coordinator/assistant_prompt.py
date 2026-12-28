@@ -7,8 +7,8 @@ moment the prompt is built. Functions take a connection inside Database.transact
 
 import json
 
-from . import prompt_budget, providers
-from .assistant_commands import CARDS, LOOKS
+from . import desk, prompt_budget, providers, workspaces
+from .assistant_commands import CARDS, LOOKS, WORKS
 
 ROUNDS = 6  # Times a model may look something up for one message.
 HIDDEN = "(This is about a private repo. Only a model on the operator's PC may read it. Say so.)"
@@ -21,6 +21,11 @@ SPOKEN = ("\n\nThe operator is talking with you and hears your answer. Answer in
           "Keep facts, numbers and warnings exact and plain. Their words were written down by a machine, so a name may be misspelt.")
 ACT = ("To do something, write a short sentence and one of these commands. The operator then sees a card with a button; "
        "nothing happens until they press it, so never say that it is done. Use one only when the operator asked for it:")
+
+
+WORK = ("You can change files, but only in a copy of a repo. The operator is asked first by a window of the system, so just write the command. "
+        "Read a file before you change it, and run a check afterwards if there is one. When you are done, say what you changed; the operator then "
+        "presses Keep or Throw away, which you cannot do:")
 
 
 def private_repos(conn) -> set[str]:
@@ -74,6 +79,11 @@ def _chat(conn, rows, cloud: bool) -> tuple[str, set[str]]:
     return "\n\n".join(out), seen
 
 
+def _can_work(conn) -> bool:
+    return any((h.get("desk") or 0) >= workspaces.LEVEL for h in desk.ready(conn).values()) \
+        and conn.execute("SELECT 1 FROM repos LIMIT 1").fetchone() is not None
+
+
 def build(conn, message, cloud: bool) -> tuple[str, set[str]]:
     """The prompt, and every repo it says something about."""
     limit = prompt_budget.CLOUD_LIMIT if cloud else prompt_budget.local_limit(conn)
@@ -85,6 +95,7 @@ def build(conn, message, cloud: bool) -> tuple[str, set[str]]:
     names = ", ".join(r["name"] for r in conn.execute("SELECT name FROM repos WHERE allow_cloud_review >= ? "
                                                       "ORDER BY name LIMIT 20", (int(cloud),))) or "none"
     before = (f"{RULES}\n\nLooking up:\n" + "\n".join(f"- {text}" for _, text in LOOKS.values())
+              + (f"\n\n{WORK}\n" + "\n".join(f"- {text}" for _, text in WORKS.values()) if _can_work(conn) else "")
               + f"\n\n{ACT}\n" + "\n".join(f"- {text}" for _, text in CARDS.values())
               + f"\n\nRepos: {names}\n\nConversation:\n")
     for look in looks:

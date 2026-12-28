@@ -92,9 +92,9 @@ def look(task_id: str, body: LookReport, request: Request):
 
 @router.post("/tasks/{task_id}/desk", response_model=Task, dependencies=WORKER)
 def desk_done(task_id: str, body: DeskReport, request: Request):
-    """What the assistant asked a PC to look at. Ends the task; the answer goes on."""
+    """What the assistant asked a PC to do. Ends the task; the answer goes on."""
     with tx(request) as conn:
-        return assistant.looked(conn, task_id, **body.model_dump())
+        return assistant.looked(conn, task_id, body.node_id, body.lease_id, body.results, body.state)
 
 
 @router.post("/tasks/{task_id}/upload-lease", response_model=UploadLease, dependencies=WORKER)

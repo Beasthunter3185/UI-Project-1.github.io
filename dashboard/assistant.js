@@ -4,15 +4,17 @@
   const LOCAL = "ollama";
   const NAMES = { list_runs: "the runs", show_run: "one run", why_stopped: "why a run stopped", needs_you: "what needs you", pcs: "the PCs",
     limits: "the providers' limits", model_tests: "the model tests", list_plans: "the plans", help: "how this works",
-    list_repos: "your repos and folders", list_folder: "a folder", read_file: "a file", search: "a search", "?": "a command it wrote wrong" };
+    list_repos: "your repos and folders", list_folder: "a folder", read_file: "a file", search: "a search", write_file: "write a file", change_file: "change a file", delete_file: "delete a file", rename_file: "rename a file", run_check: "run a check", "?": "a command it wrote wrong" };
+
+  const DOES = new Set(["write_file", "change_file", "delete_file", "rename_file", "run_check"]);
 
   // --- pure (tested under node) -------------------------------------------------
-  const detail = (f) => (f.run ? ` (${f.run.slice(0, 8)})` : f.place ? ` (${[f.place, f.text ? `"${f.text}"` : f.path].filter(Boolean).join(", ")})` : "");
+  const detail = (f) => (f.run ? ` (${f.run.slice(0, 8)})` : f.place ? ` (${[f.place, f.text ? `"${f.text}"` : f.check || f.path].filter(Boolean).join(", ")})` : "");
   // One message as the page shows it. names: provider_id -> label.
   function turn(m, names) {
     const label = (id) => (id === LOCAL ? "your PC" : names[id] || "a removed provider");
     const out = { mine: m.role === "user", text: m.content, state: m.status, card: m.card || null, notes: [],
-      looks: (m.lookups || []).map((l) => ({ title: `Looked up ${NAMES[l.command] || l.command}${detail(l.fields)}`, text: l.text })) };
+      looks: (m.lookups || []).map((l) => ({ title: `${DOES.has(l.command) ? "Asked to" : "Looked up"} ${NAMES[l.command] || l.command}${detail(l.fields)}`, text: l.text })) };
     if (out.mine) return out;
     if (m.status === "pending") out.text = m.waiting;
     if (m.status === "failed") out.text = "No answer: " + (m.reason || "unknown reason");
@@ -96,7 +98,7 @@
       box.scrollTop = box.scrollHeight;
     });
     $("askSend").disabled = busy || waits(chat);
-    $("askNew").hidden = $("askRemove").hidden = !chat;
+    $("askNew").hidden = $("askRemove").hidden = !chat; $("askStop").hidden = !waits(chat);
   }
 
   async function loadAsk() {
@@ -121,7 +123,9 @@
     }
     draw();
     Voice.follow(openId, chat);
-    if (waits(chat) && !$("p-ask").hidden) timer = setTimeout(loadAsk, 1200);  // Quicker than the page's own poll.
+    Permits.look();
+    const deciding = await Permits.draw(openId);
+    if ((waits(chat) || deciding) && !$("p-ask").hidden) timer = setTimeout(loadAsk, 1200);  // Quicker than the page's own poll.
   }
 
   function open(id) { openId = id; chat = null; say(""); Voice.stop(); $("askOld").open = false; return loadAsk(); }
@@ -140,6 +144,7 @@
   Voice.on(draw, say);
   $("askSend").onclick = () => send($("askText").value);
   $("askText").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("askText").value); } };
+  $("askStop").onclick = async () => { try { await post(path(openId, "stop"), {}); } catch (err) { say(PlanChat.problem(err)); } await loadAsk(); };
   $("askNew").onclick = () => { open(null); $("askText").focus(); };
   $("askRemove").onclick = async () => {
     if (!confirm(`Delete the chat "${chat.title}"? This cannot be undone.`)) return;

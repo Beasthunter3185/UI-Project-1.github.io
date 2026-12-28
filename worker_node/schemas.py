@@ -57,7 +57,7 @@ class HardwareProfile(BaseModel):
     repo_listing: bool = True  # Tells the coordinator that this version can list file names.
     repo_merge: bool = True  # And that it can merge finished parts (merging.py).
     repo_look: bool = True  # And look into a repo for a planning model (planning_looks.py).
-    desk: int = 1  # What it can do for the assistant (desk.py): 1 looks.
+    desk: int = 2  # What it can do for the assistant: 1 looks (desk.py), 2 also changes files in a copy (workspace.py).
     folders: list[str] = Field(default_factory=list)  # Names of the folders the owner allowed for that, never their paths.
     repos: list[str] = Field(default_factory=list)  # The repos it has.
     context_tokens: int | None = None  # WORKER_CONTEXT_TOKENS: how long a planning prompt may be.

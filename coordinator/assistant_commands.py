@@ -1,8 +1,9 @@
 """The assistant's fixed commands: their fields, and finding one in a model's answer. Pure.
 
 A model writes {"command": "...", ...}; this module decides whether that is a command at all. The
-looking ones run in assistant_looks.py. The others only become a card (assistant_cards.py), whose
-button calls the normal route from the operator's browser. There is no command, and none may be
+looking ones run in assistant_looks.py. WORKS change files in a copy, once the operator allowed it
+(permits.py). The others only become a card (assistant_cards.py), whose button calls the normal route
+from the operator's browser. There is no command, and none may be
 added, that approves a plan, accepts a review, publishes, touches keys or permissions, removes a PC
 or turns compute on.
 """
@@ -12,6 +13,8 @@ import re
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+
+from .gate_models import CheckName
 
 RunRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^([0-9a-fA-F]{4,32}|last)$")]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
@@ -106,6 +109,45 @@ class FixRun(_Command):
     text: Text
 
 
+class WriteFile(_Command):
+    place: RepoName
+    path: PathText
+    text: Annotated[str, StringConstraints(max_length=60_000)]
+
+
+class ChangeFile(_Command):
+    place: RepoName
+    path: PathText
+    old: Annotated[str, StringConstraints(min_length=1, max_length=20_000)]
+    new: Annotated[str, StringConstraints(max_length=20_000)]
+
+
+class DeleteFile(_Command):
+    place: RepoName
+    path: PathText
+
+
+class RenameFile(DeleteFile):
+    to: PathText
+
+
+class RunCheck(_Command):
+    place: RepoName
+    check: CheckName
+
+
+# Change something, only in a copy of a repo, and only after the operator allowed it (permits.py).
+WORKS: dict[str, tuple[type[_Command], str]] = {
+    "write_file": (WriteFile, '{"command": "write_file", "place": "practice", "path": "src/new.py"}  a new file; the whole text follows in one ``` block'),
+    "change_file": (ChangeFile, '{"command": "change_file", "place": "practice", "path": "src/calc.py"}  then one ``` block with: a line <<<<<<< OLD, the exact old lines, a line =======, the new lines, a line >>>>>>> NEW'),
+    "delete_file": (DeleteFile, '{"command": "delete_file", "place": "practice", "path": "src/old.py"}'),
+    "rename_file": (RenameFile, '{"command": "rename_file", "place": "practice", "path": "a.py", "to": "b.py"}'),
+    "run_check": (RunCheck, '{"command": "run_check", "place": "practice", "check": "pytest"}  or ruff, node-check, svg-build'),
+}
+_BODY = re.compile(r"^(?P<fence>`{3,}|~{3,})[^\n]*\n(?P<body>.*)^(?P=fence)[ \t]*$", re.M | re.S)
+_SWAP = re.compile(r"\A\s*<{5,9} ?OLD[ \t]*\n(?P<old>.*?)^={5,9}[ \t]*\n(?P<new>.*?)^>{5,9} ?NEW[ \t]*\s*\Z", re.M | re.S)
+
+
 CARDS: dict[str, tuple[type[_Command], str]] = {
     "draft_plan": (DraftPlan, '{"command": "draft_plan", "text": "what to build", "repo": "name"}  for bigger work; leave repo out if there is none'),
     "copy_plan": (CopyPlan, '{"command": "copy_plan", "plan": "1a2b3c4d"}'),
@@ -116,7 +158,7 @@ CARDS: dict[str, tuple[type[_Command], str]] = {
     "fix_run": (FixRun, '{"command": "fix_run", "run": "2c99156a", "text": "what is wrong"}  a new run that corrects a finished one'),
     "remove_run": (RemoveRun, '{"command": "remove_run", "run": "2c99156a"}  stops and hides a run; it can be restored'),
 }
-ALL = {**LOOKS, **CARDS}
+ALL = {**LOOKS, **WORKS, **CARDS}
 _FENCE = re.compile(r"```[a-z]*\s*```", re.I)
 
 
@@ -126,7 +168,7 @@ class Malformed(ValueError):
 
 def _objects(text: str):
     """(value, start, end) of every JSON object in a text that has a "command" key."""
-    decoder, at = json.JSONDecoder(), 0
+    decoder, at = json.JSONDecoder(strict=False), 0  # Models leave line breaks in strings as they are.
     while (at := text.find("{", at)) >= 0:
         try:
             value, end = decoder.raw_decode(text, at)
@@ -136,6 +178,22 @@ def _objects(text: str):
         if isinstance(value, dict) and "command" in value:
             yield value, at, end
         at = end
+
+
+def _contents(name: str, value: dict, after: str) -> None:
+    """Takes a file's text from the block behind the command. A file inside JSON is where small models go wrong."""
+    found = _BODY.search(after.replace("\r\n", "\n"))
+    if not found:
+        if name == "write_file" and "text" in value or "old" in value:
+            return
+        raise Malformed(f"{name}: the block with the text is missing, or its last line ``` is. Write it like this: {WORKS[name][1]}")
+    if name == "write_file":
+        value["text"] = found["body"]
+        return
+    swap = _SWAP.search(found["body"])
+    if not swap:
+        raise Malformed(f"{name}: the block needs the lines <<<<<<< OLD, ======= and >>>>>>> NEW. Write it like this: {WORKS[name][1]}")
+    value["old"], value["new"] = swap["old"], swap["new"]
 
 
 def find(answer: str) -> tuple[str, str | None, dict]:
@@ -150,7 +208,10 @@ def find(answer: str) -> tuple[str, str | None, dict]:
     name = value.pop("command")
     if not isinstance(name, str) or name not in ALL:
         raise Malformed("there is no such command. Known: " + ", ".join(ALL))
-    if len(found) > 1:
+    if name in ("write_file", "change_file"):  # What follows is the file, which may hold anything.
+        _contents(name, value, answer[end:])
+        text = _FENCE.sub("", answer[:start]).strip().removesuffix("```json").strip()
+    elif len(found) > 1:
         raise Malformed("write only one command at a time")
     try:
         # null means "left out" to many models.

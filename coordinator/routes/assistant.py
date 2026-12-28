@@ -1,4 +1,5 @@
-"""The assistant's chats. Dashboard token only. Nothing here acts: cards call the normal routes."""
+"""The assistant's chats. Dashboard token only. Nothing here acts: cards call the normal routes, and changes to files
+need a permission (workspaces.py)."""
 
 from fastapi import APIRouter, Request, Response
 
@@ -35,6 +36,13 @@ def say(chat_id: str, body: Say, request: Request):
         return assistant_chats.detail(conn, assistant_chats.say(conn, chat_id, body.content, body.spoken))
 
 
+@router.post("/{chat_id}/stop", response_model=ChatDetail)
+def stop(chat_id: str, request: Request):
+    with tx(request) as conn:
+        assistant.halt(conn, chat_id)
+        return assistant_chats.detail(conn, chat_id)
+
+
 @router.post("/{chat_id}/cards/{message_id}/pressed", status_code=204)
 def pressed(chat_id: str, message_id: int, request: Request):
     with tx(request) as conn:
@@ -46,5 +54,6 @@ def pressed(chat_id: str, message_id: int, request: Request):
 def remove_chat(chat_id: str, request: Request):
     """Deletes the chat for good."""
     with tx(request) as conn:
+        assistant.halt(conn, chat_id)
         assistant_chats.remove(conn, chat_id)
     return Response(status_code=204)

@@ -33,6 +33,8 @@ _FREE = [(m, re.compile(p.replace("ID", _ID))) for m, p in (
     ("PATCH", "/schematics/ID/sources/ID"), ("POST", "/schematics/ID/sources/ID/listing"),
     # Only words: what the assistant proposes is started through the normal routes, with their own rules.
     ("POST", "/assistant/chats"), ("POST", "/assistant/chats/ID/messages"), ("POST", "/assistant/chats/ID/cards/ID/pressed"),
+    # Allowing is a permission and Keep changes a folder. Saying no, stopping and throwing away are always free.
+    ("POST", "/assistant/chats/ID/stop"), ("POST", "/assistant/permits/ID"), ("POST", "/assistant/workspaces/ID/drop"),
     # Lets this browser hear answers it may already read. Talking never presses a card.
     ("POST", "/voice/ticket"))]
 
@@ -46,6 +48,8 @@ class Refused(Exception):
 def needs_passkey(method: str, path: str, body) -> bool:
     if not any(m == method and p.fullmatch(path) for m, p in _FREE):
         return True
+    if path.startswith("/assistant/permits/"):
+        return body != {"answer": "no"}
     if not isinstance(body, dict):
         return body is not None
     if path == "/config":  # Model order and list lengths; the allowed checks are a permission.

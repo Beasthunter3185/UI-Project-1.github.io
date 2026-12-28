@@ -214,3 +214,18 @@ def test_too_much_cannot_be_allowed(tmp_path, notes, monkeypatch):
 def test_a_huge_folder_says_that_it_was_cut(notes, monkeypatch):
     monkeypatch.setattr("worker_node.desk_trees.MAX_FILES", 1)
     assert FolderTree(notes).cut
+
+
+def test_a_pc_without_the_planner_role_still_looks(env, tmp_path, repo):  # noqa: F811
+    app, client, cloud = env
+    on(client)
+    client.patch("/nodes/pc/roles", json={"roles": ["developer"]}, headers=DASH)
+    register(client, allow_cloud_review=True)
+    cloudy(client)
+    cloud.script = [cmd("read_file", place="demo", path="calc.py"), "Read."]
+    chat = ask(client, "Read it")
+    work(app)
+    work(app)  # Its clean-up runs again while the PC has not started.
+    pc_runner(app, tmp_path)
+    work(app)
+    assert last(client, chat)["content"] == "Read." and "return a - b" in cloud.prompt(-1)

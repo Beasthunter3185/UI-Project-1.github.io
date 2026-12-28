@@ -191,9 +191,13 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `mcp` is imported lazily: the worker must run without it. Its Windows part needs pywin32, so `apps/worker/build.py` adds its folders to the `_pth` file and tests the import.
 
 ## Assistant, Project Rules, Corrections (`docs/assistant.md`, schema v27)
-- `assistant_commands.py` is the fixed list. A look only reads; everything else is a card the operator presses, and the button calls the normal route from the browser. Never add a command for approving, accepting, publishing, keys, permissions or compute on, and never build a card from the model's words.
+- `assistant_commands.py` is the fixed list. A look only reads; everything else is a card the operator presses, and the button calls the normal route from the browser. Never add a command for approving, accepting, keeping, publishing, keys, permissions or compute on, and never build a card from the model's words.
 - `assistant_looks.py` marks every line about a repo; `assistant_prompt` leaves lines of private repos out for a cloud model. A new look must do the same.
 - `desk.py`, `worker_node/desk.py`, `desk_trees.py` (schema v28): the assistant's looks on a PC, as tasks without a run (`desk_jobs`). Folders are allowed only in the worker's panel (`worker_app/folder_setup.py`); the coordinator knows their names, never their paths. A folder's id is `folder:<pc>:<name>`, which no repo has, so it counts as private everywhere. Hidden files, links and key files do not exist for it.
+- `workspaces.py`, `permits.py`, `worker_node/workspace.py`: the assistant changes files only in a copy (`wip/<workspace_id>/assistant`), after a yes
+  in the window. The window's text and the job are fixed when asked (`assistant_permits.request`); the model's words are never shown there. Allowing and Keep
+  need a passkey; Keep must name the head the operator saw. `permits.KINDS` sets which commands one "for this chat" covers: a new ability gets a kind of its own.
+  `assistant_permits` and `assistant_log` are append-only and never leave out a step. Only `workspace.keep` touches the owner's folder, by an ordinary merge.
 - `project_rules.py`: AGENTS.md is advice in a prompt, cut at 4,000 characters. It never changes a scope, a check, a tool or a permission.
 - `repo_looks.py`: a planner's read-only requests, answered by a PC at one commit (`worker_node/planning_looks.py`). `may_read` decides whether contents may enter a prompt: `allow_cloud` covers a plan's chat, never code. Erase the results once the message is finished. Only workers with `repo_look` get the task.
 - `chain._repo_facts` tells reviewers of repo work what the checks prove and that existing tests are protected. Keep it: without it they demand changes the worker refuses.

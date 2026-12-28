@@ -99,6 +99,7 @@
     renderStage(); renderBar(); renderNodes();
     if (App.staleSince) return;
     renderBlocked();
+    Permits.look();
     if (!$("p-ask").hidden) loadAsk();
     if (!$("p-build").hidden) loadPlan();
     if (!$("p-settings").hidden) { Settings.load().catch(() => {}); loadGithub(); loadTools(); }

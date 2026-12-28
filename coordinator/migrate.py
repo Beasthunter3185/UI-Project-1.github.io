@@ -2,7 +2,7 @@
 
 Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
-Version 28 adds the assistant's jobs for a PC (schema_desk.sql, new tables only) and assistant_messages.spoken.
+Version 28 adds the assistant's jobs for a PC and its workspaces (schema_desk.sql, new tables only) and assistant_messages.spoken.
 Version 27 adds the assistant tables (schema_assistant.sql), repo_looks, repo_listings.rules and runs.fix_of.
 Version 26 adds provider_hours, the daily limits of providers and tasks.tried.
 Version 25 adds model_checks (schema_checks.sql, new table only).

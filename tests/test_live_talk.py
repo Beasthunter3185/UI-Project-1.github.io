@@ -240,3 +240,40 @@ def test_a_pause_outlives_a_lost_connection(live):
     device.send(resume=True)
     device.until("state", "listening")
     assert [m["state"] for m in device.seen if "state" in m] == ["paused", "listening"] and not [m for m in device.seen if "you" in m]
+
+
+def test_a_pause_while_he_thinks_is_not_ended_by_the_answer(hub, live):  # noqa: F811
+    device = live()
+    device.say()
+    device.until("state", "thinking")
+    device.send(pause="tap")
+    device.until("state", "paused")
+    answer(hub, "Ready.")
+    time.sleep(1)
+    device.send(resume=True)
+    assert device.until("answer")["answer"]["text"] == "Ready."
+    states = [m["state"] for m in device.seen if "state" in m]
+    assert states[-4:] == ["thinking", "paused", "thinking", "speaking"]
+
+
+def test_a_question_for_permission_is_said_and_words_do_not_answer_it(hub, live, monkeypatch):  # noqa: F811
+    asked = {"now": True}
+    real = live_talk.assistant_chats.detail
+
+    def detail(conn, chat_id):
+        found = real(conn, chat_id)
+        found.messages[-1].permission = asked["now"] and found.messages[-1].status == "pending"
+        return found
+    monkeypatch.setattr(live_talk.assistant_chats, "detail", detail)
+    device = live()
+    device.say(3)
+    device.until("state", "card")
+    device.until("say", live_talk.PHRASES["card"])
+    device.say(2)  # "Yes!" is only one more sentence, asked after the answer.
+    device.until("you", "2 pieces")
+    asked["now"] = False
+    device.until("state", "thinking")
+    answer(hub, "Done.")
+    device.until("chat_id")
+    answer(hub, "Yes what?")
+    assert device.until("answer")["answer"]["text"] == "Yes what?"

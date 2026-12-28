@@ -13,6 +13,7 @@ from . import db, leases, repos, schematics
 from .assistant_looks import Found, Line, NotFound
 from .errors import LeaseError
 from .models import NODE_ONLINE_TTL_SECONDS, DeskJob, Stage, Task, TaskStatus, Verdict
+from .requests import DeskState
 from .role_models import LOCAL
 
 WAIT_SECONDS = 180  # A PC may be in the middle of a long step. After this the model answers without.
@@ -73,12 +74,20 @@ def list_repos(conn, app) -> Found:
                  about=private)
 
 
-def place(conn, name: str) -> tuple[dict, str, str | None]:
-    """What a name means: (fields for DeskJob, its id for privacy, the PC if it is only there)."""
-    nodes = ready(conn)
-    repo = conn.execute("SELECT * FROM repos WHERE lower(name) = lower(?) OR root_path = ? ORDER BY lower(name) = lower(?) DESC",
+def repo_named(conn, name: str):
+    return conn.execute("SELECT * FROM repos WHERE lower(name) = lower(?) OR root_path = ? ORDER BY lower(name) = lower(?) DESC",
                         (name, name, name)).fetchone()
+
+
+def place(conn, name: str, chat_id: str) -> tuple[dict, str, str | None]:
+    """What a name means: (fields for DeskJob, its id for privacy, the PC if it is only there)."""
+    nodes, repo = ready(conn), repo_named(conn, name)
     if repo:
+        space = workspaces.current(conn, chat_id, repo["repo_id"])
+        if space and space["head_sha"]:  # What this chat changed is what it sees.
+            if space["node_id"] not in nodes:
+                raise NotFound(f"the changed files are on {space['node_id']}, which is off now")
+            return {"repo": repo["root_path"], "ref": space["branch"]}, repo["repo_id"], space["node_id"]
         if not nodes:
             raise NotFound("no PC with an up-to-date worker is on, so nothing can be read there; its compute is turned on under Nodes")
         return {"repo": repo["root_path"], "ref": repo["default_branch"]}, repo["repo_id"], None
@@ -93,7 +102,7 @@ def place(conn, name: str) -> tuple[dict, str, str | None]:
 def start(conn, app, message, command: str, fields: dict) -> Found | None:
     """Queue the job. Something to tell the model instead, if it cannot be done."""
     try:
-        where, about, node_id = place(conn, fields["place"])
+        where, about, node_id = place(conn, fields["place"], message["chat_id"])
     except NotFound as exc:
         return Found(lines=[Line(text=f"Not found: {exc}.")])
     job = DeskJob(kind=KINDS[command], **where, **{k: v for k, v in fields.items() if k != "place"})
@@ -101,14 +110,17 @@ def start(conn, app, message, command: str, fields: dict) -> Found | None:
     return None
 
 
-def queue(conn, message, command: str, fields: dict, job: DeskJob, about: str, node_id: str | None, level: int = 1) -> None:
+def queue(conn, message, command: str, fields: dict, job: DeskJob, about: str, node_id: str | None, level: int = 1,
+          workspace_id: str | None = None) -> None:
+    """message None: no answer waits for it (workspaces.finish)."""
     task = leases.create_task(conn, "assistant looks", {"prompt": ""}, preferred_backend=LOCAL)
     if job.repo:  # Only a PC that has it may claim this (repos.CLAIMABLE).
         conn.execute("UPDATE tasks SET repo_id = ? WHERE task_id = ?", (about, task.task_id))
-    db._insert(conn, "desk_jobs", {"message_id": message["message_id"], "command": command, "fields": json.dumps(fields), "about": about,
+    db._insert(conn, "desk_jobs", {"message_id": message and message["message_id"], "workspace_id": workspace_id, "command": command, "fields": json.dumps(fields), "about": about,
                                    "request": job.model_dump_json(), "node_id": node_id, "level": level, "task_id": task.task_id,
                                    "created_at": time.time()})
-    conn.execute("UPDATE assistant_messages SET task_id = ? WHERE message_id = ?", (task.task_id, message["message_id"]))
+    if message:
+        conn.execute("UPDATE assistant_messages SET task_id = ? WHERE message_id = ?", (task.task_id, message["message_id"]))
 
 
 def of_task(conn, task_id: str):
@@ -120,19 +132,21 @@ def job(conn, task: Task | None) -> DeskJob | None:
     return row and DeskJob.model_validate_json(row["request"])
 
 
-def _end(conn, row, status: str, text: str) -> dict:
+def _end(conn, row, status: str, text: str, state: DeskState | None = None) -> dict:
     """The look this job became."""
+    if row["workspace_id"]:
+        workspaces.report(conn, row["workspace_id"], row["command"], status == "done", text, state)
     conn.execute("UPDATE desk_jobs SET status = ?, finished_at = ? WHERE job_id = ?", (status, time.time(), row["job_id"]))
     line = Line(text=schematics.scrub(text), repo=row["about"])
     return {"command": row["command"], "fields": json.loads(row["fields"]), "about": row["about"], "lines": [line.model_dump()]}
 
 
-def finish(conn, task_id: str, node_id: str, lease_id: str, results: str) -> dict:
+def finish(conn, task_id: str, node_id: str, lease_id: str, results: str, state: DeskState | None = None) -> dict:
     leases.require_running(conn, task_id, node_id, lease_id)
     row = of_task(conn, task_id)
     if row is None:
         raise LeaseError("this task is not a look of the assistant")
-    look = _end(conn, row, "done", results)
+    look = _end(conn, row, "done", results, state)
     conn.execute("UPDATE tasks SET stage = ?, verdict = ? WHERE task_id = ?", (Stage.REACH, Verdict.PASS, task_id))
     leases.finish(conn, task_id, TaskStatus.DONE)
     return look
@@ -168,5 +182,8 @@ def shortened(looks: list[dict]) -> list[dict]:
     out = []
     for look in looks:
         lines = [{**x, "text": x["text"][:KEEP] + "\n[the rest is not kept]"} if len(x["text"]) > KEEP else x for x in look["lines"]]
-        out.append({**look, "lines": lines} if look["command"] in KINDS else look)
+        out.append({**look, "lines": lines} if look["command"] in KINDS or look["about"] else look)
     return out
+
+
+from . import workspaces  # noqa: E402  (they use each other)

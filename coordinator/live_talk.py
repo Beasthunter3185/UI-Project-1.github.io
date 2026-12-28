@@ -70,10 +70,12 @@ class Live:
                 await self.hush()
         if text := item.get("heard"):
             await self.talk.tell(you=text)
-            if self.state == "thinking":
+            if bye(text):
+                await self._begin(self._farewell())
+            elif self._task and not self._task.done():
                 self._more = f"{self._more} {text}".strip()  # Goes on with it once the answer is there.
             else:
-                await self._begin(self._farewell() if bye(text) else self._think(text))
+                await self._begin(self._think(text))
 
     async def _begin(self, work) -> None:
         if self._task and not self._task.done():
@@ -100,7 +102,12 @@ class Live:
     async def resume(self) -> None:
         if self.state == "paused":
             self._began = time.monotonic()
-            await self._set("listening")
+            await self._set("thinking" if self._task and not self._task.done() else "listening")
+
+    async def _unpaused(self) -> None:
+        """An answer waits until you go on: a pause must never end by itself, because the microphone goes on with it."""
+        while self.state == "paused":
+            await asyncio.sleep(0.2)
 
     def played(self) -> None:
         self._silent.set()
@@ -147,6 +154,7 @@ class Live:
                 await self.talk.tell(chat_id=self.chat_id)
                 message = await self._answer(message_id)
             except (ProviderConflict, LeaseError, NotFound) as exc:
+                await self._unpaused()
                 await self.talk.tell(error=str(exc))
                 await self._set("speaking")
                 await self._say("failed")
@@ -154,7 +162,7 @@ class Live:
                 return await self._set("listening")
             while self._talking:  # You are adding something; wait for it.
                 await asyncio.sleep(0.2)
-            await asyncio.sleep(0)
+            await self._unpaused()
             if not self._more:
                 break
             text = self._more
@@ -167,14 +175,19 @@ class Live:
         await self._set("card" if card else "listening")
 
     async def _answer(self, message_id: int):
-        began, moment = time.monotonic(), False
+        began, moment, asked = time.monotonic(), False, False
         while True:
             message = await self.talk.tx(lambda conn: self._found(conn, message_id))
             if message is None:
                 raise NotFound("this chat was removed")
             if message.status != "pending":
                 return message
-            if not moment and time.monotonic() - began > MOMENT_SECONDS and not self._talking:
+            if message.permission != asked and self.state != "paused":  # The window is on the screen. Words never answer it.
+                asked = message.permission
+                await self._set("card" if asked else "thinking")
+                if asked:
+                    await self._say("card")
+            if not moment and not asked and time.monotonic() - began > MOMENT_SECONDS and not self._talking and self.state != "paused":
                 moment = True
                 await self._say("moment")
             await self.talk.tell(waiting=message.waiting)

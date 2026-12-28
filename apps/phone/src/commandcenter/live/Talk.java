@@ -164,6 +164,8 @@ final class Talk implements WebSocket.Listener {
             why = word(m, "why");
             pausedFor = "paused".equals(state) ? why : null;  // Stays so after a lost connection.
             if ("speaking".equals(state)) note = "";
+            else if ("thinking".equals(state)) card = false;
+            else if ("card".equals(state)) card = true;
             if ("over".equals(state)) { finish(why); return; }
             try { body.microphone(!"paused".equals(state)); } catch (IOException exc) { note = exc.getMessage(); }
         }

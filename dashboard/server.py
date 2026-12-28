@@ -22,7 +22,7 @@ PROXIED_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 ASSET_NAMES = ("dashboard.css", "icon.svg", "app.webmanifest", "core.js", "signin.js", "stage.js", "inspector.js", "stage-view.js", "models.js", "providers.js", "folders.js", "github.js", "tools.js", "model-check.js", "choices.js", "model-lists.js",
                "lists.js", "display-settings.js", "settings.js", "build.js", "removed-pcs.js", "pairing.js", "nodes.js", "parts.js", "timeline.js", "code-files.js", "save-code.js", "runs.js", "cleanup.js", "accept-review.js", "story.js", "briefing.js", "closing.js", "plan-card.js", "approvals.js",
                "plan-sources.js", "plan-parts.js", "plan-keep.js", "plan-versions.js", "plan-draft.js", "plan-steps.js", "plan-chat.js", "plan-library.js", "map-model.js",
-               "map-physics.js", "map-light.js", "map-draw.js", "map-sheet.js", "map-view.js", "live-sound.js", "live-mic.js", "live-worklet.js", "live-orb.js", "voice.js", "assistant.js", "live.js", "shell.js")
+               "map-physics.js", "map-light.js", "map-draw.js", "map-sheet.js", "map-view.js", "live-sound.js", "live-mic.js", "live-worklet.js", "live-orb.js", "voice.js", "permits.js", "assistant.js", "live.js", "shell.js")
 KINDS = {".css": "text/css", ".js": "application/javascript", ".svg": "image/svg+xml",
          ".webmanifest": "application/manifest+json"}
 MAX_BODY = 2 * 1024 * 1024
