@@ -20,7 +20,7 @@ def js(name, expression):
         pytest.skip("node not installed")
     code = f"const M = require({json.dumps(str(ROOT / 'dashboard' / name))});" \
            f"console.log(JSON.stringify({expression}));"
-    return json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True,
+    return json.loads(subprocess.run(["node", "-"], input=code, capture_output=True, text=True,  # Windows limits a command line.
                                      encoding="utf-8", check=True, timeout=30).stdout)
 
 

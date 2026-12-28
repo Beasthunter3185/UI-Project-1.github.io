@@ -25,7 +25,10 @@ def notes(tmp_path):
     (folder / ".env").write_text("TOKEN=hunter2")
     (folder / "server.pem").write_text("hunter2")
     (folder / "my passwords.txt").write_text("hunter2")
-    os.symlink("/etc/hostname", folder / "link.txt")
+    try:
+        os.symlink("/etc/hostname", folder / "link.txt")
+    except OSError:  # Windows allows links only to developers and administrators.
+        pass
     return folder
 
 

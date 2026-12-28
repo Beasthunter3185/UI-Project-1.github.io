@@ -32,6 +32,11 @@ TOOLS = {"win32": ("build-tools_r36_windows.zip", "aa1095cb14d83e483818a748a2c06
 
 def tool(name: str) -> str:
     found = shutil.which(name)
+    java = shutil.which("java")
+    if not found and java:  # Oracle's installer puts java and javac on the path, but not keytool.
+        told = subprocess.run([java, "-XshowSettings:properties", "-version"], capture_output=True, text=True, errors="replace").stderr
+        home = next((line.split("=", 1)[1].strip() for line in told.splitlines() if line.strip().startswith("java.home =")), "")
+        found = shutil.which(name, path=str(Path(home) / "bin")) if home else None
     if not found and os.environ.get("JAVA_HOME"):
         found = shutil.which(name, path=str(Path(os.environ["JAVA_HOME"]) / "bin"))
     return found or sys.exit(f"{name} is missing. Install a JDK, for example: winget install EclipseAdoptium.Temurin.21.JDK")

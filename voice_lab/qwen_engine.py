@@ -75,9 +75,9 @@ class QwenEngine:
 
     def speak(self, source: str, text: str, tuning: Tuning) -> Iterator[bytes]:
         """16-bit mono sound, piece by piece as it is made."""
-        import numpy as np
         with self._lock:
             voice = self._state(source)
+            import numpy as np
             prompt = {"ref_code": [voice["code"]], "ref_spk_embedding": [voice["speaker"]],
                       "x_vector_only_mode": [False], "icl_mode": [True]}
             pieces = self.model.generate_voice_clone_streaming(
