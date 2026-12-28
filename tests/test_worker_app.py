@@ -198,7 +198,7 @@ def test_apps_and_folders_are_allowed_in_the_panel(page, store, tmp_path):
     assert page.call("GET", "/state")[1]["apps"]["repos"] == ["site"]
     good = {"repo": "site", "command": "python -m http.server 8123", "port": "8123"}
     for bad in ({"repo": "other"}, {"command": ""}, {"command": "no-such-program x"}, {"port": "80"}, {"port": "x"}):
-        assert page.call("POST", "/apps/add", {**good, **bad})[0] == 400
+        assert page.call("POST", "/apps/add", {**good, **bad})[0] == 422
     assert page.call("POST", "/apps/add", good)[0] == 200
     assert page.call("POST", "/folders/add", {"name": "notes", "folder": str(tmp_path / "notes")})[0] == 200
     env = store.environment()
