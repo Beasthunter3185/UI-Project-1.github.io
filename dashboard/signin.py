@@ -32,7 +32,9 @@ _FREE = [(m, re.compile(p.replace("ID", _ID))) for m, p in (
     ("PUT", "/schematics/ID/draft"), ("PATCH", "/schematics/ID"), ("POST", "/schematics/ID/sources"),
     ("PATCH", "/schematics/ID/sources/ID"), ("POST", "/schematics/ID/sources/ID/listing"),
     # Only words: what the assistant proposes is started through the normal routes, with their own rules.
-    ("POST", "/assistant/chats"), ("POST", "/assistant/chats/ID/messages"), ("POST", "/assistant/chats/ID/cards/ID/pressed"))]
+    ("POST", "/assistant/chats"), ("POST", "/assistant/chats/ID/messages"), ("POST", "/assistant/chats/ID/cards/ID/pressed"),
+    # Lets this browser hear answers it may already read. Talking never presses a card.
+    ("POST", "/voice/ticket"))]
 
 
 class Refused(Exception):

@@ -1,6 +1,6 @@
 # Plan: live mode and the phone app
 
-Asked for by the operator on 2026-12-28. **A plan, not built.** It covers steps 11, 13 and 14 of `docs/live-assistant.md`.
+Asked for by the operator on 2026-12-28. **Step 11 is built** (`docs/voice.md`); 13 and 14 see below. It covers steps 11, 13 and 14 of `docs/live-assistant.md`.
 
 **The aim:** you open an app on the phone, tap an orb and talk. The butler answers aloud, stops when you interrupt, and the orb moves
 with the real sound of both of you. On the PCs you type, and he can read the answers aloud there too.
@@ -116,10 +116,10 @@ The app comes after the browser version on purpose: relay, ears, mouth and orb a
 browser version stays as a backup.
 
 ## For whoever builds it
-- Relay: `coordinator/voice_relay.py`, WebSocket (needs the `websockets` package). The dashboard's proxy cannot carry it (it reads whole replies, 15 s limit), so
-  Tailscale Serve gets a second path, `/live`, to the coordinator. The coordinator is also reachable without Serve, so it must **not** trust
-  `Tailscale-User-Login` there: only the one-time ticket counts, which the signed-in dashboard hands out.
-- PC side: `WebSocket /voice/link` with the paired PC's token; `node_id` where `auth._claimed_node` reads it. New ability flags in `HardwareProfile`.
+- Relay: `coordinator/voice_relay.py`, WebSocket (needs the `websockets` package). The dashboard carries it (`dashboard/tunnel.py`), because Serve
+  passes on only to 127.0.0.1. The coordinator is also reachable directly, so it does **not** trust
+  `Tailscale-User-Login`: only the one-time ticket counts, which the signed-in dashboard hands out.
+- PC side: `WebSocket /voice/link` with the paired PC's token; `node_id` where `auth._claimed_node` reads it. What a PC can do is known from its open connections.
 - Sound: 16-bit mono, 24 kHz down, 16 kHz up, pieces of at most 0.2 s, small bounded queues; a slow phone drops the talk, never fills memory.
 - Ears and mouth never see a chat's history, only the current sentence. `voice_lab.qwen_engine` is reused; torch stays out of coordinator and worker.
 - The transcript goes through the same route as typed text. A spoken sentence can never press a card.

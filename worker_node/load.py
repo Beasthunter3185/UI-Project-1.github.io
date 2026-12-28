@@ -49,12 +49,13 @@ def gpu_used_mb() -> int | None:
         pdh.PdhCloseQuery(query)
 
 
-def measure(gpu_total_mb: int | None, ollama_mb: int, folder: Path) -> Load:
+def measure(gpu_total_mb: int | None, own_mb: int, folder: Path) -> Load:
+    """own_mb: what Ollama and this PC's voice use. It does not count as busy."""
     battery = psutil.sensors_battery()
     used = gpu_used_mb() if gpu_total_mb else None
     return Load(
         gpu_total_mb=gpu_total_mb,
-        gpu_other_mb=None if used is None else max(0, used - ollama_mb),
+        gpu_other_mb=None if used is None else max(0, used - own_mb),
         cpu_percent=psutil.cpu_percent(interval=0.3), ram_free_mb=psutil.virtual_memory().available // 1024**2,
         disk_free_gb=round(shutil.disk_usage(folder if folder.exists() else folder.anchor).free / 1024**3, 1),
         on_battery=None if battery is None else not battery.power_plugged)

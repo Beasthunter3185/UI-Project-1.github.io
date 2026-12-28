@@ -73,13 +73,15 @@
       more.append(el("summary", look.title), el("div", look.text, "text"));
       box.append(more);
     }
+    const aloud = !t.mine && t.state === "done" && Voice.button(openId, m.message_id);
+    if (aloud) box.append(aloud);
     for (const note of t.notes) box.append(el("small", note));
     return box;
   }
 
   function draw() {
     const names = Object.fromEntries(providers.map((p) => [p.provider_id, p.label]));
-    renderIf("ask", [openId, chat, names], () => {
+    renderIf("ask", [openId, chat, names, Voice.state()], () => {
       const box = $("askChat"), opened = [...box.querySelectorAll("details")].map((d) => d.open);
       if (chat) box.replaceChildren(...chat.messages.map((m) => drawTurn(m, names)));
       else {
@@ -96,6 +98,7 @@
 
   async function loadAsk() {
     clearTimeout(timer);
+    Voice.look();
     try {
       const id = openId, [list, found] = await Promise.all([api(path()), id ? api(path(id)) : null]);
       if (openId !== id) return;
@@ -114,10 +117,11 @@
       say(/^404/.test(err.message) ? "The assistant needs the updated coordinator." : PlanChat.problem(err));
     }
     draw();
+    Voice.follow(openId, chat);
     if (waits(chat) && !$("p-ask").hidden) timer = setTimeout(loadAsk, 1200);  // Quicker than the page's own poll.
   }
 
-  function open(id) { openId = id; chat = null; say(""); $("askOld").open = false; return loadAsk(); }
+  function open(id) { openId = id; chat = null; say(""); Voice.stop(); $("askOld").open = false; return loadAsk(); }
 
   async function send(text) {
     if (busy || waits(chat) || !text.trim()) return;
@@ -130,6 +134,7 @@
     await loadAsk();
   }
 
+  Voice.on(draw, say);
   $("askSend").onclick = () => send($("askText").value);
   $("askText").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("askText").value); } };
   $("askNew").onclick = () => { open(null); $("askText").focus(); };

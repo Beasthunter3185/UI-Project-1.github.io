@@ -41,6 +41,7 @@ class WorkerSettings(BaseModel):
     hours: str | None = None  # "22-7": from 22:00 until 07:00.
     pause_on_battery: bool = False
     yield_gpu: bool = False
+    voice_mb: int = Field(default=0, ge=0)  # Graphics memory of this PC's own voice: not a sign of being busy.
 
     def tool_keys_by_id(self) -> dict[str, str]:
         found = json.loads(self.tool_keys.get_secret_value()) if self.tool_keys else {}
@@ -97,6 +98,7 @@ ENV_NAMES = {
     "hours": "WORKER_HOURS",
     "pause_on_battery": "WORKER_PAUSE_ON_BATTERY",
     "yield_gpu": "WORKER_YIELD_GPU",
+    "voice_mb": "WORKER_VOICE_MB",
     "tools_file": "WORKER_TOOLS_FILE",
     "tool_keys": "WORKER_TOOL_KEYS",
 }

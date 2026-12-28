@@ -53,7 +53,7 @@ def packages() -> None:
 def check_packages() -> None:
     """The setup's own Python loads what the tools need. mcp uses pywin32, whose files lie apart."""
     run(BUILD / "runtime" / "python.exe", "-c",
-        "import pydantic, httpx, cryptography, httpx2\n"
+        "import pydantic, httpx, cryptography, httpx2, websockets.asyncio.client\n"
         "from mcp import Client\nfrom mcp.client.stdio import stdio_client\n"
         "from mcp.client.streamable_http import streamable_http_client\n"
         # mcp only sets these to None if they do not load. It imports pywintypes first, which finds
@@ -64,7 +64,7 @@ def check_packages() -> None:
 def app() -> None:
     """Only files that git tracks, so nothing private from this folder can slip in."""
     listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "coordinator",
-                             "worker_node", "worker_app", "publisher"], cwd=ROOT, capture_output=True, check=True).stdout
+                             "worker_node", "worker_app", "publisher", "voice_lab"], cwd=ROOT, capture_output=True, check=True).stdout
     for name in filter(None, listed.decode().split("\0")):
         if Path(name).suffix in (".py", ".html", ".css", ".js", ".sql"):
             target = BUILD / "app" / name

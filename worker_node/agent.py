@@ -41,7 +41,8 @@ class Agent:
         try:
             memory = getattr(self.runner, "memory", None)
             used, size = await memory(self.settings.default_model) if memory else (0, None)
-            self.load = await asyncio.to_thread(load.measure, self._capabilities()["vram_mb"], used,
+            self.load = await asyncio.to_thread(load.measure, self._capabilities()["vram_mb"],
+                                                used + self.settings.voice_mb,
                                                 self.settings.output_dir)
             self.load.waiting = load.waiting(self.load, self.settings, size)
             check = getattr(self.runner, "list_models", None)

@@ -26,7 +26,7 @@ The window shows what will happen, built by code from the checked fields and nev
 | Step | What you get | Size | Needs |
 |---|---|---|---|
 | 10 | The voice: lab, tuning, your own sample, the larger voice on the laptop | built, to be tried | nothing |
-| 11 | He speaks: the laptop's voice reads answers aloud (`docs/live-mode.md`) | medium | 10 |
+| 11 | He speaks: the laptop's voice reads answers aloud (`docs/voice.md`) | built, to be tried | 10 |
 | 12 | It knows your repos and may look into allowed folders | medium | nothing |
 | 13 | Live mode in the phone's browser, with the orb (`docs/live-mode.md`) | large | 11 |
 | 14 | The phone app (`docs/live-mode.md`) | large | 13 |

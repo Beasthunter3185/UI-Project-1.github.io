@@ -93,6 +93,13 @@ async def require_worker(
         _authorize(request, credentials, "worker")
 
 
+def speaks_for(conn, settings, token: str, node_id: str) -> bool:
+    """For a PC's open connection (routes/voice.py): may this token act for this node now?"""
+    if settings.worker_auth_token and _matches(token, settings.worker_auth_token):
+        return node_id not in enroll.access(conn)
+    return bool(token) and enroll.node_of(conn, token) == node_id
+
+
 def require_dashboard(
     request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(dashboard_bearer),

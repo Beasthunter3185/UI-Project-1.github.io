@@ -68,4 +68,23 @@ So treat that folder like the recording. Each saved voice belongs to the model i
 ## Where things are
 - Saved voices: `%LOCALAPPDATA%\AgentVoice\voices\<name>\`, with `voice.json` and, for a sample, `voice.safetensors`.
 - The built-in voices have licenses of their own: https://huggingface.co/kyutai/tts-voices
-- Code: `voice_lab/`. The page answers only on this PC. Nothing in the dashboard uses the voice yet (`docs/live-assistant.md`).
+- Code: `voice_lab/`. The page answers only on this PC.
+
+## He reads answers aloud (step 11)
+1. Update the coordinator, the dashboard and the worker app. The coordinator needs one new package:
+   `pip install -r coordinator/requirements.txt`, with the Python that runs it. Nothing changes in Tailscale.
+2. On the PC with the voice, open **Agent Worker**, step 7, and choose the voice. Wait for **Ready to speak**; close the voice lab first,
+   because two loaded models do not fit on the card.
+3. In the dashboard, tab **Ask**: **Read aloud** under an answer, or tick **Read new answers aloud**. This works on every device.
+
+- Several PCs may have a voice switched on. The best model speaks (large Qwen, small Qwen, Pocket TTS); if it fails or is off, the next one.
+- Code, long lists, ids and addresses stay on the screen. After about 1,500 characters he says that the rest is on the screen.
+- The voice keeps its graphics memory (large Qwen: about 6 GB) while it is switched on. The worker does not take that for a game.
+- **Is the coding model slower beside the voice?** Close the voice in Agent Worker, then:
+  `& $py -m voice_lab.together gemma4:12b --voice butler`. It measures the model alone, with the voice loaded, and while it speaks.
+
+**How it works.** `coordinator/voice_relay.py` passes sound from the PC to the page, in memory only. The PC connects outward to
+`/voice/link/{node_id}` with its own token (`worker_app/voice.py`); the voice program behind it (`voice_lab/mouth.py`) gets one sentence at a time through a
+pipe, and neither a token nor an address. The page connects to `/live` at the dashboard, which checks your account and passes the connection
+on (`dashboard/tunnel.py`). The relay wants a ticket as well: it works once, for 30 seconds, and only the signed-in page gets one. The page can only
+name an answer to be read; it cannot send text to speak. One device at a time: a newer one takes over.

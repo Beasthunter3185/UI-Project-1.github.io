@@ -11,13 +11,18 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+try:
+    import tunnel
+except ImportError:  # Loaded as a file of its own, as the tests do.
+    from dashboard import tunnel
+
 BASE_DIR = Path(__file__).resolve().parent
 PROXIED_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
 # The only extra files served: fixed names, never built from the request path.
 ASSET_NAMES = ("dashboard.css", "icon.svg", "app.webmanifest", "core.js", "signin.js", "stage.js", "inspector.js", "stage-view.js", "models.js", "providers.js", "folders.js", "github.js", "tools.js", "model-check.js", "choices.js", "model-lists.js",
                "lists.js", "display-settings.js", "settings.js", "build.js", "removed-pcs.js", "pairing.js", "nodes.js", "parts.js", "timeline.js", "code-files.js", "save-code.js", "runs.js", "cleanup.js", "accept-review.js", "story.js", "briefing.js", "closing.js", "plan-card.js", "approvals.js",
                "plan-sources.js", "plan-parts.js", "plan-keep.js", "plan-versions.js", "plan-draft.js", "plan-steps.js", "plan-chat.js", "plan-library.js", "map-model.js",
-               "map-physics.js", "map-light.js", "map-draw.js", "map-sheet.js", "map-view.js", "assistant.js", "shell.js")
+               "map-physics.js", "map-light.js", "map-draw.js", "map-sheet.js", "map-view.js", "live-sound.js", "voice.js", "assistant.js", "shell.js")
 KINDS = {".css": "text/css", ".js": "application/javascript", ".svg": "image/svg+xml",
          ".webmanifest": "application/manifest+json"}
 MAX_BODY = 2 * 1024 * 1024
@@ -128,7 +133,24 @@ def build_handler(config: dict, index_html: bytes, assets: dict[str, bytes] | No
             if int(self.headers.get("Content-Length") or 0) > MAX_BODY:
                 self.close_connection = True
                 return self._refuse(413, "too large")
+            if method == "GET" and tunnel.wanted(self.path, self.headers):
+                return self._live()
             return self._gated(method) if gate else self._route(method)
+
+        def _live(self):
+            """The voice's connection. Another website must not open it, so the page's own address is checked."""
+            self.close_connection = True
+            origin = gate.origin if gate else f"http://{self.headers.get('Host')}"
+            try:
+                if gate:
+                    gate.user(self.headers)
+                if self.headers.get("Origin") != origin:
+                    return self._refuse(403, "The voice works only from the dashboard's own page.")
+                tunnel.carry(self.connection, self.headers, config["coordinator_url"])
+            except OSError as exc:
+                self._refuse(502, type(exc).__name__)
+            except Exception as exc:
+                self._refuse(getattr(exc, "code", 500), str(exc) if hasattr(exc, "code") else type(exc).__name__)
 
         def log_message(self, format, *args):
             print(f"[dashboard] {format % args}")

@@ -42,12 +42,14 @@ def _host(store: Store, background: bool) -> None:
     file = store.folder / "host.json"
     file.write_text(json.dumps({"port": panel.port, "secret": panel.secret, "pid": os.getpid()}), encoding="utf-8")
     supervisor.update()
+    panel.voice.start()
     if not background:
         windows.open_window(panel.link())
     try:
         panel.quitting.wait()
     finally:
         file.unlink(missing_ok=True)
+        panel.voice.close()
         supervisor.close()
 
 

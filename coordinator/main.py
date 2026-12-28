@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from . import (artifacts, assistant, leases, limits, live, model_catalog, model_check, provider_runner, providers, reassign, reports,
-               routes, runtime_keys, schematic_planner, stream, telemetry)
+               routes, runtime_keys, schematic_planner, stream, telemetry, voice_relay)
 from .config import Settings, load_settings
 from .db import DEFAULT_DB_PATH, Database
 
@@ -76,6 +76,7 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     app.state.model_cache = model_catalog.Cache()
     app.state.live = live.LiveRates()
     app.state.model_checks = model_check.Checks()
+    app.state.voice = voice_relay.Relay()
     app.add_middleware(reports.ReportMiddleware)
     app.include_router(routes.router)
     app.include_router(telemetry.router)
@@ -119,7 +120,7 @@ def main() -> None:
     settings = load_settings()
     # Open SSE streams never finish on their own, so cap the shutdown wait.
     uvicorn.run(create_app(settings), host=settings.host, port=settings.port,
-                timeout_graceful_shutdown=3)
+                timeout_graceful_shutdown=3, ws_max_size=64 * 1024)
 
 
 if __name__ == "__main__":

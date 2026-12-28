@@ -3,9 +3,9 @@
 from fastapi import APIRouter
 
 from . import (assistant, config, enroll, fanout, limits, loops, model_checks, nodes, notifications, preflight, providers, publish, repos,
-               runs, schematics, sources, tasks, usage)
+               runs, schematics, sources, tasks, usage, voice)
 
 router = APIRouter()
 for module in (nodes, tasks, runs, providers, loops, fanout, limits, notifications, usage, repos,
-               schematics, sources, config, publish, enroll, preflight, model_checks, assistant):
+               schematics, sources, config, publish, enroll, preflight, model_checks, assistant, voice):
     router.include_router(module.router)

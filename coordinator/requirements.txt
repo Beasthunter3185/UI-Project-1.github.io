@@ -1,5 +1,6 @@
 fastapi>=0.115
 uvicorn>=0.30
+websockets>=14  # The voice relay. Uvicorn finds it by itself.
 pydantic>=2.7
 cryptography>=42
 httpx>=0.27

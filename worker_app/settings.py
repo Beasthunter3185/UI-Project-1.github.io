@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from worker_node.config import ENV_NAMES, WorkerSettings
 
-from . import windows
+from . import voice_setup, windows
 
 
 def _own_name() -> str:
@@ -33,6 +33,7 @@ class Choices(BaseModel):
     pause_on_battery: bool = True
     yield_gpu: bool = True
     paused: bool = False
+    voice: str = ""  # The saved voice that speaks on this PC (voice_setup.py). Empty: none.
     request_id: str = ""  # An open question to the coordinator (pairing.py).
     paired: bool = False
 
@@ -63,7 +64,7 @@ class Store:
                 "default_model": c.default_model, "context_tokens": c.context_tokens, "repos_root": c.repos_root,
                 "allow_checks": c.allow_checks and "1", "hours": c.hours,
                 "pause_on_battery": c.pause_on_battery and "1", "yield_gpu": c.yield_gpu and "1",
-                "output_dir": str(self.folder / "output"), "tools_file": str(self.tools_file)}
+                "voice_mb": voice_setup.memory_mb(c.voice) if c.voice else 0, "output_dir": str(self.folder / "output"), "tools_file": str(self.tools_file)}
 
     def _worker_settings(self, c: Choices) -> WorkerSettings:
         try:
@@ -108,4 +109,4 @@ class Store:
         env = {k: v for k, v in os.environ.items() if k not in ENV_NAMES.values()}
         values = {**self._values(self.choices), "worker_auth_token": self.token(),
                   "tool_keys": json.dumps(keys) if (keys := self.tool_keys()) else None}
-        return env | {ENV_NAMES[k]: v for k, v in values.items() if v}
+        return env | {ENV_NAMES[k]: str(v) for k, v in values.items() if v}
