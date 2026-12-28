@@ -56,7 +56,7 @@
     if (m.end) return over("device");
     if (m.state) {
       if (m.state === "speaking") mine.note = "";
-      mine.state = m.state; mine.why = m.why || "";
+      mine.state = m.state; mine.why = m.why || ""; mine.paused = m.state === "paused" ? mine.why : null;  // Stays so after a lost connection.
       if (m.state === "over") return over(m.why);
       mic(m.state !== "paused").catch((err) => { mine.note = err.message; show(); });
     }
@@ -76,7 +76,7 @@
     });
     if (now !== mine) return socket.close();
     mine.socket = socket;
-    tell({ live: { chat_id: mine.chat, interrupt: $("liveInterrupt").checked } });
+    tell({ live: { chat_id: mine.chat, interrupt: $("liveInterrupt").checked, paused: mine.paused } });
   }
   async function again(mine) {
     mine.socket = null; mine.state = "starting"; mine.why = ""; show();

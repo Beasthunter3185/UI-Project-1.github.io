@@ -41,9 +41,13 @@ class Live:
         self.state, self._last = state, time.monotonic()
         await self.talk.tell(state=state, **more)
 
-    async def start(self) -> None:
+    async def start(self, paused: str | None = None) -> None:
+        """paused: it was before the connection was lost, so the microphone must not come on by itself."""
         self._clock = asyncio.create_task(self.talk.guard(self._watch()))
-        await self._set("listening")
+        if paused:
+            await self._set("paused", why=paused)
+        else:
+            await self._set("listening")
 
     async def close(self) -> None:
         for task in (self._task, self._clock):

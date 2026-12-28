@@ -121,7 +121,8 @@ class Talk:
             chat = asked.get("chat_id")
             self.live = Live(self, chat if isinstance(chat, str) else None, asked.get("interrupt") is not False)
             self._ear = asyncio.create_task(self.guard(self._listen()))
-            await self.live.start()
+            paused = asked.get("paused")
+            await self.live.start(paused[:20] if isinstance(paused, str) else None)
         elif self.live:
             if message.get("stop"):
                 await self.live.hush()

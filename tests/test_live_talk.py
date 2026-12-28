@@ -232,3 +232,11 @@ def test_the_orb_uses_the_dashboards_colours():
 def test_the_voice_programs_stay_out_of_the_rest():
     for path in [*(ROOT / "coordinator").rglob("*.py"), *(ROOT / "worker_node").rglob("*.py"), *(ROOT / "worker_app").rglob("*.py"), *(ROOT / "dashboard").glob("*.py")]:
         assert not re.search(r"^\s*(import|from) (torch|sherpa_onnx|voice_lab)", path.read_text(encoding="utf-8"), re.M), path
+
+
+def test_a_pause_outlives_a_lost_connection(live):
+    device = live(paused="call")
+    device.say()
+    device.send(resume=True)
+    device.until("state", "listening")
+    assert [m["state"] for m in device.seen if "state" in m] == ["paused", "listening"] and not [m for m in device.seen if "you" in m]

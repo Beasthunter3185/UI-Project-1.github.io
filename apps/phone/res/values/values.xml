@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="name">Butler</string>
+    <style name="Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#d8a657</item>
+        <item name="android:windowBackground">#0c0a09</item>
+        <item name="android:statusBarColor">#0c0a09</item>
+        <item name="android:navigationBarColor">#0c0a09</item>
+    </style>
+</resources>
