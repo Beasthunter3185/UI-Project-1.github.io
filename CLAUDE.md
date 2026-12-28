@@ -193,6 +193,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 ## Assistant, Project Rules, Corrections (`docs/assistant.md`, schema v27)
 - `assistant_commands.py` is the fixed list. A look only reads; everything else is a card the operator presses, and the button calls the normal route from the browser. Never add a command for approving, accepting, publishing, keys, permissions or compute on, and never build a card from the model's words.
 - `assistant_looks.py` marks every line about a repo; `assistant_prompt` leaves lines of private repos out for a cloud model. A new look must do the same.
+- `desk.py`, `worker_node/desk.py`, `desk_trees.py` (schema v28): the assistant's looks on a PC, as tasks without a run (`desk_jobs`). Folders are allowed only in the worker's panel (`worker_app/folder_setup.py`); the coordinator knows their names, never their paths. A folder's id is `folder:<pc>:<name>`, which no repo has, so it counts as private everywhere. Hidden files, links and key files do not exist for it.
 - `project_rules.py`: AGENTS.md is advice in a prompt, cut at 4,000 characters. It never changes a scope, a check, a tool or a permission.
 - `repo_looks.py`: a planner's read-only requests, answered by a PC at one commit (`worker_node/planning_looks.py`). `may_read` decides whether contents may enter a prompt: `allow_cloud` covers a plan's chat, never code. Erase the results once the message is finished. Only workers with `repo_look` get the task.
 - `chain._repo_facts` tells reviewers of repo work what the checks prove and that existing tests are protected. Keep it: without it they demand changes the worker refuses.
@@ -224,7 +225,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v27).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v28).
 - **Dashboard:** also on that machine (`agent-dashboard.service`), on `127.0.0.1` behind Tailscale Serve with sign-in. Devices open its `https` name; a local copy on a PC is only a fallback.
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.

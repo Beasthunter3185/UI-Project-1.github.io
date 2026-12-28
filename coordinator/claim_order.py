@@ -7,7 +7,8 @@ A task that has to wait is not claimable, so the PC takes other work instead of 
 """
 
 # SQL, for a tasks row aliased t.
-_ASKED = "(t.run_id IS NULL AND (IFNULL(t.role, '') = 'planner' OR t.repo_id IS NOT NULL))"
+_ASKED = ("(t.run_id IS NULL AND (IFNULL(t.role, '') = 'planner' OR t.repo_id IS NOT NULL "
+          "OR EXISTS (SELECT 1 FROM desk_jobs j WHERE j.task_id = t.task_id)))")
 _STARTED = "(t.attempt > 0 OR t.parent_task_id IS NOT NULL)"
 # A task without a run counts as served when it was made, so many of them cannot starve a run.
 _SERVED = ("(CASE WHEN t.run_id IS NULL THEN t.created_at ELSE IFNULL("

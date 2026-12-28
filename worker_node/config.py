@@ -37,6 +37,8 @@ class WorkerSettings(BaseModel):
     # Tools (tools.py): the owner's list, and its keys as a JSON object {tool id: key}.
     tools_file: Path | None = None
     tool_keys: SecretStr | None = None
+    # Folders the assistant may read (desk_trees.py), as a JSON object {name: full path}.
+    folders: str | None = None
     # When to leave new work alone (load.py). Off unless set, as in Worker.exe.
     hours: str | None = None  # "22-7": from 22:00 until 07:00.
     pause_on_battery: bool = False
@@ -46,6 +48,20 @@ class WorkerSettings(BaseModel):
     def tool_keys_by_id(self) -> dict[str, str]:
         found = json.loads(self.tool_keys.get_secret_value()) if self.tool_keys else {}
         return {str(k): str(v) for k, v in found.items()}
+
+    def folders_by_name(self) -> dict[str, Path]:
+        return {name: Path(path) for name, path in json.loads(self.folders or "{}").items()}
+
+    @field_validator("folders")
+    @classmethod
+    def allowed_folders(cls, value):
+        from .desk_trees import check  # Lazy: that module needs this package's git code.
+        try:
+            for name, path in json.loads(value or "{}").items():
+                check(name, Path(path))
+        except (AttributeError, TypeError):
+            raise ValueError("must be a JSON object of names and paths") from None
+        return value
 
     @field_validator("tool_keys")
     @classmethod
@@ -101,6 +117,7 @@ ENV_NAMES = {
     "voice_mb": "WORKER_VOICE_MB",
     "tools_file": "WORKER_TOOLS_FILE",
     "tool_keys": "WORKER_TOOL_KEYS",
+    "folders": "WORKER_FOLDERS",
 }
 
 

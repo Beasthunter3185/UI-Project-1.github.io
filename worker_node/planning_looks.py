@@ -17,7 +17,7 @@ from .lookups import MAX_BYTES, MAX_HITS, Lookups
 from .paths import UnsafePath, inside, repo_folders
 
 ROOM = 60_000  # Characters of results.
-_SECRET = re.compile(r"(^|/)(\.env[^/]*|\.netrc|\.npmrc|\.pypirc|id_(rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*(credential|secret)[^/]*\.[^/]+"
+SECRET = re.compile(r"(^|/)(\.env[^/]*|\.netrc|\.npmrc|\.pypirc|id_(rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*(credential|secret)[^/]*\.[^/]+"
                      r"|[^/]*\.(pem|key|pfx|p12|kdbx|jks))$", re.I)
 
 
@@ -30,7 +30,7 @@ class CommitTree:
         self.folder, self.sha = folder, sha
         # Links are left out: mode 120000 holds a target, not a text.
         listed = [line.split("\t", 1) for line in git(folder, "ls-tree", "-r", "-z", "--full-tree", sha).split("\0") if line]
-        self.files = [name for mode, name in listed if mode.startswith("100") and not _SECRET.search(name)]
+        self.files = [name for mode, name in listed if mode.startswith("100") and not SECRET.search(name)]
 
     def tracked(self) -> list[str]:
         return self.files

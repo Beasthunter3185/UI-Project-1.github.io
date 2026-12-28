@@ -38,7 +38,7 @@
     finally { button.disabled = false; if (state) draw(state); }
   }
 
-  window.Panel = { act, drawTools() {}, drawVoice() {} };  // tools.js fills in the rest.
+  window.Panel = { act, drawTools() {}, drawVoice() {}, drawFolders() {} };  // tools.js fills in the rest.
 
   function drawPrograms(s) {
     const rows = [["tailscale", "Tailscale", s.tailscale ? "connected" : "open it and sign in"], ["ollama", "Ollama", s.models ? "running" : "start Ollama"], ["git", "Git (for work on repos)", "installed"]];
@@ -81,7 +81,7 @@
     $("pause").hidden = !c.paired; $("pause").textContent = c.paused ? "Resume" : "Pause this PC";
     $("gpu").textContent = `${s.gpu ? `${s.gpu.name}, ${Math.round(s.gpu.vram_mb / 1024)} GB` : "No graphics card found; models run slowly on the processor"}. ${s.hardware.ram_gb} GB memory.`;
     $("work").textContent = s.work.text;
-    drawPrograms(s); drawModels(s); window.Panel.drawTools(s.tools); window.Panel.drawVoice(s);
+    drawPrograms(s); drawModels(s); window.Panel.drawTools(s.tools); window.Panel.drawVoice(s); window.Panel.drawFolders(s.folders);
     $("ask").hidden = c.paired || !!s.code; $("code").hidden = !s.code; $("joined").hidden = $("unpair").hidden = !c.paired;
     $("digits").textContent = s.code || "";
     $("joined").textContent = `Connected to ${c.coordinator_url} as ${c.node_id}.`;

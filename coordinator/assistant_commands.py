@@ -17,6 +17,8 @@ RunRef = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^([0-
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 RepoName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 
+PathText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
+
 
 class _Command(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -34,6 +36,22 @@ class WhyStopped(_Command):
     run: RunRef | None = None  # None: the newest blocked one.
 
 
+class ListFolder(_Command):
+    place: RepoName
+    path: PathText = "."
+
+
+class ReadFile(_Command):
+    place: RepoName
+    path: PathText
+    from_line: int = Field(default=1, ge=1, le=1_000_000)
+
+
+class Search(_Command):
+    place: RepoName
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)]
+
+
 class Nothing(_Command):
     pass
 
@@ -46,6 +64,10 @@ LOOKS: dict[str, tuple[type[_Command], str]] = {
     "pcs": (Nothing, '{"command": "pcs"}  the PCs: online, compute on or off, what they work on'),
     "limits": (Nothing, '{"command": "limits"}  how much of their limits the cloud providers have left'),
     "model_tests": (Nothing, '{"command": "model_tests"}  which cloud models passed their test'),
+    "list_repos": (Nothing, '{"command": "list_repos"}  the repos and the folders on the PCs you may look into'),
+    "list_folder": (ListFolder, '{"command": "list_folder", "place": "practice", "path": "src"}  what is in a repo or allowed folder; without path: its top'),
+    "read_file": (ReadFile, '{"command": "read_file", "place": "practice", "path": "src/calc.py"}  from_line: 200 goes on at that line'),
+    "search": (Search, '{"command": "search", "place": "practice", "text": "def add"}  finds the lines with this text, in every file'),
     "list_plans": (Nothing, '{"command": "list_plans"}  the plans, with their ids'),
     "help": (Nothing, '{"command": "help"}  what this system does and where its buttons are'),
 }

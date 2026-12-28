@@ -12,7 +12,7 @@ import json
 import logging
 import time
 
-from . import (app_config, assistant_commands, assistant_looks, assistant_prompt, hierarchy, leases, providers,
+from . import (app_config, assistant_commands, assistant_looks, assistant_prompt, desk, hierarchy, leases, providers,
                runtime_keys, schematic_local, schematic_replies, schematics)
 from .assistant_commands import Malformed
 from .db import add_event
@@ -61,7 +61,8 @@ def _finish(conn, message, status: str, content: str, reason: str = "", route: d
     values = {"status": status, "content": schematics.scrub(content)[:ANSWER_LIMIT], "reason": runtime_keys.snippet(reason, 300),
               "provider_id": route.get("provider_id"), "model": route.get("model"), "node_id": route.get("node_id"),
               "input_tokens": spent and spent.input_tokens, "output_tokens": spent and spent.output_tokens,
-              "finished_at": time.time(), "task_id": None, **more}
+              "finished_at": time.time(), "task_id": None,
+              "lookups": json.dumps(desk.shortened(json.loads(message["lookups"]))), **more}
     conn.execute(f"UPDATE assistant_messages SET {', '.join(f'{k} = ?' for k in values)} WHERE message_id = ? "
                  "AND status = 'pending'", (*values.values(), message["message_id"]))
 
@@ -85,8 +86,14 @@ def take(conn, app, message, text: str, route: dict, spent, seen: set) -> None:
     if name in assistant_commands.LOOKS:
         if last:
             return _finish(conn, message, "done", said or NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
-        found = assistant_looks.run(conn, app, name, fields)
-        same = next((x for x in looks if x["command"] == name and (x["fields"] == fields or x["lines"] == found.model_dump()["lines"])), None)
+        same = next((x for x in looks if x["command"] == name and x["fields"] == fields), None)
+        if name in desk.KINDS and not same:
+            found = desk.start(conn, app, message, name, fields)
+            if found is None:
+                return None  # A PC looks; then the message comes back here (looked).
+        else:
+            found = assistant_looks.run(conn, app, name, fields) if name not in desk.KINDS else None
+        same = same or next((x for x in looks if x["command"] == name and x["lines"] == found.model_dump()["lines"]), None)
         if same:  # A small model may ask for the same thing until its rounds are used up. One reminder is enough.
             if looks[-1].get("again"):
                 return _finish(conn, message, "done", said or NO_ANSWER, route=route, spent=spent, repos=json.dumps(sorted(seen)))
@@ -115,7 +122,27 @@ def _pinned(conn, name: str, fields: dict) -> dict:
 # --- on the PC ------------------------------------------------------------------
 
 def _of_task(conn, task_id: str):
+    """The message a PC's model is answering. Not one that waits for a look (desk.py)."""
+    return None if desk.of_task(conn, task_id) else _waiting_for(conn, task_id)
+
+
+def _waiting_for(conn, task_id: str):
     return conn.execute("SELECT * FROM assistant_messages WHERE task_id = ? AND status = 'pending'", (task_id,)).fetchone()
+
+
+def looked(conn, task_id: str, node_id: str, lease_id: str, results: str) -> Task:
+    """A PC did what the model asked to see; the model goes on with it."""
+    message, look = _waiting_for(conn, task_id), desk.finish(conn, task_id, node_id, lease_id, results)
+    if message is not None:
+        _again(conn, message, [*json.loads(message["lookups"]), look])
+    return leases.get_task(conn, task_id)
+
+
+def _not_looked(conn, task: Task, reason: str) -> bool:
+    message, look = _waiting_for(conn, task.task_id), desk.give_up(conn, task, reason)
+    if look and message is not None:
+        _again(conn, message, [*json.loads(message["lookups"]), look])
+    return look is not None
 
 
 def is_reply(conn, task: Task | None) -> bool:
@@ -142,6 +169,8 @@ def _give_up(conn, message, task: Task, reason: str) -> None:
 
 
 def failed(conn, task: Task, reason: str) -> bool:
+    if _not_looked(conn, task, reason or "the PC gave no reason"):
+        return True
     message = _of_task(conn, task.task_id)
     if message is not None:
         _give_up(conn, message, task, reason or "the PC could not run the model")
@@ -164,7 +193,9 @@ def reply(conn, app, task_id: str, node_id: str, lease_id: str, text: str, model
 
 
 def _sweep(conn) -> None:
-    """Move on from answers the PC will not deliver."""
+    """Move on from answers and looks the PC will not deliver."""
+    for task, reason in desk.overdue(conn):
+        _not_looked(conn, task, reason)
     for message in conn.execute("SELECT * FROM assistant_messages WHERE status = 'pending' AND task_id IS NOT NULL").fetchall():
         task = leases.get_task(conn, message["task_id"])
         if task.status in (TaskStatus.DONE, TaskStatus.FAILED):

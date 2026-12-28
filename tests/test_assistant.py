@@ -72,7 +72,7 @@ def test_anything_else_is_malformed(text, words):
 def test_nothing_that_needs_the_operators_own_hand_is_a_command():
     assert set(assistant_commands.ALL) == {
         "list_runs", "show_run", "why_stopped", "needs_you", "pcs", "limits", "model_tests", "list_plans", "help",
-        "draft_plan", "copy_plan", "fill_run", "start_run", "stop_pc_work", "unblock", "remove_run", "fix_run"}
+        "list_repos", "list_folder", "read_file", "search", "draft_plan", "copy_plan", "fill_run", "start_run", "stop_pc_work", "unblock", "remove_run", "fix_run"}
 
 
 # --- looking ------------------------------------------------------------------
@@ -107,11 +107,11 @@ def test_it_stops_looking_after_four_rounds(env):  # noqa: F811
     app, client, cloud = env
     cloudy(client)
     chat = ask(client)
-    cloud.script = [cmd(c) for c in ("pcs", "limits", "needs_you", "list_plans", "model_tests", "help")]
+    cloud.script = [cmd(c) for c in ("pcs", "limits", "needs_you", "list_plans", "model_tests", "help", "list_runs")]
     work(app)
     found = last(client, chat)
-    assert found["status"] == "done" and len(found["lookups"]) == 4 and len(cloud.requests) == 5
-    assert "gave no answer" in found["content"] and "Do not look up anything more" in cloud.prompt(4)
+    assert found["status"] == "done" and len(found["lookups"]) == 6 and len(cloud.requests) == 7
+    assert "gave no answer" in found["content"] and "Do not look up anything more" in cloud.prompt(6)
 
 
 def test_asking_for_the_same_thing_again_is_answered_with_one_reminder(env):  # noqa: F811

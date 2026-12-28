@@ -9,7 +9,7 @@ import uuid
 
 from pydantic import BaseModel, Field
 
-from . import assistant_cards, db, leases, schematics
+from . import assistant_cards, db, desk, leases, schematics
 from .errors import LeaseError, NotFound
 from .models import TaskStatus
 
@@ -88,6 +88,10 @@ def _waiting(conn, row) -> str:
     if not row["task_id"]:
         return "Looking things up and writing..."
     task = db.task_row(conn, row["task_id"])
+    look = desk.of_task(conn, row["task_id"])
+    if look:
+        where = json.loads(look["fields"]).get("place", "")
+        return f"{task['claimed_by']} looks into {where}..." if task["status"] == TaskStatus.LEASED else f"Waiting for a PC to look into {where}..."
     if task["status"] == TaskStatus.LEASED:
         return f"{task['claimed_by']} is writing..."
     busy = conn.execute("SELECT l.node_id, t.role, r.topic FROM leases l JOIN tasks t USING (task_id) LEFT JOIN runs r "

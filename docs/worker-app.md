@@ -33,7 +33,8 @@ Copy `dist\CommandCenterSetup.exe` to the stick; it needs nothing else. Build it
 6. Turn compute on for the PC in the dashboard.
 7. For work on repos: **Choose folder** in step 5 of the panel, tick the box below it, **Save**. Choose the
    folder that holds your repos; if you choose a repo itself, the folder around it is used.
-8. Optional: add tools in step 6 of the panel (`docs/tools.md`), and choose a voice in step 7 (`docs/voice.md`).
+8. Optional: add tools in step 6 of the panel (`docs/tools.md`), choose a voice in step 7 (`docs/voice.md`), and allow
+   the assistant to read folders in step 8 (`docs/assistant.md`).
 
 Opening **Agent Worker** again brings the panel back. Closing the panel does not stop the worker; use
 **Pause this PC** for that. An update is the same setup again: a running task goes back in the queue

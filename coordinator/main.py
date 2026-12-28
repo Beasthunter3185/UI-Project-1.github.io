@@ -77,6 +77,7 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     app.state.live = live.LiveRates()
     app.state.model_checks = model_check.Checks()
     app.state.voice = voice_relay.Relay()
+    app.state.repo_folders = {}  # node_id: the repos it has, as of its last claim (desk.py).
     app.add_middleware(reports.ReportMiddleware)
     app.include_router(routes.router)
     app.include_router(telemetry.router)

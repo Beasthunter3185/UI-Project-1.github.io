@@ -1,6 +1,6 @@
 # Plan: an assistant that talks, looks around and works
 
-Asked for by the operator on 2026-12-28. **A plan, not built**, except step 10, which comes first. One branch per step.
+Asked for by the operator on 2026-12-28. Steps 10 to 17 are commits on branch `step-10-voice`; the table says what is built.
 
 **The aim:** the Ask tab becomes something like Claude Code. It answers "what repositories do I have?", walks through folders you
 allowed, changes files, runs tests and suggests things. When it needs permission, a window asks. On the phone you can talk
@@ -27,7 +27,7 @@ The window shows what will happen, built by code from the checked fields and nev
 |---|---|---|---|
 | 10 | The voice: lab, tuning, your own sample, the larger voice on the laptop | built, to be tried | nothing |
 | 11 | He speaks: the laptop's voice reads answers aloud (`docs/voice.md`) | built, to be tried | 10 |
-| 12 | It knows your repos and may look into allowed folders | medium | nothing |
+| 12 | It knows your repos and may look into allowed folders (`docs/assistant.md`) | built, to be tried | nothing |
 | 13 | Live mode in the phone's browser, with the orb (`docs/live-mode.md`) | large | 11 |
 | 14 | The phone app (`docs/live-mode.md`) | large | 13 |
 | 15 | The permission window, and changing files in a workspace | large | 12 |

@@ -86,8 +86,17 @@
     <label>Voice that speaks on this PC <select id="voice"></select></label>
     <p id="voiceState" class="muted" role="status"></p>
   </section>
+  <section>
+    <h2>8. Folders the assistant may read (optional)</h2>
+    <p class="muted">For questions in the dashboard's Ask tab. It can list, read and search these folders, and change nothing. Hidden files, key files and links are left out. What it reads goes only to models on your own PCs. The repos from step 5 need no entry here.</p>
+    <div id="folders"></div>
+    <label>Folder <input id="folderPath" placeholder="D:\notes" /></label>
+    <label>Name for it <input id="folderName" maxlength="39" /></label>
+    <div class="row"><button id="folderPick">Choose folder</button><button id="folderAdd">Allow reading</button></div>
+    <p id="folderNote" class="muted" role="status"></p>
+  </section>
   <details id="logs"><summary>Log</summary><pre id="log"></pre></details>
   <p class="muted">You can close this window. The worker keeps running. Version <span id="version"></span></p>
-  <script src="/panel.js"></script><script src="/tools.js"></script><script src="/voice.js"></script>
+  <script src="/panel.js"></script><script src="/tools.js"></script><script src="/voice.js"></script><script src="/folders.js"></script>
 </body>
 </html>

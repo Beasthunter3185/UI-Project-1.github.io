@@ -197,7 +197,8 @@ def next_claimable_task(conn, node_id: str, status: str, folders=()):
     """The next task (claim_order.py) this node may take: role approved, run not BLOCKED, and for a
     review, its parent finished. folders: the repos this worker has."""
     from .claim_order import DUE, ORDER
-    from .repos import CLAIMABLE  # Imported here: repos itself uses this module.
+    from .desk import CLAIMABLE as MAY_LOOK
+    from .repos import CLAIMABLE  # Imported here: these use this module themselves.
     return _one(
         conn,
         "SELECT t.task_id FROM tasks t LEFT JOIN runs r ON r.run_id = t.run_id "
@@ -206,8 +207,8 @@ def next_claimable_task(conn, node_id: str, status: str, folders=()):
         "AND (t.role IS NULL "
         "OR t.role IN (SELECT role FROM node_roles WHERE node_id = ? AND approved = 1)) "
         f"AND NOT ({REVIEW_WAITS}) AND NOT {limits.pool_full_sql('t')} "
-        f"AND {DUE} AND {CLAIMABLE} ORDER BY {ORDER} LIMIT 1", status, node_id,
-        json.dumps(list(folders)), node_id, node_id)
+        f"AND {DUE} AND {CLAIMABLE} AND {MAY_LOOK} ORDER BY {ORDER} LIMIT 1", status, node_id,
+        json.dumps(list(folders)), node_id, node_id, node_id, node_id, node_id)
 
 
 def mark_claimed(conn, task_id: str, node_id: str, lease_id: str, now: float) -> None:

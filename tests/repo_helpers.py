@@ -81,26 +81,26 @@ class Runner:
         return await reply() if callable(reply) else reply
 
 
-def work(app, tmp_path, runner, node="pc", during=None, allow=True):
+def work(app, tmp_path, runner, node="pc", during=None, allow=True, **settings):
     """Claim one task and run it. during(jobs, job): runs alongside, e.g. to cancel it."""
     async def go():
         client = CoordinatorClient("http://test", "test-worker", node)
         await client.aclose()
         client._http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                          base_url="http://test", headers=WORKER, timeout=60)
-        settings = WorkerSettings(
+        chosen = WorkerSettings(
             coordinator_url="http://test", worker_auth_token="test-worker", node_id=node,
             output_dir=tmp_path / f"output-{node}", upload_retry_seconds=0,
-            repos_root=tmp_path / "repos", allow_checks=allow)
+            repos_root=tmp_path / "repos", allow_checks=allow, **settings)
         jobs = Jobs(600)
         jobs.compute_enabled = True
-        executor = Executor(client, jobs, runner, settings)
+        executor = Executor(client, jobs, runner, chosen)
         claim = await client.claim(executor.repo_names())
         if claim.task is not None:
             job = jobs.add(claim.lease.lease_id, claim.task.task_id, time.monotonic())
             job.runner_task = asyncio.create_task(
                 executor.run(job, claim.task, claim.review_input, claim.repo, claim.schematic_reply,
-                             claim.listing, claim.look))
+                             claim.listing, claim.look, claim.desk))
             if during:
                 await during(jobs, job)
             await asyncio.wait([job.runner_task])

@@ -3,14 +3,16 @@
 (function (root) {
   const LOCAL = "ollama";
   const NAMES = { list_runs: "the runs", show_run: "one run", why_stopped: "why a run stopped", needs_you: "what needs you", pcs: "the PCs",
-    limits: "the providers' limits", model_tests: "the model tests", list_plans: "the plans", help: "how this works", "?": "a command it wrote wrong" };
+    limits: "the providers' limits", model_tests: "the model tests", list_plans: "the plans", help: "how this works",
+    list_repos: "your repos and folders", list_folder: "a folder", read_file: "a file", search: "a search", "?": "a command it wrote wrong" };
 
   // --- pure (tested under node) -------------------------------------------------
+  const detail = (f) => (f.run ? ` (${f.run.slice(0, 8)})` : f.place ? ` (${[f.place, f.text ? `"${f.text}"` : f.path].filter(Boolean).join(", ")})` : "");
   // One message as the page shows it. names: provider_id -> label.
   function turn(m, names) {
     const label = (id) => (id === LOCAL ? "your PC" : names[id] || "a removed provider");
     const out = { mine: m.role === "user", text: m.content, state: m.status, card: m.card || null, notes: [],
-      looks: (m.lookups || []).map((l) => ({ title: `Looked up ${NAMES[l.command] || l.command}${l.fields.run ? " (" + l.fields.run.slice(0, 8) + ")" : ""}`, text: l.text })) };
+      looks: (m.lookups || []).map((l) => ({ title: `Looked up ${NAMES[l.command] || l.command}${detail(l.fields)}`, text: l.text })) };
     if (out.mine) return out;
     if (m.status === "pending") out.text = m.waiting;
     if (m.status === "failed") out.text = "No answer: " + (m.reason || "unknown reason");
@@ -23,7 +25,7 @@
   if (typeof module !== "undefined" && module.exports) { module.exports = pure; return; }
 
   // --- page ---------------------------------------------------------------------
-  const START = ["What needs me?", "Why did my last run stop?", "Are my PCs ready?"];
+  const START = ["What needs me?", "What repositories do I have?", "Why did my last run stop?", "Are my PCs ready?"];
   let openId = null, chat = null, busy = false, timer = null;
   const path = (...rest) => ["/assistant/chats", ...rest.map(encodeURIComponent)].join("/");
   const say = (text) => { $("askErr").textContent = text; };

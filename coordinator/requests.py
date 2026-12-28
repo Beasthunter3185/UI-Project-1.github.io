@@ -183,6 +183,18 @@ class LookJob(BaseModel):
     requests: list[tuple[Literal["READ", "SEARCH", "LIST"], Annotated[str, Field(max_length=200)]]] = Field(max_length=5)
 
 
+class DeskJob(BaseModel):
+    """One look of the assistant on a PC (desk.py): a repo at its branch, or a folder allowed there, by name."""
+
+    kind: Literal["list", "read", "search"]
+    repo: FolderName | None = None
+    ref: BranchName | None = None
+    folder: FolderName | None = None
+    path: str = Field(default=".", max_length=240)
+    from_line: int = Field(default=1, ge=1)
+    text: str = Field(default="", max_length=200)
+
+
 class ClaimResponse(BaseModel):
     task: Task | None = None
     lease: Lease | None = None
@@ -191,6 +203,7 @@ class ClaimResponse(BaseModel):
     schematic_reply: bool = False  # The answer goes to /tasks/{id}/reply.
     listing: ListingJob | None = None  # The answer goes to /tasks/{id}/listing.
     look: LookJob | None = None  # The answer goes to /tasks/{id}/look.
+    desk: DeskJob | None = None  # The answer goes to /tasks/{id}/desk.
 
 
 class LeaseProof(Request):
@@ -242,6 +255,10 @@ class ListingReport(LeaseProof):
 
 class LookReport(LeaseProof):
     results: str = Field(max_length=200_000)
+
+
+class DeskReport(LeaseProof):
+    results: str = Field(max_length=40_000)
 
 
 class FailRequest(LeaseProof):

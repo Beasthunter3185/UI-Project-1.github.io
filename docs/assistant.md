@@ -1,13 +1,14 @@
 # The Ask tab, project rules, and correcting finished work
 
-## Ask (`assistant.py`, `routes/assistant.py`, `dashboard/assistant.js`, schema v27)
+## Ask (`assistant.py`, `routes/assistant.py`, `dashboard/assistant.js`, schema v28)
 
 Ask in your own words. A model from the **assistant** list (Settings > Models; without one, the planner's list) answers and may add
 one command from a fixed list. Code, not a model, decides whether the command is allowed and runs it.
 
 | Kind | Commands | What happens |
 |---|---|---|
-| Looks | `list_runs`, `show_run`, `why_stopped`, `needs_you`, `pcs`, `limits`, `model_tests`, `list_plans`, `help` | read at once, at most 4 per message; shown under the answer |
+| Looks | `list_runs`, `show_run`, `why_stopped`, `needs_you`, `pcs`, `limits`, `model_tests`, `list_plans`, `list_repos`, `help` | read at once; shown under the answer |
+| Looks on a PC | `list_folder`, `read_file`, `search` | a PC reads it, as soon as it is free. At most 6 looks per message |
 | Cards | `draft_plan`, `copy_plan`, `fill_run`, `start_run`, `fix_run`, `stop_pc_work`, `unblock`, `remove_run` | a card with a button; nothing happens before you press it |
 
 - The button calls the normal route from your browser, so passkeys apply as everywhere. The card's text comes from the checked fields
@@ -18,6 +19,20 @@ one command from a fixed list. Code, not a model, decides whether the command is
   left out.
 - `GET /assistant/chats` also counts `answers` and `malformed` commands. If many are malformed, use a better model.
 - Chats stay until you remove them. A cloud answer does not use the planner slot. If every model is at its limit, the answer fails and says so.
+
+### Repos and folders (`desk.py`, `worker_node/desk.py`)
+
+Ask "What repositories do I have?", "What is in practice?" or "Where is add used?".
+
+- **Repos** you added under Settings > GitHub are read at the newest commit of their main branch. Your unsaved changes are not seen.
+- **Other folders** are allowed on the PC itself: Agent Worker, step 8, with a name for each. A whole drive, your whole user folder, hidden
+  folders and those of Windows are refused. The dashboard knows a folder's name, never where it is.
+- Hidden files, links, `.env`, key files and files called password or wallet are left out everywhere, also when asked for by name.
+- What is read there goes only to a model on your PCs, unless the repo allows cloud models. So put a PC's model in the assistant's list too;
+  for such questions it is asked first.
+- The PC must be on, with compute on, and does one thing at a time. If none is free within 3 minutes, the answer says so.
+- After the answer, the chat keeps at most 4,000 characters of each thing it read.
+- **Set the context size** in Agent Worker, step 2 (for example 16384). Without it a prompt stays at 8,000 characters, too little to read files.
 
 ## AGENTS.md: rules every role gets (`project_rules.py`)
 

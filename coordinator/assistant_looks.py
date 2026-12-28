@@ -16,6 +16,7 @@ MAX_RUNS, MAX_STEPS = 15, 14
 HELP = """This system builds software with models on the operator's PCs and with free cloud models.
 Tabs: Stage (what runs now), Nodes & Tok/s (the PCs, turn compute on or off), DAG & Loops (every run, its story and results), Build (start a small task, or plan bigger work), Alerts (approve plans, read what stopped), Settings (models per role, provider keys, GitHub, tools, sign-in).
 A run: a developer model writes, a tester and a contrarian review. In a repo your PC also runs the checks. A stopped run is BLOCKED until the operator presses Unblock or removes it.
+The assistant can also list, read and search the repos added here and folders the owner allowed in Agent Worker on a PC (section 8). It sees what is committed on the repo's main branch.
 A plan is only text until it is handed off and approved in Alerts.
 The assistant cannot approve, accept a review, publish, change keys or permissions, remove a PC or turn compute on. Those are buttons in the tabs above."""
 
@@ -169,8 +170,13 @@ def _help(conn, app) -> Found:
     return Found(lines=[Line(text=HELP), Line(text="Commands: " + ", ".join(ALL))])
 
 
+def _list_repos(conn, app) -> Found:
+    from . import desk  # Lazy: it uses Found and Line from here.
+    return desk.list_repos(conn, app)
+
+
 _RUN = {"list_runs": _list_runs, "show_run": _show_run, "why_stopped": _why_stopped, "needs_you": _needs_you,
-        "pcs": _pcs, "limits": _limits, "model_tests": _model_tests, "list_plans": _list_plans, "help": _help}
+        "pcs": _pcs, "limits": _limits, "model_tests": _model_tests, "list_plans": _list_plans, "help": _help, "list_repos": _list_repos}
 
 
 def run(conn, app, name: str, fields: dict) -> Found:

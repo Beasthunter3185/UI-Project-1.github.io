@@ -10,10 +10,10 @@ import json
 from . import prompt_budget, providers
 from .assistant_commands import CARDS, LOOKS
 
-ROUNDS = 4  # Times a model may look something up for one message.
+ROUNDS = 6  # Times a model may look something up for one message.
 HIDDEN = "(This is about a private repo. Only a model on the operator's PC may read it. Say so.)"
 RULES = ("You are the assistant of a system that builds software with several models. You talk with its operator. "
-         "Answer briefly, in plain words, in the operator's language. You know nothing about their runs, PCs or limits "
+         "Answer briefly, in plain words, in the operator's language. You know nothing about their runs, PCs, limits or files "
          "until you look it up, so look first and never invent. To do so, write ONLY one command as JSON, for example "
          '{"command": "needs_you"}. You then get the result and can answer or look again.')
 ACT = ("To do something, write a short sentence and one of these commands. The operator then sees a card with a button; "

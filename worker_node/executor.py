@@ -6,12 +6,12 @@ import time
 from pathlib import Path
 
 from coordinator.gate_models import RepoAssignment
-from coordinator.models import ListingJob, LookJob, ReviewInput, Stage, Task, Verdict
+from coordinator.models import DeskJob, ListingJob, LookJob, ReviewInput, Stage, Task, Verdict
 from coordinator.prompting import NO_VERDICT, build_prompt, judge, verdict_question
 from coordinator.role_models import is_cloud_model
 from coordinator.usage import Completion
 
-from . import baseline, listing, live_report, lookups, planning_looks, replies, tools
+from . import baseline, desk, listing, live_report, lookups, planning_looks, replies, tools
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .jobs import Job, Jobs
@@ -237,7 +237,8 @@ class Executor:
     async def run(self, job: Job, task: Task,
                   review_input: ReviewInput | None = None,
                   repo: RepoAssignment | None = None, schematic_reply: bool = False,
-                  names: ListingJob | None = None, look: LookJob | None = None) -> None:
+                  names: ListingJob | None = None, look: LookJob | None = None,
+                  errand: DeskJob | None = None) -> None:
         self.answers.keep_only(task.task_id)
         try:
             if schematic_reply:
@@ -246,6 +247,8 @@ class Executor:
                 await listing.run(self, job, names)
             elif look is not None:
                 await planning_looks.run(self, job, look)
+            elif errand is not None:
+                await desk.run(self, job, errand)
             elif repo is not None:
                 await self._repo_pipeline(job, task, repo)
             else:
