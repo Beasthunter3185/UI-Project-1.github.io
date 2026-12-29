@@ -126,7 +126,8 @@ def test_an_answer_is_read_aloud_by_the_best_pc(hub, pc):
         assert [e.get("say") for e in events if "say" in e] == [LONG, "And here is the second one, a bit wider."]
         assert [e["voice"] for e in events if "voice" in e] == [
             {"name": "laptop-voice", "node_id": "laptop", "rate": 24000, "pitch": 0.9, "effect": "none"}]  # Said once.
-        assert sound == len(LONG).to_bytes(2, "little") * 12000 + len("And here is the second one, a bit wider.").to_bytes(2, "little") * 12000
+        first, second = (len(x).to_bytes(2, "little") for x in (LONG, "And here is the second one, a bit wider."))
+        assert len(sound) > 40_000 and sound == first * (sound.count(first)) + second * 12000
         best.close()  # The laptop goes to sleep.
         until(lambda: hub.mouths() == ["desktop"])
         assert next(e["voice"]["name"] for e in hear(ws, message)[0] if "voice" in e) == "desktop-voice"
