@@ -68,20 +68,20 @@ def _remove(path: Path) -> None:
 
 
 def empty(folder: Path, keep: list[str]) -> None:
-    """Removes everything except folders named in keep, wherever they are. A link is removed itself, never followed."""
-    for at, folders, names in os.walk(folder, topdown=False, followlinks=False):
-        here = Path(at)
-        if set(here.relative_to(folder).parts) & set(keep):
-            continue
-        for name in names:
-            _remove(here / name)
-        for name in folders:
-            path = here / name
-            if name in keep and not (path.is_symlink() or path.is_junction()):
-                continue
-            if path.is_symlink():
-                path.unlink()
-            elif path.is_junction() or not any(path.iterdir()):
+    """Removes everything except folders named in keep, wherever they are. A link is removed itself, never followed.
+
+    Not os.walk: it walks into Windows' junctions, and this would then delete what they point to."""
+    for entry in list(os.scandir(folder)):
+        path = Path(entry.path)
+        if entry.is_symlink() and not (os.name == "nt" and path.is_dir()):
+            path.unlink()
+        elif entry.is_symlink() or entry.is_junction():
+            path.rmdir()  # Only the link.
+        elif not entry.is_dir():
+            _remove(path)
+        elif entry.name not in keep:
+            empty(path, keep)
+            if not any(path.iterdir()):
                 path.rmdir()
 
 

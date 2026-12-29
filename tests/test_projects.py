@@ -127,6 +127,7 @@ def test_emptying_a_place_never_follows_a_link(tmp_path):
 
 
 def test_the_files_come_from_git_as_they_were_committed(repo):
+    sh(repo, "config", "core.autocrlf", "false")
     head = add(repo, a_dot_txt="one\r\ntwo\n", _dot_gitattributes="tests export-ignore\n")
     files = {f.path: f for f in project_files.read(repo, head)}
     assert files["a.txt"].data == b"one\r\ntwo\n" and "tests/test_calc.py" in files
