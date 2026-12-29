@@ -281,6 +281,41 @@ def test_the_next_model_answers_when_one_cannot(env):  # noqa: F811
     assert found["content"] == "Here I am." and "switched off" in found["fallbacks"][0]["reason"]
 
 
+def test_a_pc_whose_ollama_is_closed_is_passed_over(env):  # noqa: F811
+    app, client, cloud = env
+    pid = provider(client)
+    pc_on(client)
+    models(client, PC, {"provider_id": pid})
+    body = {"lease_ids": [], "load": {"waiting": "Ollama isn't running"}}
+    assert client.post("/nodes/pc/heartbeat", json=body, headers=WORKER).status_code == 200
+    cloud.script = ["From the cloud."]
+    chat = ask(client)
+    work(app)
+    found = last(client, chat)
+    assert found["content"] == "From the cloud." and found["fallbacks"][0]["reason"] == "pc: Ollama isn't running"
+
+
+def test_a_limit_is_waited_for_and_not_for_ever(env):  # noqa: F811
+    app, client, cloud = env
+    pid = cloudy(client)
+    limits, waits = app.state.limits, app.state.assistant_waits
+    limits.rate_limited(pid, 40)
+    chat = ask(client)
+    work(app)
+    found = last(client, chat)
+    assert found["status"] == "pending" and "seconds: the cloud model is at its limit" in found["waiting"] and not cloud.requests
+    limits.succeeded(pid)
+    (number, (_, since)), = waits.items()
+    waits[number] = (0, since)
+    cloud.script = ["Here I am."]
+    work(app)
+    assert last(client, chat)["content"] == "Here I am." and not waits
+    limits.rate_limited(pid, 800)
+    chat = ask(client)
+    work(app)
+    assert last(client, chat)["status"] == "failed" and not waits
+
+
 def test_removing_a_chat_ends_its_task(env):  # noqa: F811
     app, client, _ = env
     pc_on(client), models(client, PC)

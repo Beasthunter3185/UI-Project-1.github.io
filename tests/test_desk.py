@@ -1,4 +1,5 @@
 """The assistant looks into repos and allowed folders: which PC, what stays hidden, and who may read it."""
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -162,6 +163,49 @@ def test_no_free_pc_does_not_block_the_chat(env, tmp_path, repo):  # noqa: F811
     chat = ask(client, "Again?")
     work(app)
     assert "no PC with an up-to-date worker is on" in looks(client, chat)[0]["text"]
+
+
+def test_a_pc_without_its_model_still_reads_files_and_says_why_it_does_no_more(env, tmp_path, repo):  # noqa: F811
+    app, client, cloud = env
+    on(client)
+    register(client)
+    cloudy(client)
+    cloud.script = [cmd("list_folder", place="demo"), cmd("pcs"), "Done."]
+    chat = ask(client, "What is in demo?")
+    work(app)
+    body = {"lease_ids": [], "active_model": "m", "load": {"waiting": "Ollama isn't running"}}
+    assert "without_model" in client.post("/nodes/pc/heartbeat", json=body, headers=WORKER).json()["accepts"]
+    other = client.post("/tasks", json={"topic": "needs a model", "payload": {"prompt": "x"}}, headers=DASH)
+    assert other.status_code == 201
+    got = client.post("/tasks/claim", json={"node_id": "pc", "repos": ["demo"], "without_model": True}, headers=WORKER).json()
+    assert got["desk"]["kind"] == "list"
+    done = {"node_id": "pc", "lease_id": got["lease"]["lease_id"], "results": "calc.py"}
+    assert client.post(f"/tasks/{got['task']['task_id']}/desk", json=done, headers=WORKER).status_code == 200
+    assert client.post("/tasks/claim", json={"node_id": "pc", "repos": ["demo"], "without_model": True}, headers=WORKER).json()["task"] is None
+    work(app)
+    assert "takes no work now (Ollama isn't running)" in looks(client, chat)[1]["text"] and last(client, chat)["content"] == "Done."
+
+
+def test_a_worker_whose_ollama_is_closed_claims_only_that(tmp_path):
+    from worker_node.agent import Agent
+    from worker_node.runner import RunnerError
+    asked = []
+
+    class Closed:
+        async def list_models(self):
+            raise RunnerError("closed")
+
+    async def claim(repos, **more):
+        asked.append(more)
+        return type("Nothing", (), {"task": None, "lease": None})
+    agent = Agent.__new__(Agent)
+    agent.jobs, agent.settings, agent.load = type("J", (), {"compute_enabled": True}), settings(tmp_path), None
+    agent.runner, agent.client, agent._without_model = Closed(), type("C", (), {"claim": staticmethod(claim)}), False
+    agent.executor, agent._accepts = type("E", (), {"repo_names": staticmethod(list)}), []
+    with pytest.raises(RunnerError):  # An older coordinator would hand out anything.
+        asyncio.run(agent._claim_and_run())
+    agent._accepts = ["without_model"]
+    assert asyncio.run(agent._claim_and_run()) is False and asked == [{"without_model": True}]
 
 
 def test_a_chat_can_be_removed_while_a_pc_looks(env, repo):  # noqa: F811

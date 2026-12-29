@@ -79,8 +79,8 @@ class CoordinatorClient:
         body = HeartbeatRequest(lease_ids=lease_ids, **capabilities)
         return await self._post(f"/nodes/{self.node_id}/heartbeat", body, HeartbeatResponse)
 
-    async def claim(self, repos: list[str] | None = None) -> ClaimResponse:
-        extra = {"repos": repos} if repos else {}
+    async def claim(self, repos: list[str] | None = None, without_model: bool = False) -> ClaimResponse:
+        extra = {**({"repos": repos} if repos else {}), **({"without_model": True} if without_model else {})}
         return await self._post("/tasks/claim", ClaimRequest(node_id=self.node_id, **extra),
                                 ClaimResponse)
 

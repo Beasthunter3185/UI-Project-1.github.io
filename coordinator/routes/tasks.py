@@ -23,7 +23,7 @@ def create_task(body: TaskCreate, request: Request):
 @router.post("/tasks/claim", response_model=ClaimResponse, dependencies=WORKER)
 def claim(body: ClaimRequest, request: Request):
     with tx(request) as conn:
-        task, lease = leases.claim(conn, body.node_id, body.repos)
+        task, lease = leases.claim(conn, body.node_id, body.repos, body.without_model)
         source = outcomes.review_input(conn, task) if task else None
         repo = repos.assignment(conn, task)
         reply, listing = schematic_local.is_reply(conn, task) or assistant.is_reply(conn, task), repo_listing.job(conn, task)

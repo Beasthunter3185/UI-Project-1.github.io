@@ -97,7 +97,7 @@ def _waiting(conn, row) -> str:
     if permits.waiting(conn, row["message_id"]):
         return "Waiting for your permission..."
     if not row["task_id"]:
-        return "Looking things up and writing..."
+        return row["reason"] or "Looking things up and writing..."
     task = db.task_row(conn, row["task_id"])
     look = desk.of_task(conn, row["task_id"])
     if look:

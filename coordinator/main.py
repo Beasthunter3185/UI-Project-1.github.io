@@ -66,6 +66,7 @@ def create_app(settings: Settings | None = None, db_path: Path = DEFAULT_DB_PATH
     app.state.settings = settings
     app.state.db = Database(db_path)
     app.state.limits = limits.ProviderLimits()
+    app.state.assistant_waits = {}  # message_id: (until, since), while a cloud model is at its limit (assistant.py).
     with app.state.db.transaction() as conn:
         app.state.limits.day.load(conn)
         schematic_planner.fail_interrupted(conn)

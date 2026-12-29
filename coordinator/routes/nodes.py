@@ -40,7 +40,7 @@ def heartbeat(node_id: str, body: HeartbeatRequest, request: Request):
         overnight.resume(conn, _external(node_id))
         enabled, active = leases.heartbeat(conn, _external(node_id), **body.model_dump(exclude={"load"}))
         node_load.save(conn, node_id, body.load)
-    return HeartbeatResponse(compute_enabled=enabled, active_lease_ids=active, accepts=["load"])
+    return HeartbeatResponse(compute_enabled=enabled, active_lease_ids=active, accepts=["load", "without_model"])
 
 
 @router.post("/nodes/{node_id}/compute", response_model=Node, dependencies=DASHBOARD)

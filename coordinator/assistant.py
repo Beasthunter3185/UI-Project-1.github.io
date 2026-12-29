@@ -12,17 +12,18 @@ import json
 import logging
 import time
 
-from . import (app_config, assistant_chats, assistant_commands, assistant_looks, assistant_prompt, assistant_work, desk, hierarchy, leases, permits, providers,
+from . import (app_config, assistant_chats, assistant_commands, assistant_looks, assistant_prompt, assistant_work, desk, hierarchy, leases, node_load, permits, providers,
                runtime_keys, schematic_local, schematic_replies, schematics)
 from .assistant_commands import Malformed
 from .db import add_event
 from .errors import LeaseError
-from .models import Stage, Task, TaskStatus, Verdict
+from .models import NODE_ONLINE_TTL_SECONDS, Stage, Task, TaskStatus, Verdict
 from .provider_client import ProviderBusy, ProviderRateLimited, ProviderRejected, ProviderUnavailable, complete
 from .role_models import LOCAL, dump
 
 log = logging.getLogger(__name__)
 POLL_SECONDS, ANSWER_LIMIT = 0.5, 20_000
+WAIT_MOST = 300  # Seconds one step may wait for a provider's limit, in all.
 NO_ANSWER = "I looked these things up, but the model gave no answer. What it found is below."
 
 
@@ -251,8 +252,19 @@ def _sweep(conn) -> None:
         task = leases.get_task(conn, message["task_id"])
         if task.status in (TaskStatus.DONE, TaskStatus.FAILED):
             _give_up(conn, message, task, "the worker sent no answer; it may need an update")
-        elif task.status == TaskStatus.QUEUED and not hierarchy._worker_ready(conn, schematic_local.ROLE):
-            _give_up(conn, message, task, "the PC went offline or was switched off")
+        elif task.status == TaskStatus.QUEUED and (reason := _no_pc(conn)):
+            _give_up(conn, message, task, reason)
+
+
+def _no_pc(conn) -> str:
+    """Why no PC's model will answer now. Empty: one can."""
+    rows = conn.execute("SELECT n.node_id, n.load FROM nodes n JOIN node_roles r USING (node_id) WHERE n.compute_enabled = 1 AND n.last_seen > ? "
+                        "AND r.role = ? AND r.approved = 1", (time.time() - NODE_ONLINE_TTL_SECONDS, schematic_local.ROLE)).fetchall()
+    loads = {r["node_id"]: node_load.read(r["load"]) for r in rows}
+    if not loads:
+        return "the PC went offline or was switched off"
+    held = [f"{node}: {load.waiting}" for node, load in loads.items() if load and load.waiting]
+    return "; ".join(held) if len(held) == len(loads) else ""
 
 
 # --- the loop ---------------------------------------------------------------------
@@ -263,13 +275,15 @@ def fail_interrupted(conn) -> None:
                  "WHERE p.message_id = assistant_messages.message_id AND p.answer IS NULL)", (time.time(),))
 
 
-def _claim(conn):
+def _claim(conn, waits: dict | None = None):
     _sweep(conn)
+    later = [number for number, (until, _) in (waits or {}).items() if until > time.time()]
     message = conn.execute("SELECT * FROM assistant_messages WHERE status = 'pending' AND started_at IS NULL "
-                           "ORDER BY steps, message_id LIMIT 1").fetchone()  # A new question need not wait for long work.
+                           "AND message_id NOT IN (SELECT value FROM json_each(?)) ORDER BY steps, message_id LIMIT 1",
+                           (json.dumps(later),)).fetchone()  # A new question need not wait for long work.
     if message is None:
         return None
-    conn.execute("UPDATE assistant_messages SET started_at = ? WHERE message_id = ?", (time.time(), message["message_id"]))
+    conn.execute("UPDATE assistant_messages SET started_at = ?, reason = '' WHERE message_id = ?", (time.time(), message["message_id"]))
     role, choices = _models(conn)
     # A question about a private repo goes to a PC first, wherever the PC stands in the list.
     if any(assistant_prompt.hides(conn, [x["about"]] if x["about"] else [], True) for x in json.loads(message["lookups"])):
@@ -286,13 +300,27 @@ def _open(app, conn, message, role: str, choice: dict):
     return route, runtime_keys.effective(row), prompt, seen, runtime_keys.resolve_key(row, app.state.settings.master_key)
 
 
+def _wait(conn, app, message, limited: set[str], passed: list[dict]) -> bool:
+    """Every model that is left is at its limit. Long work is worth a short wait; then the same step is tried again."""
+    now, limiter = time.time(), app.state.limits
+    opens = min(max(limiter.opens_at(pid), limiter.day.opens_at(providers.get_row(conn, pid), now) or 0, now + 1) for pid in limited)
+    since = app.state.assistant_waits.get(message["message_id"], (0, now))[1]
+    if opens - since > WAIT_MOST:
+        return False
+    app.state.assistant_waits[message["message_id"]] = (opens, since)
+    words = f"Waiting about {max(5, round(opens - now))} seconds: the cloud model is at its limit for now..."
+    conn.execute("UPDATE assistant_messages SET started_at = NULL, reason = ?, fallbacks = ? WHERE message_id = ? AND status = 'pending'",
+                 (words, json.dumps([p for p in passed if p["provider_id"] not in limited]), message["message_id"]))
+    return True
+
+
 async def _step(app, message: dict, role: str, choices: list[dict]) -> None:
     def tx(action, *args, **kwargs):
         with app.state.db.transaction() as conn:
             return action(conn, *args, **kwargs)
 
     passed, limiter = schematic_replies.tried(message), app.state.limits
-    done = {(f["provider_id"], f["model"]) for f in passed}
+    done, limited = {(f["provider_id"], f["model"]) for f in passed}, set()
     for choice in choices:
         if (choice["provider_id"], choice.get("model")) in done:
             continue
@@ -309,15 +337,23 @@ async def _step(app, message: dict, role: str, choices: list[dict]) -> None:
             if text.strip():
                 await asyncio.to_thread(tx, lambda conn: conn.execute(
                     "UPDATE assistant_messages SET fallbacks = ? WHERE message_id = ?", (json.dumps(passed), message["message_id"])))
+                app.state.assistant_waits.pop(message["message_id"], None)
                 await asyncio.to_thread(tx, lambda conn: take(conn, app, message, text, route, answer.usage, seen))
                 return
             reason = "the reply was empty"
         except ProviderRateLimited as exc:
             limiter.rate_limited(pid, exc.retry_after)
+            limited.add(pid)
             reason = str(exc)
+        except ProviderBusy as exc:
+            limited.add(pid)
+            reason = str(exc) or "at its limit for now"
         except (ProviderUnavailable, ProviderRejected, providers.ProviderConflict, providers.MasterKeyError) as exc:
             reason = str(exc)
         passed.append(schematic_replies.fallback(choice, reason))
+    if limited and await asyncio.to_thread(tx, _wait, app, message, limited, passed):
+        return
+    app.state.assistant_waits.pop(message["message_id"], None)
     await asyncio.to_thread(tx, _finish, message, "failed", "", passed[-1]["reason"] if passed else "no model is set for the assistant",
                             fallbacks=json.dumps(passed))
 
@@ -328,7 +364,7 @@ async def run_once(app) -> bool:
         with app.state.db.transaction() as conn:
             return action(conn, *args)
 
-    claimed = await asyncio.to_thread(tx, _claim)
+    claimed = await asyncio.to_thread(tx, _claim, app.state.assistant_waits)
     if claimed is None:
         return False
     try:

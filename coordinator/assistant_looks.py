@@ -121,6 +121,8 @@ def _pcs(conn, app) -> Found:
                             "AND t.status = 'leased'", (node.node_id,)).fetchone()
         text = f"- {node.node_id}: " + ("online" if node.online else f"offline, last seen {ago(node.seen_at)}")
         text += f", compute {'ON' if node.compute_enabled else 'OFF'}"
+        if node.online and node.load and node.load.waiting:
+            text += f", its model takes no work now ({node.load.waiting})"
         if node.active_model:
             text += f", model {node.active_model}"
         text += f", may do: {', '.join(node.approved_roles) or 'only developer work'}"

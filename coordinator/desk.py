@@ -9,7 +9,7 @@ Functions take a connection inside Database.transaction().
 import json
 import time
 
-from . import db, leases, repos, schematics
+from . import db, leases, node_load, repos, schematics
 from .assistant_looks import Found, Line, NotFound
 from .errors import LeaseError
 from .models import NODE_ONLINE_TTL_SECONDS, DeskJob, Stage, Task, TaskStatus, Verdict
@@ -166,6 +166,13 @@ def give_up(conn, task: Task, reason: str) -> dict | None:
     return _end(conn, row, "failed", f"That did not work: {reason[:300]}")
 
 
+def _held_up(conn) -> str:
+    """What the PCs themselves say (node_load.py), so that the owner knows what to do."""
+    loads = {r["node_id"]: node_load.read(r["load"]) for r in conn.execute("SELECT node_id, load FROM nodes") if r["node_id"] in ready(conn)}
+    said = [f"{node}: {load.waiting}" for node, load in loads.items() if load and load.waiting]
+    return f" ({'; '.join(said)})" if said else ""
+
+
 def overdue(conn) -> list[tuple[Task, str]]:
     """Jobs no PC will do any more, and why."""
     out = []
@@ -174,7 +181,7 @@ def overdue(conn) -> list[tuple[Task, str]]:
         if task.status in (TaskStatus.DONE, TaskStatus.FAILED):
             out.append((task, "the PC sent no result"))
         elif task.status == TaskStatus.QUEUED and row["created_at"] < time.time() - WAIT_SECONDS:
-            out.append((task, "no PC that has this was free in time"))
+            out.append((task, "no PC that has this was free in time" + _held_up(conn)))
         elif task.status == TaskStatus.QUEUED and not ready(conn):
             out.append((task, "the PC went offline or was switched off"))
     return out

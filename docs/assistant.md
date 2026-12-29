@@ -31,6 +31,9 @@ Ask "What repositories do I have?", "What is in practice?" or "Where is add used
 - What is read there goes only to a model on your PCs, unless the repo allows cloud models. So put a PC's model in the assistant's list too;
   for such questions it is asked first.
 - The PC must be on, with compute on, and does one thing at a time. If none is free within 3 minutes, the answer says so.
+  Reading files and the steps in a copy need no model: a PC does them also while Ollama is closed or the graphics card is busy.
+- If every cloud model is at its limit in the middle of the work, it waits up to 5 minutes and goes on with the same step. A model on your PC in
+  the assistant's list has no such limit.
 - After the answer, the chat keeps at most 4,000 characters of each thing it read.
 - **Set the context size** in Agent Worker, step 2 (for example 16384). Without it a prompt stays at 8,000 characters, too little to read files.
 

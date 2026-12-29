@@ -113,16 +113,20 @@ def hear(ws, message_id=None):
             return events, sound
 
 
+LONG = ("This is the first sentence, and it is long enough to be a take of its own, "
+        "because it goes on and on until nobody remembers how it began, which is fine.")
+
+
 def test_an_answer_is_read_aloud_by_the_best_pc(hub, pc):
     low, best = pc("desktop", 1), pc("laptop", 3)
     until(lambda: hub.mouths() == ["laptop", "desktop"] and low.ready and best.ready)
-    message = hub.answer("This is the first sentence. And here is the second one, a bit wider.")
+    message = hub.answer(f"{LONG} And here is the second one, a bit wider.")
     with hub.device() as ws:
         events, sound = hear(ws, message)
-        assert [e.get("say") for e in events if "say" in e] == ["This is the first sentence.", "And here is the second one, a bit wider."]
+        assert [e.get("say") for e in events if "say" in e] == [LONG, "And here is the second one, a bit wider."]
         assert [e["voice"] for e in events if "voice" in e] == [
             {"name": "laptop-voice", "node_id": "laptop", "rate": 24000, "pitch": 0.9, "effect": "none"}]  # Said once.
-        assert sound == (27).to_bytes(2, "little") * 12000 + len("And here is the second one, a bit wider.").to_bytes(2, "little") * 12000
+        assert sound == len(LONG).to_bytes(2, "little") * 12000 + len("And here is the second one, a bit wider.").to_bytes(2, "little") * 12000
         best.close()  # The laptop goes to sleep.
         until(lambda: hub.mouths() == ["desktop"])
         assert next(e["voice"]["name"] for e in hear(ws, message)[0] if "voice" in e) == "desktop-voice"
@@ -233,11 +237,14 @@ def test_a_refused_pc_does_not_keep_trying(hub, pc):
 def test_what_is_said_aloud():
     say = speech_text.sentences
     assert say("**Yes.** Your run `2c99156ab` in [practice](http://x/y) is done. See docs/voice.md for more.") == [
-        "Yes. Your run in practice is done.", "See voice.md for more."]
-    assert say("Look:\n```py\nprint('x')\n```\nThat is all there is to it.") == ["Look: The code is on the screen.", "That is all there is to it."]
+        "Yes. Your run in practice is done. See voice.md for more."]
+    assert say("Look:\n```py\nprint('x')\n```\nThat is all there is to it.") == ["Look: The code is on the screen. That is all there is to it."]
     listed = say("These are the runs:\n" + "\n".join(f"- the run with number {i}" for i in range(9)))
     assert listed[-1].endswith("And 5 more, on the screen.") and "number 4" not in " ".join(listed)
     assert max(map(len, say("word, " * 200))) <= speech_text.MAX_SENTENCE and say("x " * 5000)[-1] == speech_text.REST
+    assert say("You have two repos:\n- **practice** (branch `main`, on `pc-worker-1`)\n- **shop** (branch `main`)") == [
+        "You have two repos: practice, branch main, on pc-worker-1. shop, branch main."]  # One take, one mood.
+    assert say("It calls add(a, b) (the old one), really (yes).") == ["It calls add(a, b), the old one, really, yes."]
     assert say("Version 3.5 costs 2.50 now, he said.") == ["Version 3.5 costs 2.50 now, he said."] and say(" \n---\n") == []
 
 

@@ -157,6 +157,7 @@ class ClaimRequest(Request):
     node_id: WorkerNodeId
     # Repo folders this worker has. Older workers send none and never get a repo task.
     repos: list[FolderName] = Field(default_factory=list, max_length=200)
+    without_model: bool = False  # Its model cannot run now: only work that needs none. Sent only if `accepts` names it.
 
 
 class ReviewInput(BaseModel):

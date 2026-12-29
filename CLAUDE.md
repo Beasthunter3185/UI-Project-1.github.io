@@ -204,6 +204,10 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `worker_node/apps.py` starts a repo's app for `try_app`: command and port come only from the panel on that PC (`WORKER_APPS`); the coordinator knows
   the repo's name alone (`HardwareProfile.apps`). `page_probe.py` runs in a Python of its own, imports nothing of this project, opens only that
   port, and knows four kinds of steps. Never add one that runs a script in the page. `_Modules` removes its link, never the folder behind it.
+- `ClaimRequest.without_model` (named in the heartbeat's `accepts`): a PC whose Ollama is closed or whose card is busy gets only `claim_order.NO_MODEL`
+  work. Outside its hours it gets nothing. A desk job must never call a model.
+- `assistant.WAIT_MOST`: a step waits for a provider's limit (`app.state.assistant_waits`, in memory) before it fails.
+- `speech_text` joins short sentences: every piece is a new take with a mood of its own.
 - `project_rules.py`: AGENTS.md is advice in a prompt, cut at 4,000 characters. It never changes a scope, a check, a tool or a permission.
 - `repo_looks.py`: a planner's read-only requests, answered by a PC at one commit (`worker_node/planning_looks.py`). `may_read` decides whether contents may enter a prompt: `allow_cloud` covers a plan's chat, never code. Erase the results once the message is finished. Only workers with `repo_look` get the task.
 - `chain._repo_facts` tells reviewers of repo work what the checks prove and that existing tests are protected. Keep it: without it they demand changes the worker refuses.

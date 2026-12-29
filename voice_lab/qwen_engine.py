@@ -2,6 +2,7 @@
 an NVIDIA card. It has no voices of its own: it always speaks like a sample, and needs that sample's exact words."""
 
 import json
+import sys
 import tempfile
 import threading
 from collections.abc import Iterator
@@ -12,6 +13,7 @@ from .store import Store, Tuning
 
 MODELS = {"large": "Qwen/Qwen3-TTS-12Hz-1.7B-Base", "small": "Qwen/Qwen3-TTS-12Hz-0.6B-Base"}
 MAX_TEXT, MAX_FRAMES = 1000, 1200  # 12.5 frames are one second, so a runaway answer ends after 96 seconds.
+SEED = 7
 CHUNK = 4  # Frames per piece: about a third of a second. Smaller starts sooner and costs more work.
 
 
@@ -24,6 +26,12 @@ def load_model(size: str):
     model = FasterQwen3TTS.from_pretrained(MODELS[size], device="cuda", dtype=torch.bfloat16)
     model.warmup()
     return model
+
+
+def _same_start() -> None:
+    """The model draws its delivery by chance. The same start for every take keeps one answer in one mood."""
+    if torch := sys.modules.get("torch"):
+        torch.manual_seed(SEED)
 
 
 class QwenEngine:
@@ -80,6 +88,7 @@ class QwenEngine:
             import numpy as np
             prompt = {"ref_code": [voice["code"]], "ref_spk_embedding": [voice["speaker"]],
                       "x_vector_only_mode": [False], "icl_mode": [True]}
+            self._run(_same_start)
             pieces = self.model.generate_voice_clone_streaming(
                 text=text[:MAX_TEXT], language=self.language, ref_text=voice["text"], voice_clone_prompt=prompt,
                 temperature=max(tuning.temperature, 0.05), chunk_size=CHUNK, max_new_tokens=MAX_FRAMES, **self._generate)

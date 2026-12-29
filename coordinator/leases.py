@@ -130,12 +130,12 @@ def heartbeat(conn: sqlite3.Connection, node_id: str, lease_ids: list[str],
     return node.compute_enabled, active
 
 
-def claim(conn: sqlite3.Connection, node_id: str, folders=()):
+def claim(conn: sqlite3.Connection, node_id: str, folders=(), without_model: bool = False):
     """Lease the next queued task (claim_order.py) to the node, or return (None, None)."""
     expire_stale(conn)
     if not get_node(conn, node_id).compute_enabled:
         raise LeaseError("compute is disabled for this node")
-    row = db.next_claimable_task(conn, node_id, TaskStatus.QUEUED, folders)
+    row = db.next_claimable_task(conn, node_id, TaskStatus.QUEUED, folders, without_model)
     if row is None:
         return None, None
     return grant(conn, row["task_id"], node_id)

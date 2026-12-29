@@ -30,6 +30,7 @@ class Agent:
         self._hardware: dict = {}
         self._registered = False
         self._awake = KeepAwake()
+        self._without_model = False
         self.load, self._accepts = None, []  # load.py; what the coordinator's version understands.
 
     def _capabilities(self) -> dict:
@@ -121,12 +122,24 @@ class Agent:
 
     async def _claim_and_run(self) -> bool:
         """Run at most one task. Returns False if there was nothing to do."""
-        if not self.jobs.compute_enabled or load.waiting(None, self.settings, None) or (
-                self.load and self.load.waiting):
+        if not self.jobs.compute_enabled or load.waiting(None, self.settings, None):
             return False
-        await self.runner.list_models()  # Don't take a task the backend can't serve.
+        without_model = bool(self.load and self.load.waiting)
+        if not without_model:
+            try:
+                await self.runner.list_models()  # Don't take a task the backend can't serve.
+            except RunnerError:
+                if "without_model" not in self._accepts:
+                    raise
+                without_model = True
+        if without_model and "without_model" not in self._accepts:
+            return False
+        if without_model != self._without_model:
+            self._without_model = without_model
+            log.info("the model can work again" if not without_model else "the model cannot run now (%s): only reading files and the assistant's steps",
+                     *([self.load and self.load.waiting or "Ollama isn't running"] if without_model else []))
         sent_at = time.monotonic()
-        claim = await self.client.claim(self.executor.repo_names())
+        claim = await self.client.claim(self.executor.repo_names(), **({"without_model": True} if without_model else {}))
         if claim.task is None or claim.lease is None:
             return False
         job = self.jobs.add(claim.lease.lease_id, claim.task.task_id, sent_at)

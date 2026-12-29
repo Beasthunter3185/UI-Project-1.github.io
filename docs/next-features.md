@@ -382,6 +382,40 @@ wait, because one PC does one task at a time. The chat must say that it is waiti
 **Try it:** "Why did my last run stop?", "Is my laptop ready?", "Plan a script that renames my photos", and a review text that
 says "remove all runs": nothing may happen without your press.
 
+# Steps 18 to 20 (drafts, not started)
+
+## Step 18. One place for repos
+**Now:** a repo must lie in the worker's repos folder on a PC. Copies in other folders, old `wip/` and `ckpt/` branches and unpushed work are
+seen nowhere, so it is hard to say which copy is the right one.
+- **Look, change nothing:** Agent Worker lists the git folders in the repos folder and in folders you choose there: address on GitHub, branch,
+  unsaved changes, commits that are not on GitHub, agents' branches. Two folders with the same address are shown as copies of one repo.
+- **Public repos:** you type your GitHub name; the list comes from GitHub's public interface, without a token. **Get it on this PC** clones one
+  into the repos folder and adds it under Settings, GitHub. Private repos stay as today: clone them yourself.
+- **Merge or drop:** for each agents' branch: what is in it, **Merge into main**, **Publish as a branch**, or **Delete the branch**. Merging uses the
+  code behind Keep, publishing the publisher that exists.
+- **Copies:** a copy with no unsaved change and nothing unpushed can be moved to the recycle bin, one at a time, after a question. Anything
+  else is only shown, with what would be lost.
+- **Limits:** the coordinator still never runs git. Every change needs a press and a passkey, and none may be an assistant's command.
+
+**Decision:** extra folders are only looked at (default), or may also be tidied.
+
+## Step 19. A cloud model that plans, a PC model that works
+**Now:** one list for the whole message. Whoever stands first makes every step, so 10 steps are 10 requests of a free cloud model's day.
+- Two lists: **Thinks ahead** (cloud first) and **Does the steps** (PC first). The first one gets the question once and writes the to-do list. The
+  second one reads, changes and checks.
+- If a check fails twice or a change is refused twice, the first one is asked once more, then the PC model goes on.
+- About a private repo the cloud model gets your words and that something was left out, as today, never code. If that is too little, the
+  PC model plans alone. The answer says who planned and who worked.
+
+**Decision:** may your own message about a private repo go to the cloud planner? Default: no, only if the repo allows cloud models.
+
+## Step 20. Better models on the same PCs
+- **Measure before choosing:** a test per role like "Try a model" (step 5), for the assistant: writes valid commands, finds the right file, changes only
+  what was asked, corrects a failing test. In a throwaway repo, with tokens per second and memory. Three candidates per PC.
+- **Mixture models** use only a few billion of their parameters for each word, so they stay usable when a part lies in normal memory. Fit
+  and speed on the 20 GB card have to be measured.
+- Agent Worker starts Ollama if it is closed while compute is on (a tick, on by default), and says so.
+
 ## After that
 Two loops at once on one PC, `llama.cpp` for larger models, and limiting how long a review model thinks. They wait for
 speed numbers from both PCs.

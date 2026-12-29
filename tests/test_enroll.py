@@ -133,7 +133,7 @@ def test_load_is_kept_and_announced(client):
     own = pair(client)
     client.post("/nodes/register", json={"node_id": "laptop"}, headers=own)
     beat = client.post("/nodes/laptop/heartbeat", json={}, headers=own).json()
-    assert beat["accepts"] == ["load"] and node(client)["load"] is None
+    assert beat["accepts"] == ["load", "without_model"] and node(client)["load"] is None
     load = {"gpu_total_mb": 12000, "gpu_other_mb": 9000, "on_battery": True, "waiting": "on battery", "later": 1}
     assert client.post("/nodes/laptop/heartbeat", json={"load": load}, headers=own).status_code == 200
     assert node(client)["load"]["gpu_other_mb"] == 9000 and node(client)["load"]["waiting"] == "on battery"
