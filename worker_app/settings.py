@@ -68,6 +68,7 @@ class Store:
                 "allow_checks": c.allow_checks and "1", "hours": c.hours,
                 "pause_on_battery": c.pause_on_battery and "1", "yield_gpu": c.yield_gpu and "1",
                 "voice_mb": voice_setup.memory_mb(c.voice) if c.voice else 0, "output_dir": str(self.folder / "output"), "tools_file": str(self.tools_file),
+                "crew_file": str(self.folder / "crew.json"),
                 "apps": json.dumps(c.apps) if c.apps else "",
                 # One that is gone (a drive not plugged in) must not keep the worker from starting.
                 "folders": json.dumps(kept) if (kept := {n: p for n, p in c.folders.items() if Path(p).is_dir()}) else ""}

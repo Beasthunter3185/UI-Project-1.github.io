@@ -83,6 +83,11 @@ In a repo task the worker shows only as many file contents as fit after the task
 quarter of the context for the answer. `python -m worker_node.preflight` checks the setting against
 this PC's graphics memory and names the largest size that fits.
 
+## Several models on one PC
+
+A crew file lets a small model sort the tasks, picks how long each model thinks, and gives pictures,
+planning, code, reviews and other text to different models, one after another. See `docs/crew.md`.
+
 ## Stopping
 
 - **Dashboard OFF:** the coordinator requeues the task at once. The worker learns

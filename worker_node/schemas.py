@@ -37,6 +37,7 @@ class TaskResult(BaseModel):
     prompt: str
     response: str
     completed_at: float
+    steps: list[str] = Field(default_factory=list)  # Which local model did what (crew.py).
 
 
 class GpuInfo(BaseModel):

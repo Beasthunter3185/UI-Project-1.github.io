@@ -9,6 +9,8 @@ import httpx
 
 from coordinator.usage import Completion, from_ollama
 
+from .thinking import Abilities
+
 
 class RunnerError(Exception):
     """The backend could not produce a complete response."""
@@ -26,8 +28,10 @@ class Runner(Protocol):
     async def list_models(self) -> list[str]:
         """Installed models. Raises RunnerError if the backend is unreachable."""
 
-    async def generate(self, prompt: str, model: str, check: Callable[[], None]) -> str:
-        """Call check() while working; it raises when the job must stop.
+    async def generate(self, prompt: str, model: str, check: Callable[[], None], **options) -> str:
+        """options (think, images, form) are only given while a crew file is in use (crew.py).
+
+        Call check() while working; it raises when the job must stop.
 
         Must also stop promptly when the surrounding asyncio task is cancelled.
         May return a usage.Completion to report token counts; a plain str reports none.
@@ -47,6 +51,7 @@ def _failure(detail: str, transient: bool) -> RunnerError:
 class OllamaRunner:
     def __init__(self, base_url: str, context_tokens: int | None = None):
         self._context_tokens = context_tokens  # None: whatever Ollama itself is set to.
+        self._abilities: dict[str, Abilities] = {}
         self.streamed = 0  # Chunks of the answer being written. One task runs at a time.
         # The long read timeout covers cold model loads; lease checks cancel sooner.
         # trust_env=False keeps prompts away from any system HTTP proxy.
@@ -75,7 +80,29 @@ class OllamaRunner:
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
             return 0, None
 
-    async def generate(self, prompt: str, model: str, check: Callable[[], None]) -> str:
+    async def abilities(self, model: str) -> Abilities | None:
+        """What the model can do and how it may think. None if Ollama does not say."""
+        if model not in self._abilities:
+            try:
+                reply = await self._http.post("/api/show", json={"model": model}, timeout=10)
+                reply.raise_for_status()
+                shown = reply.json()
+                self._abilities[model] = Abilities(capabilities=shown.get("capabilities") or [],
+                                                   values=(shown.get("thinking") or {}).get("values"))
+            except (httpx.HTTPError, ValueError, AttributeError):
+                return None  # Not kept: the next call asks again.
+        return self._abilities[model]
+
+    async def unload(self, model: str) -> None:
+        """Free its graphics memory now. Best effort: Ollama also does it by itself later."""
+        try:
+            await self._http.post("/api/generate", json={"model": model, "keep_alive": 0}, timeout=30)
+        except httpx.HTTPError:
+            pass
+
+    async def generate(self, prompt: str, model: str, check: Callable[[], None], *,
+                       think: bool | str | None = None, images: list[str] | None = None,
+                       form: dict | None = None) -> str:
         parts: list[str] = []
         # Ollama keeps reasoning and tool calls apart from the text, so "" may not be all there was.
         thinking, calls = [], []
@@ -86,6 +113,9 @@ class OllamaRunner:
         body = {"model": model, "prompt": prompt, "stream": True, "truncate": False, "shift": False}
         if self._context_tokens:
             body["options"] = {"num_ctx": self._context_tokens}
+        # Left out unless set, so that the model's own defaults apply. think may be False.
+        body |= {name: value for name, value in (("think", think), ("images", images), ("format", form))
+                 if value is not None}
         started = time.monotonic()  # Only used if Ollama does not time the generation.
         try:
             # Leaving this block (including by cancellation) closes the connection,

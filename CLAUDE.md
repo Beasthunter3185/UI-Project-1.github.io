@@ -79,6 +79,15 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `worker_node/context.py` sizes the file contents of a repo prompt to the room left after the task text; the task is never the part that is left out.
 - A repo answer that was cut off (`Completion.truncated`) is never applied: its last file may be missing.
 
+## Crew: Thinking Levels, Specialists, Router (`docs/crew.md`)
+- `worker_node/crew.py` runs several local models one after another; `thinking.py` and `router.py` are pure. All of it is off without the owner's file (`WORKER_CREW_FILE`). It is never set through the API and never put in a payload.
+- A model named on the task always writes the answer (`Executor.choose_model`). `-cloud` models are refused in the file too.
+- Router, picture and plan steps only add advice to a prompt. They never cost a retry, never change a scope, a check or a verdict, and are left out if they fail. `jobs.check` runs before and during each.
+- The router model's answer is two words from a fixed list. Never let it name a model, a command or a file.
+- `think` goes to Ollama only as a value `/api/show` lists for that model. `Runner.generate` gets options only while a crew file is in use.
+- `RepoTask.brief` must not add to `RepoTask.shown`: the writer may replace only files it saw itself.
+- `Crew._ready` is kept over a lost connection, because running a step again would stop the answer still being written.
+
 ## Provider Keys
 - `COORDINATOR_MASTER_KEY` (a Fernet key) is required to add, rotate or test a provider key; without it those return 503. Never generate one at runtime, commit it or log it.
 - Create one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and keep a copy: losing it makes stored keys unreadable.

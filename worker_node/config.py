@@ -37,6 +37,8 @@ class WorkerSettings(BaseModel):
     # Tools (tools.py): the owner's list, and its keys as a JSON object {tool id: key}.
     tools_file: Path | None = None
     tool_keys: SecretStr | None = None
+    # Which local model does what (crew.py). No such file: one model does everything.
+    crew_file: Path | None = None
     # Folders the assistant may read (desk_trees.py), as a JSON object {name: full path}.
     folders: str | None = None
     # Apps the assistant may start (apps.py), as a JSON object {repo folder: {command, port}}.
@@ -129,6 +131,7 @@ ENV_NAMES = {
     "voice_mb": "WORKER_VOICE_MB",
     "tools_file": "WORKER_TOOLS_FILE",
     "tool_keys": "WORKER_TOOL_KEYS",
+    "crew_file": "WORKER_CREW_FILE",
     "folders": "WORKER_FOLDERS",
     "apps": "WORKER_APPS",
 }

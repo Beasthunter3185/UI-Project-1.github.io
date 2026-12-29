@@ -67,6 +67,7 @@ class RepoTask:
         self.allowed = repo.allowed_files or []  # Empty: no limit.
         self.conflict: merging.Conflict | None = None  # A merge git left open.
         self.changed: list[str] | None = None  # Reported with the check results.
+        self.notes = ""  # Advice from other models on this PC (crew.py).
         self.rules = ""  # AGENTS.md of the commit or branch the run starts from.
 
     def _prepare(self) -> str:
@@ -135,7 +136,7 @@ class RepoTask:
         sections = [*(self.payload.depends_on or []), self.payload.sub_loop_id]
         noted = [text for s in sections if s and (text := notes.read(tree.path, s))]
         known = {f for text in noted for f in notes.listed(text)}
-        asked = f"{self.payload.prompt}\n{self.payload.critique or ''}".lower()
+        asked = f"{self.payload.prompt}\n{self.payload.critique or ''}\n{self.notes}".lower()
         changed = set(re.findall(r"^\+\+\+ b/(.+?)\t?$", tree.diff("HEAD"), re.M))
         broken = set(self.conflict.files) if self.conflict else set()
         changed |= broken
@@ -151,7 +152,7 @@ class RepoTask:
             about = "\n\nNotes on the sections you build on:" + about
         head = f"{about}\n\nFiles in the repository:\n{listed}{more}"
         # The critique is added after this by build_prompt, so it is counted here too.
-        used = self.payload.prompt + project_rules.section(self.rules) + self._open_merge() + FORMAT + self._scope() + head + (self.payload.critique or "")
+        used = self.payload.prompt + self.notes + project_rules.section(self.rules) + self._open_merge() + FORMAT + self._scope() + head + (self.payload.critique or "")
         out, left = "", context.chars_left(self.context_tokens, used + " " * 200, MAX_CONTEXT)
         for path in sorted(files, key=lambda p: (p not in broken, p not in changed, p not in self.allowed)):
             if path not in changed and path not in self.allowed and path not in known and not named(path):
@@ -177,7 +178,18 @@ class RepoTask:
                 + "\n".join(f"- {name}" for name in self.conflict.files))
 
     async def prompt(self) -> str:
-        return self.payload.prompt + project_rules.section(self.rules) + self._open_merge() + FORMAT + self._scope() + await asyncio.to_thread(self._context)
+        return self.payload.prompt + self.notes + project_rules.section(self.rules) + self._open_merge() + FORMAT + self._scope() + await asyncio.to_thread(self._context)
+
+    async def brief(self, notes: str) -> str:
+        """The task and the same files for a planner. What only a planner saw may not be replaced."""
+        shown, self.shown, self.notes = self.shown, set(), notes
+        try:
+            seen = await asyncio.to_thread(self._context)
+        finally:
+            self.shown, self.notes = shown, ""
+        critique = f"\n\nThe last attempt was refused:\n{self.payload.critique}" if self.payload.critique else ""
+        return (self.payload.prompt + notes + critique + project_rules.section(self.rules)
+                + self._open_merge() + self._scope() + seen)
 
     def _check_scope(self, paths: list[str]) -> None:
         problem = file_scope.problem(paths, self.allowed)

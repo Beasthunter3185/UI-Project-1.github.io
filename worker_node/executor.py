@@ -14,6 +14,7 @@ from coordinator.usage import Completion
 from . import baseline, desk, listing, live_report, lookups, planning_looks, replies, tools, workspace
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
+from .crew import Crew
 from .jobs import Job, Jobs
 from .outbox import Outbox
 from .paths import repo_folders
@@ -49,23 +50,25 @@ class Executor:
         self._outages: dict[str, int] = {}
         self.looks = lookups.Kept()
         self.tools = tools.load(settings.tools_file)
+        self.crew = Crew(self, settings.crew_file)
 
-    def choose_model(self, payload: TaskPayload) -> str:
-        """The task's model, else this PC's default, which the coordinator cannot check."""
-        model = payload.model or self.settings.default_model
+    def choose_model(self, payload: TaskPayload, specialist: str | None = None) -> str:
+        """The task's model, else the crew's for this work, else this PC's default. The
+        coordinator cannot check the last two."""
+        model = payload.model or specialist or self.settings.default_model
         if is_cloud_model(model):
             raise ValueError("Ollama's -cloud models do not run on this PC")
         self.active_model = model
         return model
 
-    async def _generate(self, job: Job, prompt: str, model: str, check=None) -> str:
+    async def _generate(self, job: Job, prompt: str, model: str, check=None, **options) -> str:
         check = check or (lambda: self.jobs.check(job))
         attempts = self.settings.generate_attempts
         for attempt in range(1, attempts + 1):
             check()
             live = live_report.start(self.client, self.runner, job)
             try:
-                return await self.runner.generate(prompt, model, check)
+                return await self.runner.generate(prompt, model, check, **options)
             except TransientRunnerError as exc:
                 if attempt == attempts:
                     raise
@@ -75,10 +78,11 @@ class Executor:
                 if live:
                     live.cancel()
 
-    async def _answer(self, job: Job, task: Task, prompt: str, model: str, *question) -> str:
+    async def _answer(self, job: Job, task: Task, prompt: str, model: str, *question,
+                      options: dict | None = None) -> str:
         """_generate, but an answer survives a lost connection. question: what must be unchanged."""
         return await self.answers.get(job, key(task.failures, model, *question),
-                                      lambda check: self._generate(job, prompt, model, check))
+                                      lambda check: self._generate(job, prompt, model, check, **(options or {})))
 
     async def _advance(self, job: Job, stage: Stage) -> None:
         self.jobs.check(job)
@@ -95,10 +99,10 @@ class Executor:
             log.info("task %s: usage not reported (%s)", job.task_id, exc)
 
     async def _deliver(self, job: Job, task: Task, model: str, prompt: str, response: str,
-                       verdict: Verdict, reason: str) -> tuple[Verdict, str]:
+                       verdict: Verdict, reason: str, steps: list[str] | None = None) -> tuple[Verdict, str]:
         """Save the result here and upload it. An upload problem turns PASS into WARN."""
         result = TaskResult(task_id=task.task_id, topic=task.topic, model=model,
-                            prompt=prompt, response=response, completed_at=time.time())
+                            prompt=prompt, response=response, completed_at=time.time(), steps=steps or [])
         path = await asyncio.to_thread(_save, self.settings.output_dir, result)
         log.info("task %s: output saved to %s", task.task_id, path)
         if not task.run_id:
@@ -126,11 +130,13 @@ class Executor:
         payload = TaskPayload.model_validate(task.payload)
         model = self.choose_model(payload)
         work = RepoTask(self.settings.repos_root, task, repo, payload, self.settings.context_tokens)
-        response = ""
+        response, steps = "", []
 
         async def write() -> tuple[str, str]:
             """Ask the model and commit its answer. Returns the commit and what it looked at first."""
-            nonlocal response
+            nonlocal response, model, steps
+            ready = await self.crew.prepare(job, task, payload, work=work)
+            model, steps, work.notes = ready.model, ready.steps, ready.notes
             prompt = build_prompt(await work.prompt(), payload.critique, False, "")
             # Not the whole prompt: it shows this branch, which the same answer may have changed.
             question = [payload.prompt, payload.critique, work.allowed, work.tree.base_sha]
@@ -142,7 +148,7 @@ class Executor:
             async def ask(extra: str, asked: list) -> str:
                 self.jobs.check(job)  # Lease and compute, before every round.
                 return await self._answer(job, task, prompt + extra, model, *question,
-                                          *([asked] if asked else []))
+                                          *([asked] if asked else []), options=ready.options)
             response = await lookups.converse(looks, work.tree, ask, PromptTooLong, box,
                                               lambda: self.jobs.check(job))
             work.shown |= looks.shown
@@ -177,7 +183,7 @@ class Executor:
             verified = await work.finish(head, results, looked)
             # Only now does anything reach the coordinator for a reviewer to read.
             verdict, reason = await self._deliver(job, task, model, payload.prompt, verified,
-                                                  Verdict.PASS, "stop_hook checks passed")
+                                                  Verdict.PASS, "stop_hook checks passed", steps)
             await self.client.verdict(job.task_id, job.lease_id, verdict, reason)
             for stage in (Stage.TRACE, Stage.REACH):
                 await self._advance(job, stage)
@@ -197,7 +203,7 @@ class Executor:
             raise ValueError(f"claimed task starts at {task.stage}, expected FAN_OUT")
         await self._advance(job, Stage.ISOLATE)
         payload = TaskPayload.model_validate(task.payload)
-        model = self.choose_model(payload)
+        self.choose_model(payload)  # Refused before the stage moves on.
 
         await self._advance(job, Stage.RUN)
         self.outbox.discard(task.task_id)  # This attempt replaces any unsent result.
@@ -205,8 +211,13 @@ class Executor:
         if payload.review:
             work = await work_under_review(self.client, task, job.lease_id, source,
                                            self.settings.output_dir)
+        ready = await self.crew.prepare(job, task, payload, material=len(work))
+        model = ready.model
         prompt = build_prompt(payload.prompt, payload.critique, payload.review, work)
-        response = await self._answer(job, task, prompt, model, prompt)
+        # The advice is no part of the question: written again, it would not be word for word the same.
+        response = await self._answer(job, task, build_prompt(payload.prompt + ready.notes, payload.critique,
+                                                              payload.review, work), model, prompt,
+                                      options=ready.options)
 
         self.jobs.check(job)
         await self._report_usage(job, response)  # Now, so the rate is fresh.
@@ -214,13 +225,14 @@ class Executor:
         judged = judge(response, payload.review, truncated)
         if judged[1] == NO_VERDICT:  # Ask once for the missing line before stopping the run.
             line = await self._answer(job, task, verdict_question(response), model,
-                                      verdict_question(response))
+                                      verdict_question(response),
+                                      options={"think": False} if "think" in ready.options else None)
             response = Completion(f"{response}\n\n{line}", getattr(response, "usage", None))
             judged = judge(response, True)
         # A review that was cut off or never gave a verdict says nothing about the work.
         unusable = judged[1] == NO_VERDICT or (truncated and "cut off" in judged[1])
         self.jobs.check(job)
-        verdict, reason = await self._deliver(job, task, model, payload.prompt, response, *judged)
+        verdict, reason = await self._deliver(job, task, model, payload.prompt, response, *judged, ready.steps)
 
         await self._advance(job, Stage.GOVERN)
         self.jobs.check(job)
@@ -262,6 +274,7 @@ class Executor:
             if not job.lost_contact:
                 self.answers.discard(task.task_id)
                 self.looks.clear()
+                self.crew.clear()
             raise
         except LeaseLost as exc:
             log.warning("task %s: stopped (%s)", task.task_id, exc)

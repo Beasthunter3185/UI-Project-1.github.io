@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from coordinator.checkup import Check, exit_code, failed, passed, render, skipped, warned
 from coordinator.role_models import is_cloud_model
 
-from . import context, fit
+from . import context, crew_check, fit
 from .config import ENV_NAMES, WorkerSettings, load_settings
 from .paths import repo_folders
 
@@ -174,7 +174,8 @@ async def run_checks(http: httpx.AsyncClient | None = None, vram_mb: int | None 
     http = http or httpx.AsyncClient(trust_env=False)  # Like the worker: no system proxy.
     try:
         return [first, *await check_coordinator(settings, http),
-                *await check_ollama(settings, http, vram_mb), *check_repos(settings)]
+                *await check_ollama(settings, http, vram_mb),
+                *await crew_check.check(settings, http, vram_mb), *check_repos(settings)]
     finally:
         if own:
             await http.aclose()
