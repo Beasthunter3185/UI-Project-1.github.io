@@ -66,7 +66,7 @@ def app() -> None:
     listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "coordinator",
                              "worker_node", "worker_app", "publisher", "voice_lab"], cwd=ROOT, capture_output=True, check=True).stdout
     for name in filter(None, listed.decode().split("\0")):
-        if Path(name).suffix in (".py", ".html", ".css", ".js", ".sql"):
+        if Path(name).suffix in (".py", ".html", ".css", ".js", ".sql", ".sh"):
             target = BUILD / "app" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, target)

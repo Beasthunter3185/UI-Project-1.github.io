@@ -15,7 +15,15 @@
     ...(turns ? { take_turns: turns.filter((r) => lists[r].length > 1) } : {}) });
   const move = (list, i) => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; };
   // What a new part has ticked: the saved defaults, else pytest. Without a repo nothing is run.
-  const startChecks = (repo, defaults, allowed) => (!repo ? [] : defaults.length ? defaults : allowed.filter((c) => c === "pytest"));
+  // The checks on offer for these repos: their own first (Agent Worker, step 10), then the fixed ones. If a repo's code runs only
+  // in a separate Linux box, those that would run it outside are left out.
+  const offeredChecks = (repos, allowed) => [...new Set(repos.flatMap((r) => r.project_checks || []))].concat(
+    allowed.filter((c) => !(repos.some((r) => r.apart) && ["pytest", "svg-build"].includes(c))));
+  function startChecks(repos, defaults, allowed) {
+    if (!repos.length) return [];
+    const offered = offeredChecks(repos, allowed), own = offered.filter((c) => c.startsWith("project:")).slice(0, 4);
+    return own.length ? own : (defaults.length ? defaults : ["pytest"]).filter((c) => offered.includes(c));
+  }
   // "" if the lists can be sent, else what is wrong.
   function problem(lists) {
     for (const [role, [name]] of Object.entries(ROLES)) {
@@ -29,7 +37,7 @@
     }
     return "";
   }
-  const pure = { request, move, startChecks, problem };
+  const pure = { request, move, startChecks, offeredChecks, problem };
   if (typeof module !== "undefined" && module.exports) { module.exports = pure; return; }
 
   // --- page ---------------------------------------------------------------------
@@ -122,7 +130,10 @@
       say(["Saved. New runs and plans use these lists.", ...(view.warnings || []).map((w) => w.replace(/\.?$/, "."))].join(" "));
     } catch (err) { say(PlanChat.problem(err), true); }
   };
+  let repos = [];
+  const named = (ids) => repos.filter((r) => ids.includes(r.repo_id));
   const facts = () => ({ saved: stored, providers, checks: ModelCheck.all(), keyless: Settings.keyless() });
   root.ModelLists = { load, facts, draw: () => { if (loading) draw(); }, saved: () => stored, turns: () => storedTurns, dirty: () => dirty,
-    checks: () => allowed, defaults: (repo) => startChecks(repo, defaults, allowed), canPlan: () => (stored.planner || []).length > 0 };
+    know: (list) => { repos = list; },
+    checks: (ids) => offeredChecks(named(ids), allowed), defaults: (ids) => startChecks(named(ids), defaults, allowed), canPlan: () => (stored.planner || []).length > 0 };
 })(typeof window !== "undefined" ? window : globalThis);

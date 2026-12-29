@@ -290,3 +290,15 @@ def test_the_model_has_no_command_for_the_owners_buttons():
     assert not {n for n in assistant_commands.ALL if any(w in n for w in ("keep", "merge", "allow", "permit", "drop", "accept", "approve", "publish"))}
     assert workspaces.CLOSED == ("kept", "dropped")
     assert json.dumps(permits.short("write_file", {"place": "x", "path": "y", "text": "secret"})) == '{"place": "x", "path": "y"}'
+
+
+def test_a_check_of_the_project_itself_is_asked_for_only_if_the_pc_has_it(desk):
+    own = cmd("run_check", place="demo", check="project:test")
+    desk.ask()
+    desk.model(own)
+    assert desk.permits() == [] and "has no check project:test" in str(desk.last())
+    on(desk.client, desk=2, repos=["demo"], projects={"demo": {"checks": ["test"], "apart": True}})
+    desk.model(CHECK)
+    assert desk.permits() == [] and "use project:test" in str(desk.last())
+    desk.model(own)
+    assert "separate Linux box" in " ".join(desk.permits()[0]["lines"])

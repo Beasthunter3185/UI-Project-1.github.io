@@ -59,6 +59,7 @@ class HardwareProfile(BaseModel):
     repo_look: bool = True  # And look into a repo for a planning model (planning_looks.py).
     desk: int = 2  # What it can do for the assistant: 1 looks (desk.py), 2 also changes files in a copy (workspace.py).
     apps: list[str] = Field(default_factory=list)  # Repo folders whose app the assistant may start (apps.py), never the command.
+    projects: dict[str, dict] = Field(default_factory=dict)  # Repo folder: names of its own checks, and whether it runs apart (projects.py).
     folders: list[str] = Field(default_factory=list)  # Names of the folders the owner allowed for that, never their paths.
     repos: list[str] = Field(default_factory=list)  # The repos it has.
     context_tokens: int | None = None  # WORKER_CONTEXT_TOKENS: how long a planning prompt may be.

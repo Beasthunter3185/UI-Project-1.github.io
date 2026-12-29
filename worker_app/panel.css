@@ -9,12 +9,14 @@ section { border-top: 1px solid var(--line); padding: 16px 0; }
 .muted { color: var(--muted); font-size: 13px; margin: 4px 0; } .err { color: var(--blocked); margin: 4px 0; overflow-wrap: anywhere; } .err:empty { display: none; }
 label { display: grid; gap: 4px; margin: 8px 0; color: var(--muted); font-size: 13px; }
 label.check { display: flex; align-items: flex-start; gap: 8px; color: var(--ink); font-size: 15px; }
-input, select, button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; min-height: 38px; padding: 6px 10px; width: 100%; }
+input, select, textarea, button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; min-height: 38px; padding: 6px 10px; width: 100%; }
 input[type=checkbox] { width: 18px; min-height: 18px; margin: 3px 0 0; accent-color: var(--hub); flex: none; }
 button { width: auto; cursor: pointer; } button:hover { border-color: var(--hub); } button:disabled { color: var(--muted); cursor: default; }
 button.primary { background: var(--hub); color: var(--bg); border-color: var(--hub); font-weight: 600; } button.primary:disabled { opacity: .5; }
 :focus-visible { outline: 2px solid var(--active); outline-offset: 2px; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+textarea { font-family: Consolas, monospace; font-size: 13px; }
+#projects > div { border: 1px solid var(--line); border-radius: 4px; padding: 10px; margin: 8px 0; overflow-wrap: anywhere; }
 .item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; }
 #digits { font: 600 32px/1.2 Consolas, monospace; letter-spacing: 3px; color: var(--hub); margin: 8px 0; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; max-height: 240px; overflow: auto; }

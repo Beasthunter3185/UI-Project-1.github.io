@@ -13,6 +13,7 @@ from .jobs import Jobs
 from .keep_awake import KeepAwake
 from .paths import repo_folders
 from .profiler import build_profile
+from .projects import public as public_projects
 from .runner import Runner, RunnerError
 from .schemas import LeaseLost
 
@@ -66,6 +67,7 @@ class Agent:
         profile.context_tokens = self.settings.context_tokens
         profile.folders, profile.repos = list(self.settings.folders_by_name()), self.executor.repo_names()
         profile.apps = [name for name in parse_apps(self.settings.apps) if name in repo_folders(self.settings.repos_root)] if self.settings.repos_root else []
+        profile.projects = await asyncio.to_thread(public_projects, self.settings.projects, self.settings.repos_root)
         self._hardware = profile.model_dump(mode="json")
         delay = 1.0
         while True:

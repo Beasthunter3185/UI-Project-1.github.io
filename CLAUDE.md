@@ -190,6 +190,15 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Prompts use the stored description, never the live one. `jobs.check` runs before anything leaves the PC. Keys go to the worker as `WORKER_TOOL_KEYS` and are never logged; a failing tool is logged by exception type only.
 - `mcp` is imported lazily: the worker must run without it. Its Windows part needs pywin32, so `apps/worker/build.py` adds its folders to the `_pth` file and tests the import.
 
+## Projects with their own checks (`docs/projects.md`)
+- A repo's install and test commands are written, installed and tried only in the panel on a PC (`worker_app/project_setup.py`, `WORKER_PROJECTS`). The coordinator learns names (`HardwareProfile.projects`),
+  never a command; a policy names them as `project:<name>`. `project_checks.CAN_CHECK` gives the run only to a PC that has all of them. A task never installs.
+- `worker_node/projects.py`: a check gets one commit's files in a folder that keeps what was installed. A check that ran no test is an error, never a pass.
+- `apart` means the code of strangers: it runs only through `worker_node/box.py`, in a WSL2 system without Windows drives or programs, as a user without rights. Never add a
+  way to run such code outside it: `pytest`, `svg-build` and `try_app` are refused. A change to `worker_app/box_setup.sh` needs a new `VERSION` there and in `box.py`.
+- With project checks in the policy, a model may not change the files that say what they mean (`edits._PROJECT_FILES`).
+- `test_list.py` tells the developer model which checks run and which existing tests are about its files. Read from the repo, never written by a model; last in the prompt, so it takes no room from a file.
+
 ## Assistant, Project Rules, Corrections (`docs/assistant.md`, schema v27)
 - `assistant_commands.py` is the fixed list. A look only reads; everything else is a card the operator presses, and the button calls the normal route from the browser. Never add a command for approving, accepting, keeping, publishing, keys, permissions or compute on, and never build a card from the model's words.
 - `assistant_looks.py` marks every line about a repo; `assistant_prompt` leaves lines of private repos out for a cloud model. A new look must do the same.
@@ -291,7 +300,8 @@ Plans, what already exists and the open decisions are in `docs/next-features.md`
 **Later steps**
 - Step 5 (try a cloud model) is built on branch `step-5-model-check`, waiting for the operator's test. So are steps 6 to 9: `step-6-take-turns`, `step-7-combine`, `step-8-build-tab`, `step-9-assistant`.
 
-- Planned, not started: steps 18, 20, and 21 to 24 (project checks, issues, forks and player tests, new projects).
+- Step 21a (a project's own checks, the separate Linux box) is built on branch `step-21a-project-checks`, waiting for the operator's test.
+- Planned, not started: steps 18, 20, 21b, 22 to 24 (issues, forks and player tests, new projects) and 25 to 29 (stronger model, working in rounds, fitting tests, finding the right place, more PCs).
 
 **4. Reviews that block over a guess** (goes with permissions and decision levels)
 - Built on branch `step-1-accept-review`, waiting for the operator's test (`docs/next-features.md`, step 1). First live case: a contrarian blocked a correct one-line fix because `add` might have been meant to subtract.

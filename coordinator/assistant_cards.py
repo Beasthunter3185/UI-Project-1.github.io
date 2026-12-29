@@ -7,7 +7,7 @@ Functions take a connection inside Database.transaction().
 
 from pydantic import BaseModel, Field
 
-from . import app_config, fix_run, node_store
+from . import app_config, fix_run, node_store, project_checks
 from .assistant_looks import NotFound, plan_of, run_of
 
 
@@ -52,7 +52,7 @@ def _start_run(conn, fields: dict) -> Card:
     settings, repo = app_config.load(conn), _repo(conn, fields.get("repo"))
     lines = ["Uses the options that stand under Build: models, reviews and retries."]
     if repo:
-        checks = settings.default_checks or [c for c in settings.allowed_checks if c == "pytest"]
+        checks = project_checks.usual(conn, repo["root_path"], settings.default_checks) or [c for c in settings.allowed_checks if c == "pytest"]
         lines.append(f"Your PC runs code a model wrote. Checks: {', '.join(checks) or 'none ticked, so it will ask'}.")
     return _work(conn, "Start this task now", "Start it", fields, lines)
 

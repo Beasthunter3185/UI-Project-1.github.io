@@ -108,8 +108,25 @@
     <div class="row"><button id="appAdd">Allow starting</button></div>
     <p id="appNote" class="muted" role="status"></p>
   </section>
+  <section>
+    <h2>10. Projects with their own tests (optional)</h2>
+    <p class="muted">For repos whose tests are more than plain pytest, and for code of strangers. You write and read the commands here; the dashboard and the models only learn the names of the checks. A task never installs anything.</p>
+    <p id="boxState" class="muted" role="status"></p>
+    <div class="row"><button id="boxSetup">Set up the separate Linux box</button></div>
+    <div id="projects"></div>
+    <label>Repo <select id="projectRepo"></select></label>
+    <div class="row"><button id="projectLook">Suggest commands</button></div>
+    <p id="projectFound" class="muted" role="status"></p>
+    <label>Where it runs <select id="projectWhere"><option value="apart">In the separate Linux box: for code of strangers</option><option value="here">In my Windows account: only for code I trust</option></select></label>
+    <label>Commands that install it, one per line <textarea id="projectInstall" rows="3" placeholder="npm ci"></textarea></label>
+    <label>Checks, one per line: name = command. Put * before a name if it runs no tests <textarea id="projectChecks" rows="4" placeholder="*lint = npm run lint&#10;test = npm test"></textarea></label>
+    <label>Folders to keep between checks <input id="projectKeep" maxlength="300" /></label>
+    <label>Minutes a check may take <input id="projectMinutes" inputmode="numeric" maxlength="2" value="10" /></label>
+    <div class="row"><button id="projectSave">Save, install and try it</button></div>
+    <p id="projectNote" class="muted" role="status"></p>
+  </section>
   <details id="logs"><summary>Log</summary><pre id="log"></pre></details>
   <p class="muted">You can close this window. The worker keeps running. Version <span id="version"></span></p>
-  <script src="/panel.js"></script><script src="/tools.js"></script><script src="/voice.js"></script><script src="/folders.js"></script><script src="/apps.js"></script>
+  <script src="/panel.js"></script><script src="/tools.js"></script><script src="/voice.js"></script><script src="/folders.js"></script><script src="/apps.js"></script><script src="/projects.js"></script>
 </body>
 </html>

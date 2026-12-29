@@ -10,7 +10,10 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 from .names import BranchName, RepoRef, is_reserved_name
 from .tool_ids import StoredTools, ToolId
 
-CheckName = Literal["pytest", "node-check", "ruff", "svg-build"]
+PROJECT = "project:"  # A project's own check. Its command is known only to the PC that has it (worker_node/projects.py).
+FixedCheck = Literal["pytest", "node-check", "ruff", "svg-build"]
+CheckName = FixedCheck | Annotated[str, StringConstraints(pattern=r"^project:[a-z0-9][a-z0-9-]{0,23}$")]
+RUNS_CODE = ("pytest", "svg-build")  # Fixed checks that run the repo's code in the PC owner's account.
 CheckStatus = Literal["passed", "failed", "timeout", "error"]
 OUTPUT_LIMIT = 4000
 URL_HOSTS = ("https://github.com/", "https://gitlab.com/", "https://bitbucket.org/")
@@ -59,6 +62,8 @@ class Repo(RepoCreate):
     repo_id: str
     created_at: float
     tools: StoredTools = Field(default_factory=list)  # Switched on for new runs.
+    project_checks: list[str] = Field(default_factory=list)  # What some PC offers for it (project_checks.py).
+    apart: bool = False  # Its code runs only in a PC's separate Linux box.
 
 
 class CheckSpec(_Strict):

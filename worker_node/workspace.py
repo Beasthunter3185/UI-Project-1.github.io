@@ -12,7 +12,7 @@ import re
 from coordinator.gate_models import CheckSpec, RepoAssignment, StopHookPolicy
 from coordinator.requests import DeskJob, DeskState, FileChange
 
-from . import apps
+from . import apps, projects
 from .checks import run_check
 from .edits import EditRejected, Edits, apply
 from .gitops import GitError, commit_of, git
@@ -118,7 +118,7 @@ async def _check(settings, tree: Worktree, job: DeskJob) -> tuple[str, DeskState
     if not settings.allow_checks:
         raise Refused("this PC may not run checks; its owner can allow that in Agent Worker, step 4")
     await asyncio.to_thread(tree.create)
-    found = await run_check(CheckSpec(name=job.check), tree, await asyncio.to_thread(tree.head))
+    found = await run_check(CheckSpec(name=job.check), tree, await asyncio.to_thread(tree.head), settings.projects)
     await asyncio.to_thread(tree.restore)
     now = await asyncio.to_thread(state, tree, "", found)
     return f"{job.check}: {found.status}.\n{found.output[-3000:]}", now
@@ -128,6 +128,8 @@ async def _try(settings, tree: Worktree, job: DeskJob) -> tuple[str, DeskState]:
     app = apps.parse(settings.apps).get(job.repo)
     if app is None:
         raise Refused("this PC's owner has not allowed starting this app; that is done in Agent Worker, step 9")
+    if projects.is_apart(settings.projects, job.repo):
+        raise Refused("this repo's code runs only in the separate Linux box, and apps cannot be shown from there yet")
     await asyncio.to_thread(tree.create)
     text, shot = await apps.look(app, tree, job.steps, job.phone)
     await asyncio.to_thread(tree.restore)

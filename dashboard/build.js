@@ -36,11 +36,12 @@
   function refresh() {
     if (!picker) return;
     picker.draw();
-    const key = JSON.stringify([!!repo(), ModelLists.checks()]);
+    const ids = repo() ? [repo().repo_id] : [], checks = ids.length ? ModelLists.checks(ids) : [];
+    const key = JSON.stringify([$("buildRepo").value, checks]);
     if (key !== checksFor) {
       checksFor = key;
-      const start = ModelLists.defaults(!!repo());
-      $("buildChecks").replaceChildren(...(repo() ? ModelLists.checks() : []).map((name) => {
+      const start = ModelLists.defaults(ids);
+      $("buildChecks").replaceChildren(...checks.map((name) => {
         const line = el("label", null, "check"), tick = el("input");
         tick.type = "checkbox"; tick.value = name; tick.checked = start.includes(name); tick.onchange = refresh;
         line.append(tick, ` Check with ${name}`);
@@ -53,7 +54,7 @@
 
   // From plan-chat.js on every poll of this tab.
   function show(list) {
-    repos = list;
+    repos = list; ModelLists.know(list);
     if (!picker) { picker = Choices.picker(() => (repo() ? [repo()] : [])); $("buildModels").append(picker.box); picker.box.onchange = refresh; }
     refresh();
   }

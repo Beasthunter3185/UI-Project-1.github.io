@@ -32,6 +32,7 @@
   const { button } = Parts;
   const touched = () => { edit.dirty = true; PlanKeep.save(session.session_id, edit); sync(); };
   const field = (label, value, set, rows, max) => Parts.field(label, value, (v) => { set(v); touched(); }, rows, max);
+  const repoIds = () => (session ? session.sources.map((s) => s.repo_id) : []);
   const form = () => ({ edit, session, repo, touched, draw });
 
   function editor() {
@@ -40,7 +41,7 @@
     const last = el("div", null, "fields wide");
     last.append(field("Open questions, one per line. Remove the ones that are settled.", plan.open_questions.join("\n"), (v) => { plan.open_questions = lines(v); }, 2));
     last.append(...suggestions(plan));
-    const add = button("Add a part", () => { plan.parts.push(newPart(plan.parts, ModelLists.defaults(repo))); touched(); draw(); });
+    const add = button("Add a part", () => { plan.parts.push(newPart(plan.parts, ModelLists.defaults(repoIds()))); touched(); draw(); });
     add.disabled = plan.parts.length >= Parts.MAX;
     const save = el("div", null, "row"), discard = button("Discard changes", () => { forget(); draw(); });
     discard.id = "draftDiscard";
@@ -135,7 +136,7 @@
 
   function draw() {
     const d = session.draft;
-    if (!edit) edit = { base: session.latest_version, dirty: false, removed: [], plan: d ? structuredClone(d.draft) : starter(ModelLists.defaults(repo)) };
+    if (!edit) edit = { base: session.latest_version, dirty: false, removed: [], plan: d ? structuredClone(d.draft) : starter(ModelLists.defaults(repoIds())) };
     accept = wanted = null;
     $("planVersion").textContent = d ? `version ${d.version}, ${d.author === "planner" ? "written by a model" : "saved by you"}` : "not written yet";
     $("planDraft").replaceChildren();
