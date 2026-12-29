@@ -206,6 +206,9 @@ Build a mobile-accessible web command center and hybrid compute mesh:
   port, and knows four kinds of steps. Never add one that runs a script in the page. `_Modules` removes its link, never the folder behind it.
 - `ClaimRequest.without_model` (named in the heartbeat's `accepts`): a PC whose Ollama is closed or whose card is busy gets only `claim_order.NO_MODEL`
   work. Outside its hours it gets nothing. A desk job must never call a model.
+- `assistant_lead.py` (list `assistant_planner`, schema v29): a second model improves the to-do list and helps once after two failed checks. Its answer is
+  points and advice, never a command. `_refuse_cloud` keeps the operator's words about a private repo, or about no named repo, from a cloud model: do not
+  loosen it. The work never waits for it.
 - `assistant.WAIT_MOST`: a step waits for a provider's limit (`app.state.assistant_waits`, in memory) before it fails.
 - `speech_text` joins short sentences: every piece is a new take with a mood of its own.
 - `project_rules.py`: AGENTS.md is advice in a prompt, cut at 4,000 characters. It never changes a scope, a check, a tool or a permission.
@@ -242,7 +245,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 # CLAUDE.md — agent-coordinator
 
 ## Architecture & Topology
-- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v28).
+- **Coordinator VM:** `100.106.125.80:8000` (`agent-coordinator.service`), SQLite `state.db` (schema v29).
 - **Dashboard:** also on that machine (`agent-dashboard.service`), on `127.0.0.1` behind Tailscale Serve with sign-in. Devices open its `https` name; a local copy on a PC is only a fallback.
 - **Primary local worker:** `pc-worker-1` (Ollama / local compute). Default to local compute with env-backed preset keys unless a task explicitly routes to cloud.
 - **Core layout:** `coordinator/`, `worker_node/`, `dashboard/`, `docs/`, `.agent/`.

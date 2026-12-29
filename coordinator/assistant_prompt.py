@@ -7,7 +7,7 @@ moment the prompt is built. Functions take a connection inside Database.transact
 
 import json
 
-from . import assistant_work, desk, prompt_budget, providers, workspaces
+from . import app_config, assistant_work, desk, prompt_budget, providers, workspaces
 from .assistant_commands import CARDS, LOOKS, TODO, WORKS
 
 HIDDEN = "(This is about a private repo. Only a model on the operator's PC may read it. Say so.)"
@@ -25,6 +25,10 @@ ACT = ("To do something, write a short sentence and one of these commands. The o
 WORK = ("You can change files, but only in a copy of a repo. The operator is asked first by a window of the system, so just write the command. "
         "Read a file before you change it, and run a check afterwards if there is one. When you are done, say what you changed; the operator then "
         "presses Keep or Throw away, which you cannot do:")
+
+
+FIRST_LIST = (" If more than one file or more than one change is needed, write your to-do list before anything else. "
+              "Another model may improve it, and gives you advice.")
 
 
 def private_repos(conn) -> set[str]:
@@ -71,7 +75,7 @@ def _chat(conn, rows, cloud: bool) -> tuple[str, set[str]]:
             out.append(f"Operator: {row['content']}")
             continue
         repos = json.loads(row["repos"])
-        looked = [_call(look, _is_hidden(conn, look, cloud)) for look in json.loads(row["lookups"])]
+        looked = [_call(look, _is_hidden(conn, look, cloud)) for look in json.loads(row["lookups"]) if look["command"] != "advice"]
         text = row["content"]
         if hides(conn, repos, cloud):
             text = "(an answer about a private repo, left out)"
@@ -101,15 +105,22 @@ def build(conn, message, cloud: bool) -> tuple[str, set[str]]:
     looks, results = json.loads(message["lookups"]), ""
     work, limited = assistant_work.working(message, looks), assistant_work.limit(conn, message, looks)
     # Small models lose their way in long work, so each step gets a short prompt of its own.
-    shown = looks[-assistant_work.RECENT:] if work else looks
+    steps = [x for x in looks if x["command"] != "advice"]
+    shown = steps[-assistant_work.RECENT:] if work else steps
+    planned = bool(app_config.load(conn).role_models.get("assistant_planner"))
     # The name of a private repo stays here too; the operator can still name it.
     names = ", ".join(r["name"] for r in conn.execute("SELECT name FROM repos WHERE allow_cloud_review >= ? "
                                                       "ORDER BY name LIMIT 20", (int(cloud),))) or "none"
     before = (f"{RULES}\n\nLooking up:\n" + "\n".join(f"- {text}" for _, text in LOOKS.values())
-              + (f"\n\n{WORK}\n" + "\n".join(f"- {text}" for _, text in [*TODO.values(), *(v for k, v in WORKS.items() if k != "try_app" or _can_try(conn))]) if _can_work(conn) else "")
+              + (f"\n\n{WORK}{FIRST_LIST if planned else ''}\n" + "\n".join(f"- {text}" for _, text in [*TODO.values(), *(v for k, v in WORKS.items() if k != "try_app" or _can_try(conn))]) if _can_work(conn) else "")
               + f"\n\n{ACT}\n" + "\n".join(f"- {text}" for _, text in CARDS.values())
               + f"\n\nRepos: {names}\n\nConversation:\n")
     for look in looks:
+        if look["command"] == "advice":
+            text, repos = _result(conn, look, cloud, 1500)
+            seen |= repos
+            results += f"\n\nAdvice from the model that planned this:\n<<<\n{text}\n>>>"
+            continue
         whole = look in shown
         text, repos = _result(conn, look, cloud, limit * 2 // 5 // len(shown) if whole else 160)
         seen |= repos

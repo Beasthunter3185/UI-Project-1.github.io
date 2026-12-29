@@ -4,7 +4,7 @@
   const LOCAL = "ollama";
   const NAMES = { list_runs: "the runs", show_run: "one run", why_stopped: "why a run stopped", needs_you: "what needs you", pcs: "the PCs",
     limits: "the providers' limits", model_tests: "the model tests", list_plans: "the plans", help: "how this works",
-    list_repos: "your repos and folders", list_folder: "a folder", read_file: "a file", search: "a search", write_file: "write a file", change_file: "change a file", delete_file: "delete a file", rename_file: "rename a file", run_check: "run a check", try_app: "start the app and look at it", "?": "a command it wrote wrong" };
+    list_repos: "your repos and folders", list_folder: "a folder", read_file: "a file", search: "a search", write_file: "write a file", change_file: "change a file", delete_file: "delete a file", rename_file: "rename a file", run_check: "run a check", try_app: "start the app and look at it", advice: "advice", "?": "a command it wrote wrong" };
 
   const DOES = new Set(["write_file", "change_file", "delete_file", "rename_file", "run_check", "try_app"]);
 
@@ -16,11 +16,13 @@
     const out = { mine: m.role === "user", text: m.content, state: m.status, card: m.card || null, notes: [],
       todo: m.todo || [], step: m.status === "pending" && m.step ? `Step ${m.step} of at most 25. Stop ends it.` : "",
       looks: (m.lookups || []).map((l) => ({ title: `${DOES.has(l.command) ? "Asked to" : "Looked up"} ${NAMES[l.command] || l.command}${detail(l.fields)}`, text: l.text })) };
+    for (const [i, l] of (m.lookups || []).entries()) if (l.command === "advice") out.looks[i].title = l.fields.why === "stuck" ? `Got help from ${l.fields.by}` : `Planned by ${l.fields.by}`;
     if (out.mine) return out;
     if (m.status === "pending") out.text = m.waiting;
     if (m.status === "failed") out.text = "No answer: " + (m.reason || "unknown reason");
     if (m.provider_id) out.notes.push(`Answered by ${m.node_id || label(m.provider_id)}${m.model ? ", " + m.model : ""}`);
     for (const f of m.fallbacks || []) out.notes.push(`Skipped ${label(f.provider_id)}${f.model ? ", " + f.model : ""}: ${f.reason}`);
+    out.notes.push(...(m.notes || []));
     return out;
   }
   const waits = (chat) => !!chat && chat.messages.some((m) => m.status === "pending");

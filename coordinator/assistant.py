@@ -12,7 +12,7 @@ import json
 import logging
 import time
 
-from . import (app_config, assistant_chats, assistant_commands, assistant_looks, assistant_prompt, assistant_work, desk, hierarchy, leases, node_load, permits, providers,
+from . import (app_config, assistant_chats, assistant_commands, assistant_lead, assistant_looks, assistant_prompt, assistant_work, desk, hierarchy, leases, node_load, permits, providers,
                runtime_keys, schematic_local, schematic_replies, schematics)
 from .assistant_commands import Malformed
 from .db import add_event
@@ -71,6 +71,7 @@ def _finish(conn, message, status: str, content: str, reason: str = "", route: d
 def _again(conn, message, looks: list, malformed: int = 0) -> None:
     conn.execute("UPDATE assistant_messages SET lookups = ?, malformed = malformed + ?, steps = steps + 1, started_at = NULL, task_id = NULL "
                  "WHERE message_id = ?", (json.dumps(looks), malformed, message["message_id"]))
+    assistant_lead.notice(conn, message, looks)
 
 
 def take(conn, app, message, text: str, route: dict, spent, seen: set) -> None:
@@ -97,6 +98,7 @@ def take(conn, app, message, text: str, route: dict, spent, seen: set) -> None:
         return end(said or no_answer)
     if name in assistant_commands.TODO:
         conn.execute("UPDATE assistant_messages SET todo = ? WHERE message_id = ?", (assistant_work.make(message, fields["points"]), message["message_id"]))
+        assistant_lead.want(conn, message, assistant_lead.FIRST)
         return _again(conn, message, looks)
     if name in assistant_commands.LOOKS:
         return _look(conn, app, message, looks, name, fields, lambda: end(said or NO_ANSWER))
@@ -197,23 +199,45 @@ def is_reply(conn, task: Task | None) -> bool:
     return task is not None and _of_task(conn, task.task_id) is not None
 
 
+def _keep_tried(conn, message, role: str, passed: list[dict]) -> None:
+    """The models passed over so far. The one that thinks ahead has a list of its own."""
+    if role == assistant_lead.ROLE:
+        assistant_lead.passed_over(conn, message, passed)
+    else:
+        conn.execute("UPDATE assistant_messages SET fallbacks = ? WHERE message_id = ?", (json.dumps(passed), message["message_id"]))
+
+
+def _prompt(conn, message, role: str, cloud: bool) -> tuple[str, set[str]]:
+    return (assistant_lead if role == assistant_lead.ROLE else assistant_prompt).build(conn, message, cloud)
+
+
+def _planned(conn, message, text: str, by: str, about: set[str]) -> bool:
+    """What the model that thinks ahead wrote. False: it was no plan."""
+    look = assistant_lead.take(conn, message, text, by, about)
+    if look:
+        _again(conn, message, [*json.loads(message["lookups"]), look])
+    return look is not None
+
+
 def _hand_to_pc(conn, message, role: str, choice: dict, passed: list[dict]) -> None:
     _check_entry(conn, role, choice)
-    prompt, seen = assistant_prompt.build(conn, message, cloud=False)
+    prompt, seen = _prompt(conn, message, role, cloud=False)
     payload = {"prompt": prompt, **({"model": choice["model"]} if choice.get("model") else {})}
     task = leases.create_task(conn, "assistant answer", payload, role=schematic_local.ROLE, preferred_backend=LOCAL)
-    conn.execute("UPDATE assistant_messages SET task_id = ?, fallbacks = ?, repos = ? WHERE message_id = ?",
-                 (task.task_id, json.dumps(passed), json.dumps(sorted(seen)), message["message_id"]))
+    _keep_tried(conn, message, role, passed)
+    conn.execute("UPDATE assistant_messages SET task_id = ?, repos = ? WHERE message_id = ?",
+                 (task.task_id, json.dumps(sorted(seen | set(json.loads(message["repos"])))), message["message_id"]))
 
 
 def _give_up(conn, message, task: Task, reason: str) -> None:
     if task.status in (TaskStatus.QUEUED, TaskStatus.LEASED):
         leases.finish(conn, task.task_id, TaskStatus.FAILED)
         add_event(conn, "task.failed", task_id=task.task_id, reason=reason[:200])
-    passed = [*schematic_replies.tried(message),
-              schematic_replies.fallback({"provider_id": LOCAL, "model": task.payload.get("model")}, reason)]
-    conn.execute("UPDATE assistant_messages SET task_id = NULL, started_at = NULL, fallbacks = ? WHERE message_id = ?",
-                 (json.dumps(passed), message["message_id"]))
+    lead = assistant_lead.state(message)["due"]
+    before = assistant_lead.tried(message) if lead else schematic_replies.tried(message)
+    _keep_tried(conn, message, assistant_lead.ROLE if lead else "",
+                [*before, schematic_replies.fallback({"provider_id": LOCAL, "model": task.payload.get("model")}, reason)])
+    conn.execute("UPDATE assistant_messages SET task_id = NULL, started_at = NULL WHERE message_id = ?", (message["message_id"],))
 
 
 def failed(conn, task: Task, reason: str) -> bool:
@@ -233,8 +257,13 @@ def reply(conn, app, task_id: str, node_id: str, lease_id: str, text: str, model
     if not text.strip():
         _give_up(conn, message, task, "the reply was empty")
         return leases.get_task(conn, task_id)
-    take(conn, app, message, text, {"provider_id": LOCAL, "model": model, "node_id": node_id},
-         schematic_local._spent(conn, task), set(json.loads(message["repos"])))
+    if assistant_lead.state(message)["due"]:
+        if not _planned(conn, message, text, f"{node_id}, {model}", set(json.loads(message["repos"]))):
+            _give_up(conn, message, task, "it wrote no plan")
+            return leases.get_task(conn, task_id)
+    else:
+        take(conn, app, message, text, {"provider_id": LOCAL, "model": model, "node_id": node_id},
+             schematic_local._spent(conn, task), set(json.loads(message["repos"])))
     conn.execute("UPDATE tasks SET stage = ?, verdict = ? WHERE task_id = ?", (Stage.REACH, Verdict.PASS, task_id))
     leases.finish(conn, task_id, TaskStatus.DONE)
     return leases.get_task(conn, task_id)
@@ -284,6 +313,9 @@ def _claim(conn, waits: dict | None = None):
     if message is None:
         return None
     conn.execute("UPDATE assistant_messages SET started_at = ?, reason = '' WHERE message_id = ?", (time.time(), message["message_id"]))
+    if assistant_lead.due(conn, message):
+        return dict(message), assistant_lead.ROLE, assistant_lead.choices(conn)
+    assistant_lead.done(conn, message)  # Out of steps: it has to answer now, not plan.
     role, choices = _models(conn)
     # A question about a private repo goes to a PC first, wherever the PC stands in the list.
     if any(assistant_prompt.hides(conn, [x["about"]] if x["about"] else [], True) for x in json.loads(message["lookups"])):
@@ -296,7 +328,8 @@ def _open(app, conn, message, role: str, choice: dict):
     row = providers.get_row(conn, route["provider_id"])
     if row["provider_id"] in app.state.limits.skip(conn):
         raise ProviderBusy
-    prompt, seen = assistant_prompt.build(conn, message, cloud=True)
+    prompt, seen = _prompt(conn, message, role, cloud=True)
+    route["label"] = row["label"]
     return route, runtime_keys.effective(row), prompt, seen, runtime_keys.resolve_key(row, app.state.settings.master_key)
 
 
@@ -319,7 +352,8 @@ async def _step(app, message: dict, role: str, choices: list[dict]) -> None:
         with app.state.db.transaction() as conn:
             return action(conn, *args, **kwargs)
 
-    passed, limiter = schematic_replies.tried(message), app.state.limits
+    lead, limiter = role == assistant_lead.ROLE, app.state.limits
+    passed = assistant_lead.tried(message) if lead else schematic_replies.tried(message)
     done, limited = {(f["provider_id"], f["model"]) for f in passed}, set()
     for choice in choices:
         if (choice["provider_id"], choice.get("model")) in done:
@@ -334,13 +368,14 @@ async def _step(app, message: dict, role: str, choices: list[dict]) -> None:
                                     on_attempt=lambda: limiter.reserve(row))
             limiter.succeeded(pid, answer.usage)
             text = answer.replace(key, "[redacted]")
-            if text.strip():
-                await asyncio.to_thread(tx, lambda conn: conn.execute(
-                    "UPDATE assistant_messages SET fallbacks = ? WHERE message_id = ?", (json.dumps(passed), message["message_id"])))
+            if lead and await asyncio.to_thread(tx, _planned, message, text, f"{route['label']}, {route['model']}", seen):
+                return
+            if text.strip() and not lead:
+                await asyncio.to_thread(tx, _keep_tried, message, role, passed)
                 app.state.assistant_waits.pop(message["message_id"], None)
                 await asyncio.to_thread(tx, lambda conn: take(conn, app, message, text, route, answer.usage, seen))
                 return
-            reason = "the reply was empty"
+            reason = "it wrote no plan" if text.strip() else "the reply was empty"
         except ProviderRateLimited as exc:
             limiter.rate_limited(pid, exc.retry_after)
             limited.add(pid)
@@ -351,6 +386,9 @@ async def _step(app, message: dict, role: str, choices: list[dict]) -> None:
         except (ProviderUnavailable, ProviderRejected, providers.ProviderConflict, providers.MasterKeyError) as exc:
             reason = str(exc)
         passed.append(schematic_replies.fallback(choice, reason))
+    if lead:  # Help is welcome, never needed.
+        await asyncio.to_thread(tx, assistant_lead.alone, message, passed)
+        return
     if limited and await asyncio.to_thread(tx, _wait, app, message, limited, passed):
         return
     app.state.assistant_waits.pop(message["message_id"], None)

@@ -5,7 +5,8 @@
   const ROLES = { developer: ["Developer", "None: your PC's default model writes."], tester: ["Tester", "None: your PC reviews."],
     contrarian: ["Contrarian", "None: your PC reviews."], planner: ["Planner", "None: models cannot answer in a plan yet. You can still write plans yourself."],
     critic: ["Critic", "None: the planner's models are used."],
-    assistant: ["Assistant (Ask tab)", "None: the planner's models are used."] };
+    assistant: ["Assistant (Ask tab), does the steps", "None: the planner's models are used."],
+    assistant_planner: ["Assistant, thinks ahead", "None: the model above plans by itself. For work of several steps: put a strong cloud model here and your PC above."] };
 
   // --- pure (tested under node) -------------------------------------------------
   const entry = (c) => (c.model ? { provider_id: c.provider_id, model: c.model } : { provider_id: c.provider_id });

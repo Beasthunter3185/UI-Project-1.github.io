@@ -23,6 +23,8 @@ def working(message, looks: list[dict]) -> bool:
 def _failed_checks(looks) -> int:
     count = 0
     for look in reversed(looks):
+        if look["command"] == "advice":  # Help came (assistant_lead.py), so it may try again.
+            break
         if look["command"] == "run_check" and "ok" in look:
             if look["ok"]:
                 break

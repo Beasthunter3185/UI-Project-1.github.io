@@ -72,7 +72,7 @@ PC, and cloud reviewers need `allow_cloud_review` (Settings > GitHub, "Cloud mod
 
 ## Settings (`app_config.py`, `GET/PATCH /config`, dashboard token)
 
-- `settings`: `role_models` (developer, tester, contrarian, planner, critic), `default_max_rounds`,
+- `settings`: `role_models` (developer, tester, contrarian, planner, critic, assistant, assistant_planner), `default_max_rounds`,
   `allowed_checks`, `default_checks`, `dot_hold_seconds`, `dot_decay_seconds` (stored; the Stage does
   not read them yet). PATCH changes only the fields sent; an empty list clears a role.
 - `facts` are read-only and say where a thing is set, for example `WORKER_ALLOW_CHECKS=1` on the PC.

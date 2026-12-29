@@ -1,6 +1,6 @@
 # The Ask tab, project rules, and correcting finished work
 
-## Ask (`assistant.py`, `routes/assistant.py`, `dashboard/assistant.js`, schema v28)
+## Ask (`assistant.py`, `routes/assistant.py`, `dashboard/assistant.js`, schema v29)
 
 Ask in your own words. A model from the **assistant** list (Settings > Models; without one, the planner's list) answers and may add
 one command from a fixed list. Code, not a model, decides whether the command is allowed and runs it.
@@ -69,6 +69,21 @@ changes and checks until it is done. You see the step it is at, its list with ti
 - For bigger work, a plan or a run is still better: there, other models test and question the result.
 - **Suggestions** stand in the empty chat, at most three: changes nobody decided on, a stopped run, a check that failed before work began,
   finished work that is not on GitHub. They come from the records, not from a model, and nothing starts until you press.
+
+### A second model that thinks ahead (`assistant_lead.py`)
+
+Under Settings > Models there are two lists: **Assistant (Ask tab), does the steps** and **Assistant, thinks ahead**. Put a model of your PC first in the
+first one and a strong free cloud model in the second one. Then a long piece of work costs one or two cloud requests instead of one for each step.
+
+- Your PC's model starts. When it writes a to-do list, the second model gets your message, that list and the last results, and writes a better
+  list and a piece of advice. A plain question never asks it.
+- When a check fails twice in a row it is asked once more. After that the PC's model has three new tries.
+- You see "Planned by ..." and "Got help from ...", with the advice. It cannot use a command, change a file or ask for a permission.
+- **A cloud model there gets nothing about a repo that does not allow cloud models, also not your own words.** The same holds if your message
+  names no repo and nothing was looked at yet, while some of your repos stay on the PCs. Name the repo in your message.
+- If it is at its limit, off or not allowed, the PC's model goes on with its own list, and the answer says why.
+- It may also be a larger model of your PC, for example as the second entry for private repos.
+- An empty list: everything works as before.
 
 ### Looking at the app it built (`worker_node/apps.py`, `page_probe.py`, `worker_app/app_setup.py`)
 

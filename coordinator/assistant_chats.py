@@ -9,7 +9,7 @@ import uuid
 
 from pydantic import BaseModel, Field
 
-from . import assistant_cards, assistant_work, db, desk, permits, schematics, workspaces
+from . import assistant_cards, assistant_lead, assistant_work, db, desk, permits, schematics, workspaces
 from .errors import LeaseError, NotFound
 from .models import TaskStatus
 
@@ -46,6 +46,7 @@ class Message(BaseModel):
     waiting: str = ""  # While pending: for what.
     todo: list[Point] = []
     step: int = 0  # Of assistant_work.STEPS, while it works.
+    notes: list[str] = []  # Why a model that thinks ahead was not asked (assistant_lead.py).
     permission: bool = False  # It waits for the operator's yes or no (permits.py).
     provider_id: str | None
     model: str | None
@@ -97,6 +98,8 @@ def _waiting(conn, row) -> str:
     if permits.waiting(conn, row["message_id"]):
         return "Waiting for your permission..."
     if not row["task_id"]:
+        if assistant_lead.due(conn, row):
+            return "Another model improves the plan..."
         return row["reason"] or "Looking things up and writing..."
     task = db.task_row(conn, row["task_id"])
     look = desk.of_task(conn, row["task_id"])
@@ -107,7 +110,7 @@ def _waiting(conn, row) -> str:
             return f"{task['claimed_by']} {does} {where}..." if task["status"] == TaskStatus.LEASED else f"Waiting for {look['node_id']} to go on in {where}..."
         return f"{task['claimed_by']} looks into {where}..." if task["status"] == TaskStatus.LEASED else f"Waiting for a PC to look into {where}..."
     if task["status"] == TaskStatus.LEASED:
-        return f"{task['claimed_by']} is writing..."
+        return f"{task['claimed_by']} " + ("improves the plan..." if assistant_lead.due(conn, row) else "is writing...")
     busy = conn.execute("SELECT l.node_id, t.role, r.topic FROM leases l JOIN tasks t USING (task_id) LEFT JOIN runs r "
                         "ON r.run_id = t.run_id WHERE t.status = 'leased' AND t.provider_id IS NULL LIMIT 1").fetchone()
     if busy is None:
@@ -120,7 +123,7 @@ def _message(conn, row) -> Message:
     card = json.loads(row["card"]) if row["card"] else None
     looks = [Look(command=x["command"], fields=x["fields"], text="\n".join(line["text"] for line in x["lines"]))
              for x in json.loads(row["lookups"])]
-    return Message(**{**dict(row), "lookups": looks, "fallbacks": json.loads(row["fallbacks"]), "waiting": _waiting(conn, row), "todo": json.loads(row["todo"]),
+    return Message(**{**dict(row), "lookups": looks, "fallbacks": json.loads(row["fallbacks"]), "waiting": _waiting(conn, row), "todo": json.loads(row["todo"]), "notes": assistant_lead.state(row)["notes"],
                       "step": row["steps"] + 1 if row["status"] == "pending" and assistant_work.working(row, json.loads(row["lookups"])) else 0,
                       "permission": row["status"] == "pending" and permits.waiting(conn, row["message_id"]) is not None,
                       "card": card and assistant_cards.view(conn, card["command"], card["fields"], bool(row["pressed_at"]))})

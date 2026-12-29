@@ -10,7 +10,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 LOCAL = "ollama"  # Same value as routing.LOCAL: the worker on the PC.
 MAX_CHOICES = 5
 RunRole = Literal["developer", "tester", "contrarian"]
-PlanRole = Literal["planner", "critic", "assistant"]
+PlanRole = Literal["planner", "critic", "assistant", "assistant_planner"]
 TurnRole = Literal["tester", "contrarian"]  # Only reviewers take turns (hierarchy.py).
 MODEL_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$"  # Same rule as routing._MODEL.
 

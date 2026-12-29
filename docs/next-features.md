@@ -400,12 +400,14 @@ seen nowhere, so it is hard to say which copy is the right one.
 **Decision:** extra folders are only looked at (default), or may also be tidied.
 
 ## Step 19. A cloud model that plans, a PC model that works
+**Built** (`docs/assistant.md`, "A second model that thinks ahead"). Two things differ from the draft below: the second model is asked when the first one
+writes a to-do list, so plain questions cost no cloud request, and only failed checks call it again, not refused changes: those are often your own No.
+
 **Now:** one list for the whole message. Whoever stands first makes every step, so 10 steps are 10 requests of a free cloud model's day.
 - Two lists: **Thinks ahead** (cloud first) and **Does the steps** (PC first). The first one gets the question once and writes the to-do list. The
   second one reads, changes and checks.
 - If a check fails twice or a change is refused twice, the first one is asked once more, then the PC model goes on.
-- About a private repo the cloud model gets your words and that something was left out, as today, never code. If that is too little, the
-  PC model plans alone. The answer says who planned and who worked.
+- About a private repo the cloud model gets nothing; the PC model plans alone. The answer says who planned and who worked.
 
 **Decision:** may your own message about a private repo go to the cloud planner? Default: no, only if the repo allows cloud models.
 
