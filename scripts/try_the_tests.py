@@ -5,7 +5,7 @@
 
 It works in copies in a temporary folder and never changes this checkout. --rules takes only refusals ("if ...: raise/return"): the
 most dangerous thing to lose. Not every miss is a hole: some changes make no difference (a log line, a second lock on the same door).
-A miss means: read that line and ask what would go wrong. Python only. Four processor cores manage about 35 changes a minute."""
+A miss means: read that line and ask what would go wrong. Python only. With four processor cores, 100 changes take about 15 minutes."""
 import argparse
 import ast
 import json
@@ -106,6 +106,7 @@ def copy_to(folder: Path) -> Path:
         if name and (ROOT / name).is_file():
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, folder / name)
+    subprocess.run(["git", "init", "-q", str(folder)], check=True)  # Some tests ask git about this repo.
     return folder
 
 
