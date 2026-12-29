@@ -94,6 +94,9 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 ## Testing
 - `pip install -r coordinator/requirements-dev.txt`, then `python -m pytest` from the repo root.
 - Tests and smoke runs use temporary DB and runs-root paths (`create_app(db_path=..., runs_root=...)`), never `coordinator/state.db` or `runs/`.
+- A test must fail when the thing it names breaks. Show the damage a rule prevents (a second PC gets the lease, a file is overwritten), not that a line or a word exists. After a new rule, remove it once and see a test fail.
+- `python scripts/try_the_tests.py --rules --only <changed files>` does that by itself in copies: it breaks the code and lists what no test notices. Read each miss; some make no difference.
+- `tests/test_dashboard_browser.py` opens the real dashboard in a browser and presses its buttons. It is skipped without `TEST_BROWSER_PYTHON` (a Python with Playwright), so say so when it did not run. `tests/test_worker_app.py` runs on Windows only.
 
 ## Coding Conventions
 - Keep modules small, clear, and ideally under 250 lines.
@@ -238,6 +241,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `docs/live-assistant.md` and `docs/live-mode.md` hold the plan of steps 11 to 17 and what is built. Speech must never count as permission.
 
 ## Dashboard (`dashboard/`)
+- `shell.load` checks after loading that the operator still wants the same run; a refresh that was already under way must never put the old one back.
 - Plain HTML, CSS and classic scripts, no build step. Tabs: Stage (default), Nodes & Tok/s, DAG & Loops, Ask (`assistant.js`), Build, Alerts, Settings. `shell.OLD` keeps `#plan` and `#deploy` links working. `core.js` (helpers, `App` state) loads first, `shell.js` (tabs, run bar, polling) last.
 - `server.py` serves only the names in `ASSET_NAMES` and `ORBITAL_NAMES`; a new file must be added there and in `index.html` (a test compares them). The orbital modules are served from `docs/orbital/`, their only copy, so deploy that directory too.
 - Server text goes in with `textContent`, never `innerHTML`. Colours in `dashboard.css` must equal `OrbitalRender.T` (tested).

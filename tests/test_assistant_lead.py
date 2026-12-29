@@ -127,3 +127,15 @@ def test_its_answer_is_read_carefully():
 def test_the_saved_list_is_checked_like_the_others(two):
     bad = two.client.patch("/config", json={"role_models": {"assistant_planner": [{"provider_id": "gone"}]}}, headers=DASH)
     assert bad.status_code in (404, 409, 422)
+
+
+def test_what_a_chat_changed_counts_as_what_it_is_about(desk):  # noqa: F811
+    """"Go on" names no repo, but the private one this chat works in must still keep a cloud model out."""
+    desk.ask("Fix add in demo")
+    desk.model(FIX)
+    desk.say("chat")
+    with desk.app.state.db.transaction() as conn:
+        repo = conn.execute("SELECT repo_id FROM repos").fetchone()[0]
+        message = {"repos": "[]", "lookups": "[]", "chat_id": desk.chat["chat_id"]}
+        assert assistant_lead._about(conn, message, "Go on") == {repo}
+        assert assistant_lead._about(conn, {**message, "chat_id": "another"}, "Go on") == set()

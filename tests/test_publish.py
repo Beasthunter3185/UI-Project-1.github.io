@@ -336,3 +336,31 @@ def test_the_pull_request_says_what_you_accepted(app, client, tmp_path):
                          github="octo/demo", default_branch="main", branch="b", head_sha="0" * 40)
         body = publish._body(conn, part, task)
     assert "The tester blocked this work. The operator accepted it anyway: `Adding is right, @octo 'see' #12`" in body
+
+
+def test_work_that_changed_after_the_click_is_not_sent(app, client, world):
+    ask(client)
+    with app.state.db.transaction() as conn:
+        conn.execute("UPDATE publish_jobs SET head_sha = ?", ("b" * 40,))  # What you saw is not what is there now.
+    assert not poll(world["http"], world["publisher"])
+    job = view(client)["jobs"][0]
+    assert job["status"] == "failed" and "changed after you clicked" in job["message"] and branches(world["remote"]) == ["main"]
+
+
+def test_a_result_counts_once_and_only_for_a_request_that_was_taken(client, world):
+    job_id = ask(client).json()["job_id"]
+    result = {"ok": True, "message": "Pushed", "pr_url": None}
+    path = f"/publisher/jobs/{job_id}/result"
+    assert world["http"].post(path, json=result).status_code == 409  # Nobody has taken it yet.
+    assert poll(world["http"], world["publisher"])
+    assert world["http"].post(path, json={**result, "ok": False, "message": "late"}).status_code == 409
+    assert view(client)["jobs"][0]["status"] == "done"
+
+
+def test_a_pull_request_address_of_another_repo_is_not_shown(client, world):
+    """The dashboard turns it into a link."""
+    ask(client)
+    job_id = world["http"].post("/publisher/claim", json={"folders": ["demo"]}).json()["job"]["job_id"]
+    send = lambda url: world["http"].post(f"/publisher/jobs/{job_id}/result", json={"ok": True, "message": "m", "pr_url": url}).status_code  # noqa: E731
+    assert send("https://github.com/evil/demo/pull/1") == 409 and view(client)["jobs"][0]["pr_url"] is None
+    assert send(f"{URL}/pull/1") == 204

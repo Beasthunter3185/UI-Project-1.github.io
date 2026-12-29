@@ -13,6 +13,7 @@ import httpx
 import pytest
 import uvicorn
 from conftest import DASH, WORKER
+from test_swarm_loop import FakeRunner, work
 
 from coordinator.config import Settings
 from coordinator.main import create_app
@@ -20,6 +21,8 @@ from dashboard import server
 
 PLAYWRIGHT = os.environ.get("TEST_BROWSER_PYTHON")
 pytestmark = pytest.mark.skipif(not PLAYWRIGHT, reason="needs a Python with Playwright in TEST_BROWSER_PYTHON")
+
+CODE = "### app/main.py\n```python\nprint('hello')\n```\n"
 
 
 @pytest.fixture(scope="module")
@@ -41,6 +44,16 @@ def walk(tmp_path_factory):
     http = httpx.Client(base_url=f"http://127.0.0.1:{port}", headers=DASH, trust_env=False)
     http.post("/nodes/register", json={"node_id": "pc", "roles": ["developer"]}, headers=WORKER)
     http.post("/nodes/pc/compute", json={"enabled": True})
+    http.patch("/nodes/pc/roles", json={"roles": ["developer", "tester"]}).raise_for_status()
+    http.post("/runs", json={"topic": "Finished work", "chain_reviews": False}).raise_for_status()
+    work(app, folder, runner=FakeRunner(CODE))
+    http.post("/runs", json={"topic": "Stopped work"}).raise_for_status()
+    work(app, folder, runner=FakeRunner(CODE))
+    work(app, folder, runner=FakeRunner("PROBLEMS:\n1. It greets nobody.\nVERDICT: BLOCK"))
+    for title in ("Second", "First"):
+        plan = f"/schematics/{http.post('/schematics', json={'title': f'{title} plan'}).json()['session_id']}/draft"
+        for version, goal in enumerate(("Goal one", f"{title} goal two")):
+            http.put(plan, json={"base_version": version, "draft": {"parts": [{"id": "api", "goal": goal}]}}).raise_for_status()
     planned = http.post("/runs", json={"topic": "Planned work", "auto_fan_out": False}).json()["run_id"]
     http.post(f"/runs/{planned}/loop-schema", json={"run_id": planned, "requires_approval": True, "sub_loops": [{"sub_loop_id": "api", "goal": "Add it"}]}).raise_for_status()
     steps = subprocess.Popen([PLAYWRIGHT, str(Path(__file__).with_name("browser_steps.py")), f"http://127.0.0.1:{dashboard.server_address[1]}/"],
@@ -69,6 +82,23 @@ def test_every_tab_opens_alone_and_nothing_fails_to_load(walk):
 def test_start_now_really_starts_a_run(walk):
     assert "Say what" in walk["empty"] and "Still reading" in walk["early"]
     assert [r["topic"] for r in walk["runs"]].count('Greeting <img src=x onerror="window.hit=1"> page') == 1
+
+
+def test_a_finished_run_hands_over_its_code_and_a_stopped_one_does_not(walk):
+    assert walk["zip"] == {"app/main.py": "print('hello')\n"} and not walk["finished"]["unblock"] and "Unblock" not in walk["finished"]["next"]
+    assert "press Unblock" in walk["stopped"]["next"] and "Download" not in walk["stopped"]["code"]
+
+
+def test_a_run_that_is_tapped_during_a_refresh_is_opened(walk):
+    assert walk["tapped"] == "Finished work"
+
+
+def test_a_plan_is_never_lost_without_a_question(walk):
+    plan = walk["plan"]
+    assert plan["goal"] == "First goal two" and "version 2" in plan["version"]
+    assert plan["after_poll"] == plan["after_no"] == plan["after_reload"] == "Typed by hand"
+    assert sum("unsaved changes" in q for q in walk["asked"]) >= 3, walk["asked"]
+    assert plan["brought_back"] == "Goal one" and plan["other"] == "Second goal two"
 
 
 def test_text_from_outside_is_shown_and_never_run(walk):

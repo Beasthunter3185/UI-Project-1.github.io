@@ -302,3 +302,98 @@ def test_a_check_of_the_project_itself_is_asked_for_only_if_the_pc_has_it(desk):
     assert desk.permits() == [] and "use project:test" in str(desk.last())
     desk.model(own)
     assert "separate Linux box" in " ".join(desk.permits()[0]["lines"])
+
+
+def one_change(desk):
+    """One change in the copy, waiting for the operator."""
+    desk.ask("Fix add")
+    desk.model(FIX)
+    desk.say("chat")
+    desk.pc()
+    desk.model("Done.")
+    return desk.spaces()[0]
+
+
+def test_keep_waits_for_the_assistant_and_for_the_pc(desk):
+    space = one_change(desk)
+    desk.ask("And now more")
+    assert "still at work" in desk.press("keep", 409, head_sha=space["head_sha"])["detail"]
+    desk.model("No more to do.")
+    desk.client.post("/nodes/pc/compute", json={"enabled": False}, headers=DASH)
+    assert "is off" in desk.press("keep", 409, head_sha=space["head_sha"])["detail"]
+    assert "a - b" in (desk.repo / "calc.py").read_text() and desk.spaces()[0]["status"] == "open"
+
+
+def test_changes_are_not_begun_again_on_another_pc(desk):
+    one_change(desk)
+    desk.client.post("/nodes/pc/compute", json={"enabled": False}, headers=DASH)
+    on(desk.client, "other", desk=2, repos=["demo"])
+    with desk.app.state.db.transaction() as conn, pytest.raises(workspaces.NothingThere, match="the changes are on pc, which is off"):
+        workspaces.find(conn, desk.app, desk.chat["chat_id"], "demo")
+
+
+def test_an_unknown_question_cannot_be_answered(desk):
+    assert desk.client.post("/assistant/permits/nothing/", json={"answer": "once"}, headers=DASH, follow_redirects=True).status_code == 404
+    assert desk.client.post("/assistant/permits/nothing", json={"answer": "once"}, headers=DASH).status_code == 404
+
+
+def test_stopping_one_chat_leaves_the_question_of_another_open(desk):
+    desk.ask("Fix add")
+    desk.model(FIX)
+    first, desk.chat = desk.chat, None
+    desk.ask("Fix it here too")
+    desk.model(FIX)
+    assert len(desk.permits()) == 2
+    second = desk.chat["chat_id"]
+    with desk.app.state.db.transaction() as conn:
+        mine = conn.execute("SELECT MAX(message_id) FROM assistant_messages WHERE chat_id = ?", (second,)).fetchone()[0]
+        permits.withdraw(conn, mine)
+        left = [r[0] for r in conn.execute("SELECT m.chat_id FROM assistant_permits p JOIN assistant_messages m USING (message_id) WHERE p.answer IS NULL")]
+    assert left == [first["chat_id"]]
+
+
+def test_keep_leaves_a_half_finished_merge_of_yours_alone(desk):
+    space = one_change(desk)
+    sh(desk.repo, "checkout", "-q", "-b", "mine")
+    (desk.repo / "mine.txt").write_text("mine")
+    sh(desk.repo, "add", "mine.txt")
+    sh(desk.repo, "commit", "-q", "-m", "mine")
+    sh(desk.repo, "checkout", "-q", "main")
+    sh(desk.repo, "merge", "--no-ff", "--no-commit", "mine")
+    before = sh(desk.repo, "rev-parse", "HEAD")
+    desk.press("keep", head_sha=space["head_sha"])
+    desk.pc()
+    now = desk.spaces()[0]
+    assert now["status"] == "open" and "middle of a merge" in now["reason"]
+    assert sh(desk.repo, "rev-parse", "HEAD") == before and sh(desk.repo, "rev-parse", "MERGE_HEAD") and (desk.repo / "mine.txt").exists()
+
+
+def test_keep_takes_only_the_commit_that_was_shown(desk):
+    space = one_change(desk)
+    before = sh(desk.repo, "rev-parse", "HEAD")
+    desk.press("keep", head_sha=space["head_sha"])
+    sh(desk.repo, "update-ref", f"refs/heads/{space['branch']}", before)  # Something moved it on the PC after the click.
+    desk.pc()
+    now = desk.spaces()[0]
+    assert now["status"] == "open" and "not those you saw" in now["reason"] and sh(desk.repo, "rev-parse", "HEAD") == before
+
+
+def test_two_chats_and_two_repos_have_copies_of_their_own(desk):
+    from coordinator import workspaces
+    space = one_change(desk)
+    repo_id = get(desk.client, "/repos")[0]["repo_id"]
+    with desk.app.state.db.transaction() as conn:
+        assert workspaces.current(conn, desk.chat["chat_id"], repo_id)["workspace_id"] == space["workspace_id"]
+        assert workspaces.current(conn, "another chat", repo_id) is None and workspaces.current(conn, desk.chat["chat_id"], "another repo") is None
+
+
+def test_a_yes_after_the_copy_was_closed_changes_nothing(desk):
+    desk.ask("Fix add")
+    desk.model(FIX)
+    work(desk.app)
+    question = desk.permits()[0]["permit_id"]
+    with desk.app.state.db.transaction() as conn:
+        conn.execute("UPDATE assistant_workspaces SET status = 'dropped'")
+        _, look = permits.answer(conn, question, "once")
+        assert look and "closed in the meantime" in str(look)
+        assert conn.execute("SELECT COUNT(*) FROM desk_jobs WHERE status = 'pending'").fetchone()[0] == 0

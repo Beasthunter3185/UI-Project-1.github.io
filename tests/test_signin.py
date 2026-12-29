@@ -195,3 +195,27 @@ assert(S.deviceName("Mozilla (iPhone; CPU)") === "iPhone" && S.deviceName("Windo
     asset = Path(server.__file__).with_name("signin.js")
     done = subprocess.run(["node", "-e", script, str(asset)], capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr
+
+
+def test_unknown_pages_and_odd_bodies_are_answered_and_open_nothing(site, me, key):
+    assert me.call("POST", "/signin/open-everything", {})[0] == 404
+    assert me.call("POST", "/signin/verify/options", [1])[0] == 422
+    assert me.call(*RISKY, {})[0] == 428
+
+
+def test_a_passkey_and_a_code_count_only_for_whom_and_what_they_are(site, me, key):
+    """Two people on one dashboard: neither can use or remove the other's passkey. A wrong code spends nothing."""
+    store, mine = site.store, site.store.of_user(ME)[0]["credential_id"]
+    store.add("theirs", "other@example.com", "Phone", b"k", 0)
+    assert store.find(mine, ME) and store.find("theirs", "other@example.com")
+    assert store.find("theirs", ME) is None and store.find(mine, "other@example.com") is None and store.find("unknown", ME) is None
+    assert not store.remove("theirs", ME) and len(store.of_user("other@example.com")) == 1
+    code = store.new_code()
+    assert not store.spend_code("WRONG-CODE1") and store.spend_code(code) and not store.spend_code(code)
+
+
+def test_a_copy_of_a_passkey_is_noticed_after_the_real_one_was_used(site, me, key):
+    for _ in range(3):
+        assert me.verify(key)[0] == 200
+    key.count -= 2  # The copy stayed behind while the real one went on counting.
+    assert me.verify(key)[0] == 403

@@ -166,3 +166,9 @@ eq(P.loadText({ gpu_total_mb: 20480, gpu_other_mb: 2048, cpu_percent: 0, waiting
     done = subprocess.run(["node", "-e", script, str(file)], capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr
     assert "innerHTML" not in file.read_text(encoding="utf-8")
+
+
+def test_a_token_is_not_accepted_for_a_second_pc(client):
+    """One token for two names would let a PC speak for another."""
+    token = pair(client)["Authorization"].removeprefix("Bearer ")
+    assert ask(client, "second", token)[1].status_code == 409
