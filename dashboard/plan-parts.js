@@ -117,6 +117,7 @@
     }));
     if (repo) for (const c of new Set([...ModelLists.checks(session.sources.filter((s) => !part.source || s.name === part.source).map((s) => s.repo_id)), ...part.checks])) checks.append(check(c, part.checks.includes(c), (on) => set("checks")(toggle(part.checks, c, on))));
     box.append(fields, wide, roles);
+    if (repo || part.fixes_bug) roles.append(check("Fixes a bug: a new test must show it first", !!part.fixes_bug, set("fixes_bug")));
     if (repo) box.append(el("small", "Checks to run. If no part picks any, the repo's own checks are used, or else your saved default checks."), checks,
       ...(part.checks.includes("pytest") ? [el("small", "pytest needs Python tests in the repo. Without any it fails, so take the tick away then.")] : []));
     box.append(PlanSources.partFacts(part, session, (role, choices) => {

@@ -31,7 +31,7 @@ _GIT_TOKEN = re.compile(r"gh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w+|glpat-[\w-]+
 # stand in for it. The mark shows pytest really finished: code under test that calls
 # os._exit(0) would otherwise look like a pass.
 _PYTEST = ("import os, sys, pytest; sys.path.insert(0, os.getcwd()); "
-           "code = int(pytest.main(['-q', '-p', 'no:cacheprovider'])); "
+           "code = int(pytest.main(['-q', '-p', 'no:cacheprovider', *sys.argv[2:]])); "
            "print('\\n' + sys.argv[1], code, flush=True); sys.exit(code)")
 
 
@@ -59,10 +59,10 @@ def _node() -> str:
     return found
 
 
-def commands(name: str, tracked: list[str], mark: str) -> list[list[str]]:
+def commands(name: str, tracked: list[str], mark: str, only: str | None = None) -> list[list[str]]:
     if name == "pytest":
         _python_module("pytest")
-        return [[sys.executable, "-P", "-c", _PYTEST, mark]]
+        return [[sys.executable, "-P", "-c", _PYTEST, mark, *([only] if only else [])]]
     if name == "ruff":
         _python_module("ruff")
         return [[sys.executable, "-P", "-m", "ruff", "check", "--no-cache", "."]]
@@ -84,22 +84,23 @@ def clean(text: str) -> str:
     return _GIT_TOKEN.sub("[redacted]", redact(text)).strip()[-OUTPUT_LIMIT:]
 
 
-async def run_check(spec: CheckSpec, tree: Worktree, head: str, own: str | None = None) -> CheckResult:
-    """own: the owner's setting for projects (projects.py)."""
-    from . import projects  # Lazy: it uses this module.
+async def run_check(spec: CheckSpec, tree: Worktree, head: str, own: str | None = None, only: str | None = None) -> CheckResult:
+    """own: the owner's setting for projects (projects.py). only: one test file to run alone (bug_test.py)."""
+    from . import projects, test_output  # Lazy: projects uses this module.
     if spec.name.startswith(PROJECT):
-        return await projects.run_check(own, spec.name, tree, head)
+        return await projects.run_check(own, spec.name, tree, head, only)
     seconds, code, output, mark = 0.0, None, "", secrets.token_hex(8)
 
     def result(status: str) -> CheckResult:
         return CheckResult(name=spec.name, status=status, exit_code=code,
-                           duration_seconds=round(seconds, 3), output=clean(output))
+                           duration_seconds=round(seconds, 3), output=clean(output),
+                           failing=test_output.failures(output) if status == "failed" and spec.name == "pytest" else None)
 
     if spec.name in RUNS_CODE and projects.is_apart(own, tree.main.name):
         output = "this repo's code runs only in the separate Linux box on this PC; use its project checks"
         return result("error")
     try:
-        todo = commands(spec.name, await asyncio.to_thread(tree.tracked), mark)
+        todo = commands(spec.name, await asyncio.to_thread(tree.tracked), mark, only)
     except CheckUnavailable as exc:
         output = str(exc)
         return result("error")

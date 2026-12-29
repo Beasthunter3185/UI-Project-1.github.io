@@ -262,10 +262,12 @@ class GateReport(LeaseProof):
     """What the stop_hook checks found on one commit."""
 
     head_sha: FullSha
-    results: list[CheckResult] = Field(min_length=1, max_length=4)
+    results: list[CheckResult] = Field(min_length=1, max_length=5)
     # Every path that differs from the base commit. Required if the task has a file scope.
     changed_files: list[Annotated[str, Field(max_length=500)]] | None = Field(
         default=None, max_length=1000)
+    # Check: every test that failed. Sent only for the fix of a bug (bug_proof.py); a missing check means nobody can tell.
+    failing: dict[str, Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=200)]] = Field(default_factory=dict, max_length=5)
 
 
 class ReplyRequest(LeaseProof):

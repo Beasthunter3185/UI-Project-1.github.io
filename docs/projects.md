@@ -16,6 +16,9 @@ passed. It understands the results of mocha, jest, vitest, node, pytest, cargo a
 **For mineflayer:** install `npm install --no-audit --no-fund`; checks `*lint = npm run lint` and
 `quick = npm run mocha_test -- --retries 3 -g "mineflayer_internal 1.21.6v"` (24 s in a cloud session). The suggested `npm test` runs all 28 Minecraft versions, with real servers.
 
+**One test file** (optional): the command that runs a single test file, with `{file}` where its path goes, such as `npx --no-install mocha --exit {file}`. It is needed for parts that fix a bug
+(`docs/bug-proof.md`). When you save, it is tried once on a small test file of the project; if that shows "cannot run", the command does not fit.
+
 ## Where it runs
 - **In the separate Linux box** (for code of strangers): a small Linux system inside Windows, called AgentBox, that sees none of your drives and cannot start Windows programs. The code runs there as a user
   without rights. The panel checks this before it accepts a project, and again before every check.

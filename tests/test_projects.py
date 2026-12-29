@@ -154,9 +154,9 @@ def test_names_of_checks():
 
 def test_only_names_leave_the_pc(repo, tmp_path):
     root, setting = tmp_path / "repos", json.dumps({"demo": project().model_dump(), "gone": project().model_dump()})
-    assert projects.public(setting, root) == {"demo": {"checks": [], "apart": False}}
+    assert projects.public(setting, root) == {"demo": {"checks": [], "apart": False, "one": False}}
     install(Place(root, "demo", project()))
-    assert projects.public(setting, root) == {"demo": {"checks": ["test"], "apart": False}} and projects.public(None, None) == {}
+    assert projects.public(setting, root) == {"demo": {"checks": ["test"], "apart": False, "one": False}} and projects.public(None, None) == {}
 
 
 def test_suggestions(tmp_path):
@@ -289,7 +289,9 @@ def test_what_the_pages_offer():
     assert js("dashboard/model-lists.js", f"[M.startChecks([{{}}], [], {fixed}), M.startChecks([], ['ruff'], {fixed})]") == [["pytest"], []]
     p = '{repo: "a", where: "apart", there: true, ready: true, install: ["npm ci"], keep: ["node_modules"], checks: {lint: {command: "npm run lint", tests: false, minutes: 5}}, tried: {lint: {status: "failed", seconds: 3}}}'
     assert js("worker_app/projects.js", f"M.lines({p})") == ["a: separate Linux box, installed", ["lint: npm run lint (fails, 3 s)"]]
-    assert js("worker_app/projects.js", f"M.form({p})") == {"install": "npm ci", "checks": "*lint = npm run lint", "keep": "node_modules", "minutes": 5}
+    assert js("worker_app/projects.js", f"M.form({p})") == {"install": "npm ci", "checks": "*lint = npm run lint", "keep": "node_modules", "one": "", "minutes": 5}
+    p = p.replace("tried: {", 'one: "mocha {file}", tried: {"one test file": {status: "error", seconds: 1}, ')
+    assert js("worker_app/projects.js", f"[M.lines({p})[1][1], M.form({p}).one]") == ["one test file: mocha {file} (cannot run, 1 s)", "mocha {file}"]
 
 
 # --- the panel's section ---
@@ -329,13 +331,18 @@ def test_the_panel_installs_tries_and_offers_a_project(repo, tmp_path):
     assert shown["ready"] and shown["tried"]["test"]["status"] == "passed" and shown["tried"]["lint"]["status"] == "failed"
     assert projects.public(json.dumps(store.choices.projects), tmp_path / "repos")["demo"]["checks"] == ["lint", "test"]
     assert panel.actions()["/projects/look"]({"repo": "demo"})["found"]["checks"]
+    panel.actions()["/projects/add"]({**FIELDS, "one": f'"{PY}" -m pytest -q {{file}}'})
+    tried = panel.state()["projects"][0]["tried"]["one test file"]  # Tried on a test file the project has. That one fails here.
+    assert tried["status"] == "failed", tried
+    assert tried["output"].startswith("tests/test_calc.py") and "test_add" in tried["output"]
+    assert projects.public(json.dumps(store.choices.projects), tmp_path / "repos")["demo"]["one"] is True
     panel.actions()["/projects/remove"]({"repo": "demo"})
-    assert store.choices.projects == {} and panel.state()["projects"] == [] and told_worker == [1, 1]
+    assert store.choices.projects == {} and panel.state()["projects"] == [] and told_worker == [1, 1, 1]
 
 
 @pytest.mark.parametrize("change, words", [({"repo": "../x"}, "Choose one of the repos"), ({"minutes": "long"}, "number from 1 to 60"), ({"minutes": "99"}, "Minutes"),
                                            ({"checks": "npm test"}, "name = command"), ({"checks": ""}, "one to four"), ({"checks": "a = b\na = c"}, "twice"),
-                                           ({"checks": "Big Name = x"}, "small letters"), ({"where": "x"}, "where it runs"), ({"keep": "../up"}, "plain names")])
+                                           ({"checks": "Big Name = x"}, "small letters"), ({"where": "x"}, "where it runs"), ({"one": "npx mocha"}, "with {file} where"), ({"keep": "../up"}, "plain names")])
 def test_the_panel_says_what_is_wrong(repo, tmp_path, change, words):
     panel, store, work, _ = section(tmp_path)
     with pytest.raises(ValueError, match=words):

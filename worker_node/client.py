@@ -90,9 +90,12 @@ class CoordinatorClient:
 
     async def gate(self, task_id: str, lease_id: str, head_sha: str,
                    results: list[CheckResult],
-                   changed_files: list[str] | None = None) -> GateOutcome:
+                   changed_files: list[str] | None = None,
+                   failing: dict[str, list[str]] | None = None) -> GateOutcome:
         # Sent only for a scoped task, which an older coordinator never hands out.
         extra = {} if changed_files is None else {"changed_files": changed_files}
+        if failing:  # Only for the fix of a bug, which an older coordinator does not know either.
+            extra["failing"] = failing
         body = GateReport(node_id=self.node_id, lease_id=lease_id, head_sha=head_sha,
                           results=results, **extra)
         return await self._post(f"/tasks/{task_id}/gate", body, GateOutcome)

@@ -61,6 +61,28 @@ def _python(repo: Path, names: set[str], apart: bool) -> tuple[list[str], dict[s
     return install, {"test": f"{own} -m pytest -q"}, []
 
 
+def _one(repo: Path, names: set[str], apart: bool) -> str:
+    """How one test file is run alone, if the project's test program is one that is known."""
+    if "package.json" in names:
+        package = _json(_read(repo, "package.json"))
+        said = " ".join(str(v) for v in (package.get("scripts") or {}).values())
+        has = {**(package.get("devDependencies") or {}), **(package.get("dependencies") or {})}
+        for tool, command in (("vitest", "vitest run {file}"), ("jest", "jest {file}"), ("mocha", "mocha --exit {file}")):
+            if tool in has:
+                return "npx --no-install " + command
+        return "node --test {file}" if "node --test" in said else ""
+    if names & {"Cargo.toml", "go.mod"}:
+        return ""  # They run packages, not files.
+    return (".venv/bin/python" if apart else ".venv/Scripts/python") + " -m pytest -q {file}"
+
+
+def some_test(repo: Path, head: str) -> str | None:
+    """A small test file of the project, to try that command on."""
+    found = [(len(f.data), f.path) for f in project_files.read(repo, head)
+             if f.kind == "file" and test_list.is_test(f.path) and re.fullmatch(r"[\w./-]+", f.path) and test_list.names(f.path, f.data.decode("utf-8", errors="replace"))]
+    return min(found)[1] if found else None
+
+
 def suggest(repo: Path, apart: bool = True) -> dict:
     """{install, checks, keep, notes, pipeline}. checks: name to command; a * marks one that runs no tests."""
     if commit_of(repo, "HEAD") is None:
@@ -83,4 +105,4 @@ def suggest(repo: Path, apart: bool = True) -> dict:
     pipeline = []
     for path in [f for f in files if re.fullmatch(r"\.github/workflows/[^/]+\.ya?ml", f)][:6]:
         pipeline += [line for line in _RUN.findall(_read(repo, path)) if line not in pipeline]
-    return {"install": install, "checks": checks, "keep": keep, "notes": notes, "pipeline": pipeline[:MOST_LINES]}
+    return {"install": install, "checks": checks, "one": _one(repo, names, apart) if checks else "", "keep": keep, "notes": notes, "pipeline": pipeline[:MOST_LINES]}

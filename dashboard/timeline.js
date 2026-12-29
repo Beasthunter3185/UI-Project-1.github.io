@@ -149,7 +149,8 @@ function partBox(run, part, alone) {
   const box = fold(`${run}:${part.id}`, "part", alone || part.state !== "done");
   box.style.marginLeft = `${Math.min(part.depth, 4) * 16}px`;
   const head = el("summary");
-  head.append(el("b", part.id === "main" ? "Whole task" : part.id), el("span", part.state, part.state === "blocked" ? "failed" : "muted"),
+  const step = (part.tasks.find((t) => t.bug_step) || {}).bug_step;
+  head.append(el("b", (part.id === "main" ? "Whole task" : part.id) + (step === "test" ? " (a test that shows the bug)" : step === "fix" ? " (the fix)" : "")), el("span", part.state, part.state === "blocked" ? "failed" : "muted"),
     el("span", last === 1 ? "1 attempt" : `${last} attempts`, "muted"));
   box.append(head, ...mine.filter((e) => e.cycle === last).map((e) => entryCard(e)));
   if (last > 1) {

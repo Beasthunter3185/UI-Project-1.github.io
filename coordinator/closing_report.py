@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from . import baseline, combine, db, handoff_notes, leases, overrides
+from . import baseline, bug_proof, combine, db, gates, handoff_notes, leases, overrides
 from .models import TaskStatus, Verdict
 from .run_story import _line
 
@@ -32,7 +32,7 @@ def final_work(conn, run_id: str) -> list:
     """The developer tasks whose result stands: the combination if there is one, else every part."""
     done = [leases.to_task(r) for r in db.task_rows_for_run(conn, run_id)
             if r["role"] in (None, "developer") and r["status"] == TaskStatus.DONE]
-    done = [t for t in done if not t.payload.get("review")]
+    done = [t for t in done if not t.payload.get("review") and t.bug_step != bug_proof.TEST]  # The fix contains its test.
     return [t for t in done if combine.is_combined(t)] or done
 
 
@@ -50,9 +50,14 @@ def _files(answer: str) -> list[str]:
     return out
 
 
+def _proofs(conn, run_id: str) -> list:
+    return [leases.to_task(r) for r in db.task_rows_for_run(conn, run_id) if r["bug_step"] == bug_proof.TEST]
+
+
 def _changed(conn, root: Path, run, work: list) -> list[str]:
     lines = []
-    for task in work:
+    # A fix starts from its test's commit, so that file is not in its own diff. The combination's diff has all of it.
+    for task in work if any(combine.is_combined(t) for t in work) else [*_proofs(conn, run["run_id"]), *work]:
         answer = handoff_notes._answer(conn, root, run["run_id"], task.task_id) or ""
         if run["repo_id"]:
             files = _files(answer)
@@ -86,10 +91,10 @@ def _before(conn, work: list) -> tuple[list[str], list[str]]:
 
 def _checks(conn, work: list) -> list[str]:
     lines = [f"Failed before this run, passes now: {what}. Nothing is left to fix there." for what in _before(conn, work)[0]]
-    for task in work:
+    for task in [*(_proofs(conn, work[0].run_id) if work else []), *work]:
         for g in conn.execute("SELECT * FROM gate_results WHERE task_id = ? AND attempt = ? ORDER BY gate_id",
                               (task.task_id, task.attempt)):
-            lines.append(f"{g['check_name']} {g['status']} in {g['duration_seconds']:.0f} s on {g['node_id']}, commit {g['head_sha'][:12]}")
+            lines.append(f"{g['check_name']} {gates.words(g)} in {g['duration_seconds']:.0f} s on {g['node_id']}, commit {g['head_sha'][:12]}")
     return lines
 
 
@@ -125,7 +130,7 @@ def write(conn, root: Path, run_id: str) -> Report | None:
     untested = ["Nobody started the program and used it. Try the thing you asked for yourself."]
     if not checks:
         untested.append("No automatic check ran." if run["repo_id"] is None else "No check result is on record.")
-    untested += [f"Failed before this run and not checked again since: {what}." for what in _before(conn, work)[1]]
+    untested += [f"Failed before this run and has not passed since: {what}." for what in _before(conn, work)[1]]
     if not reviews:
         untested.append("No model reviewed the work.")
     if overruled:

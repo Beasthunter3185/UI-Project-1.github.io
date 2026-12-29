@@ -4,6 +4,7 @@ Version 0: the original tables. Version 2 added runs and artifacts (both report
 user_version 0 or 2). Version 8 added checkpoints, action_items and providers.free_only.
 Version 29 adds assistant_messages.planning.
 Version 28 adds the assistant's jobs for a PC and its workspaces (schema_desk.sql, new tables only) and assistant_messages.spoken, steps and todo.
+Version 30 adds tasks.bug_step and gate_results.known (bug_proof.py).
 Version 27 adds the assistant tables (schema_assistant.sql), repo_looks, repo_listings.rules and runs.fix_of.
 Version 26 adds provider_hours, the daily limits of providers and tasks.tried.
 Version 25 adds model_checks (schema_checks.sql, new table only).
@@ -36,7 +37,7 @@ ENROLL_PATH = Path(__file__).with_name("schema_enroll.sql")
 CHECKS_PATH = Path(__file__).with_name("schema_checks.sql")
 ASSISTANT_PATH = Path(__file__).with_name("schema_assistant.sql")
 DESK_PATH = Path(__file__).with_name("schema_desk.sql")
-SCHEMA_VERSION = 29
+SCHEMA_VERSION = 30
 
 RENAMED_COLUMNS = {"runs": {"slug": "topic_slug", "path": "run_dir"}}
 ADDED_COLUMNS = {
@@ -66,7 +67,8 @@ ADDED_COLUMNS = {
               "repo_id": "TEXT REFERENCES repos(repo_id)", "worktree_path": "TEXT",
               "work_branch": "TEXT", "base_sha": "TEXT", "allowed_files": "TEXT",
               "dropped_by": "TEXT", "drops": "INTEGER NOT NULL DEFAULT 0", "no_worker_since": "REAL",
-              "tried": "TEXT"},
+              "tried": "TEXT", "bug_step": "TEXT"},
+    "gate_results": {"known": "INTEGER NOT NULL DEFAULT 0"},
     "token_usage": {"prompt_seconds": "REAL"},
     "assistant_messages": {"spoken": "INTEGER NOT NULL DEFAULT 0", "steps": "INTEGER NOT NULL DEFAULT 0", "todo": "TEXT NOT NULL DEFAULT '[]'",
                            "planning": "TEXT NOT NULL DEFAULT '{}'"},

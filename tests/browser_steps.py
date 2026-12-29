@@ -93,6 +93,25 @@ def plans(page) -> None:
     page.click("#planBack")
 
 
+def bug(page) -> None:
+    """The tick that asks for a test first is saved with the part, and the card says what it means."""
+    tick = page.locator("#planDraft label", has_text="Fixes a bug").locator("input")
+    page.click("#planList >> text=Bug plan")
+    page.wait_for_selector("#planDraft >> text=Fixes a bug")
+    before = tick.is_checked()
+    tick.check()
+    page.click("#p-build button >> text=Save changes")
+    page.wait_for_function("document.querySelector('#planVersion').innerText.includes('version 2')")
+    found["bug"] = [before, tick.is_checked()]
+    page.click("summary >> text=Versions")
+    page.click("[aria-label='Look at version 2']")
+    page.wait_for_selector("#p-build .card >> text=in two steps")
+    found["bug_card"] = page.inner_text("#p-build")
+    if os.environ.get("SHOT"):
+        page.screenshot(path=os.environ["SHOT"], full_page=True)
+    page.click("#planBack")
+
+
 def main(address: str) -> None:
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("AGENT_BROWSER_PROGRAM") or None)
@@ -126,6 +145,7 @@ def main(address: str) -> None:
 
         runs(page)
         plans(page)
+        bug(page)
         page.click("#t-alerts")
         page.click("#needs >> text=Approve >> nth=-1")
         page.wait_for_function("!document.querySelector('#needs').innerText.includes('Approve or reject')")

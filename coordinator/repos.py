@@ -8,7 +8,7 @@ import json
 import time
 import uuid
 
-from . import combine, db, project_checks, tools
+from . import bug_proof, combine, db, project_checks, tools
 from .app_config import allowed_checks as config_checks
 from .errors import LeaseError, NotFound
 from .gate_models import PROJECT, Repo, RepoAssignment, RepoCreate, RepoUpdate, StopHookPolicy
@@ -25,7 +25,7 @@ CLAIMABLE = ("(t.repo_id IS NULL OR EXISTS (SELECT 1 FROM repos rp JOIN json_eac
              "ON have.value = rp.root_path COLLATE BINARY JOIN nodes n ON n.node_id = ? "
              "WHERE rp.repo_id = t.repo_id AND IFNULL(r.repo_node_id, n.node_id) = ? "
              "AND (t.run_id IS NOT NULL OR json_extract(n.hardware, '$.repo_listing') = 1) "
-             f"AND {combine.CAN_MERGE} AND {CAN_LOOK} AND {project_checks.CAN_CHECK}))")
+             f"AND {combine.CAN_MERGE} AND {bug_proof.CAN_PROVE} AND {CAN_LOOK} AND {project_checks.CAN_CHECK}))")
 
 
 def row(conn, repo_id: str):
@@ -165,7 +165,8 @@ def assignment(conn, task) -> RepoAssignment | None:
         worktree_path=task.worktree_path,
         policy=StopHookPolicy(**json.loads(run["stop_hook_policy"])),
         allowed_files=task.allowed_files, merges=combine.merges(conn, task),
-        combine=combine.is_combined(task), tools=tools.for_run(run, repo))
+        combine=combine.is_combined(task), bug=bug_proof.step(conn, task), known=bug_proof.known(conn, task),
+        repeat=bug_proof.forgives(conn, task) or task.bug_step is not None, tools=tools.for_run(run, repo))
 
 
 def record_base(conn, task, branch: str, base_sha: str) -> None:

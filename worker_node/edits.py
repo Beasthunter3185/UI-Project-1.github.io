@@ -4,6 +4,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from coordinator.loop_schema import is_test
+
 from .paths import UnsafePath, inside
 
 MAX_FILES, MAX_CHARS = 40, 400_000
@@ -53,12 +55,6 @@ def parse(answer: str) -> Edits:
     if len(edits.write) + len(edits.delete) > MAX_FILES or sum(map(len, edits.write.values())) > MAX_CHARS:
         raise EditRejected(f"too much at once: at most {MAX_FILES} files and {MAX_CHARS} characters")
     return edits
-
-
-def is_test(path: str) -> bool:
-    p = PurePosixPath(path.lower())
-    return (bool({"tests", "test", "__tests__"} & set(p.parts[:-1])) or p.name.startswith("test_")
-            or bool(re.search(r"(_test\.py|\.(test|spec)\.\w+)$", p.name)))
 
 
 def apply(root: Path, edits: Edits, base_files: list[str], shown: set[str],

@@ -132,6 +132,7 @@ class Task(Routing):
     work_branch: str | None = None
     base_sha: str | None = None
     allowed_files: StoredFiles = None  # None: no limit (file_scope.py).
+    bug_step: Literal["test", "fix"] | None = None  # Half of a bug fix (bug_proof.py).
     # tasks.lease_id is deliberately absent: it is part of the holder's upload proof.
 
 

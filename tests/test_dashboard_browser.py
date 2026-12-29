@@ -54,6 +54,9 @@ def walk(tmp_path_factory):
         plan = f"/schematics/{http.post('/schematics', json={'title': f'{title} plan'}).json()['session_id']}/draft"
         for version, goal in enumerate(("Goal one", f"{title} goal two")):
             http.put(plan, json={"base_version": version, "draft": {"parts": [{"id": "api", "goal": goal}]}}).raise_for_status()
+    repo = http.post("/repos", json={"name": "demo", "root_path": "demo"}).json()["repo_id"]
+    plan = f"/schematics/{http.post('/schematics', json={'title': 'Bug plan', 'repo_id': repo}).json()['session_id']}"
+    http.put(plan + "/draft", json={"base_version": 0, "draft": {"parts": [{"id": "login", "goal": "It logs out at once", "checks": ["pytest"]}]}}).raise_for_status()
     planned = http.post("/runs", json={"topic": "Planned work", "auto_fan_out": False}).json()["run_id"]
     http.post(f"/runs/{planned}/loop-schema", json={"run_id": planned, "requires_approval": True, "sub_loops": [{"sub_loop_id": "api", "goal": "Add it"}]}).raise_for_status()
     steps = subprocess.Popen([PLAYWRIGHT, str(Path(__file__).with_name("browser_steps.py")), f"http://127.0.0.1:{dashboard.server_address[1]}/"],
@@ -99,6 +102,10 @@ def test_a_plan_is_never_lost_without_a_question(walk):
     assert plan["after_poll"] == plan["after_no"] == plan["after_reload"] == "Typed by hand"
     assert sum("unsaved changes" in q for q in walk["asked"]) >= 3, walk["asked"]
     assert plan["brought_back"] == "Goal one" and plan["other"] == "Second goal two"
+
+
+def test_a_part_can_be_marked_as_fixing_a_bug(walk):
+    assert walk["bug"] == [False, True] and "a new test is written that must fail on the code as it is" in walk["bug_card"]
 
 
 def test_text_from_outside_is_shown_and_never_run(walk):

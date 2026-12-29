@@ -157,7 +157,7 @@ def test_v23_database_keeps_its_plans(tmp_path):
     for _ in range(2):
         store = db.Database(path)
     with store.transaction() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 29
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 30
         after = [[tuple(r) for r in conn.execute(f"SELECT * FROM {t}")] for t in ("schematic_sessions", "schematic_drafts")]
     assert after == [[(*before[0][0], None)], before[1]]
 

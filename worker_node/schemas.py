@@ -57,6 +57,7 @@ class HardwareProfile(BaseModel):
     repo_listing: bool = True  # Tells the coordinator that this version can list file names.
     repo_merge: bool = True  # And that it can merge finished parts (merging.py).
     repo_look: bool = True  # And look into a repo for a planning model (planning_looks.py).
+    bug_proof: bool = True  # And show a bug with a test before it is fixed (bug_test.py).
     desk: int = 2  # What it can do for the assistant: 1 looks (desk.py), 2 also changes files in a copy (workspace.py).
     apps: list[str] = Field(default_factory=list)  # Repo folders whose app the assistant may start (apps.py), never the command.
     projects: dict[str, dict] = Field(default_factory=dict)  # Repo folder: names of its own checks, and whether it runs apart (projects.py).

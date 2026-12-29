@@ -10,7 +10,7 @@ counts against runs.max_retries, and re-queues the stale reviews. The run is onl
 
 import json
 
-from . import baseline, db, fanout, leases, providers, routing, runtime_keys
+from . import baseline, bug_proof, db, fanout, leases, providers, routing, runtime_keys
 from .models import Task, TaskStatus, Verdict
 
 ORDER = ("developer", "tester", "contrarian")
@@ -62,10 +62,10 @@ def next_role(task: Task) -> str | None:
     return next((r for r in ORDER[ORDER.index(task.role) + 1:] if r in wanted), None)
 
 
-def _repo_facts(conn, run) -> str:
+def _repo_facts(conn, run, step: str | None = None) -> str:
     """What a reviewer of repo work cannot see in the diff. Without it, reviewers demanded changes to existing
     tests, which the worker refuses, and took a test that was already mended for a failing one."""
-    if run["repo_id"] is None:
+    if run["repo_id"] is None or step == bug_proof.TEST:  # The first step of a bug fix says all of it itself.
         return ""
     known = (baseline.read(conn, run["run_id"]) or {}).get("checks", [])
     before = "; ".join(f"{c['name']} {'passed' if c['status'] == 'passed' else 'did not pass'}"
@@ -73,7 +73,9 @@ def _repo_facts(conn, run) -> str:
     return ("\n\nFacts about this work, from the system:\n- The automatic checks listed with the work ran on the whole repo after the "
             "change. \"pytest: passed\" means that every test passes now, also those the diff does not show.\n"
             "- The developer is not allowed to change existing tests or check settings. Never ask for that, and never call a "
-            "test failing that the checks passed." + (f"\n- Before this run started: {before}." if before else ""))
+            "test failing that the checks passed."
+            + ("\n- The test that shows the bug was written and reviewed before this fix. It failed on the old code and passes now "
+               "(bug-fixed), and the developer could not change it." if step == bug_proof.FIX else "") + (f"\n- Before this run started: {before}." if before else ""))
 
 
 def on_done(conn, task: Task, accepted: bool = False) -> None:
@@ -95,7 +97,8 @@ def on_done(conn, task: Task, accepted: bool = False) -> None:
     run = db.run_row(conn, task.run_id)
     # The payload points at the output (task id and file name); it never copies it.
     request = task.payload.get("goal") or run["topic"]  # A sub-loop is judged on its own goal.
-    payload = {"prompt": _TASK[follow] + request + fanout.brief_of(conn, task) + _repo_facts(conn, run), "review": True,
+    ask = bug_proof.review_request(run["topic"], request) if task.bug_step == bug_proof.TEST else _TASK[follow] + request
+    payload = {"prompt": ask + fanout.brief_of(conn, task) + _repo_facts(conn, run, leases.get_task(conn, parent_id).bug_step), "review": True,
                "reviews": {"task_id": parent_id, "artifact": f"{parent_id}.json"},
                **{k: task.payload[k] for k in CARRIED if k in task.payload}}
     if follow == "contrarian":

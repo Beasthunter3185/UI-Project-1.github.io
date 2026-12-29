@@ -72,6 +72,11 @@ class Worktree:
             return [p for p in git(self.path, "diff", "--cached", "--name-only", "--no-renames",
                                    "-z", self.base_sha).split("\0") if p]
 
+    def changed(self, before: str, after: str) -> list[str]:
+        """Files that differ between two commits and are there in the later one."""
+        with self._lock:
+            return [p for p in git(self.path, "diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", before, after).split("\0") if p]
+
     def commit(self, message: str) -> str | None:
         """Commit everything. None if the branch still equals its base."""
         with self._lock:

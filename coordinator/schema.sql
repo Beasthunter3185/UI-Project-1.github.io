@@ -88,7 +88,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     dropped_by     TEXT,                        -- worker that vanished with it, until claimed (reassign.py)
     drops          INTEGER NOT NULL DEFAULT 0,  -- times its worker restarted while holding it
     no_worker_since REAL,                        -- since when no PC could take it
-    tried          TEXT                         -- JSON: list entries used up in this attempt (hierarchy.py)
+    tried          TEXT,                        -- JSON: list entries used up in this attempt (hierarchy.py)
+    bug_step       TEXT                         -- 'test' or 'fix': half of a bug fix (bug_proof.py)
 );
 
 -- The authority on whether a lease is live; tasks.lease_id mirrors it.

@@ -20,6 +20,8 @@ _LAST = re.compile(r"^=*\s*(\d+ (?:failed|passed|error)[^=\n]*?)\s*=*$", re.M)
 
 def names(result: CheckResult) -> list[str]:
     """Test ids such as tests/test_checkout.py::test_total, from pytest's short summary."""
+    if result.failing is not None:
+        return [name[:200] for name in result.failing][:30]
     if result.name != "pytest":
         return []
     found = []
@@ -46,7 +48,7 @@ async def report(work: RepoTask, client, job) -> None:
     try:
         if not work.repo.policy.checks or not await work.at_base():
             return
-        results = await work.verify(work.tree.base_sha)
+        results = await work.verify_base()
         subject, when = await work.describe_base()
         await client.report_baseline(job.task_id, job.lease_id, BaselineReport(
             node_id=client.node_id, lease_id=job.lease_id, base_sha=work.tree.base_sha,

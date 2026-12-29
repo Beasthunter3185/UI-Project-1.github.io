@@ -8,22 +8,22 @@
       Object.entries(p.checks).map(([name, c]) => {
         const t = p.tried[name];
         return `${name}: ${c.command}` + (t ? ` (${WORDS[t.status]}, ${t.seconds} s)` : "");
-      })];
+      }).concat(p.one ? [`one test file: ${p.one}` + (p.tried["one test file"] ? ` (${WORDS[p.tried["one test file"].status]}, ${p.tried["one test file"].seconds} s)` : "")] : [])];
   }
   // What "Suggest commands" puts in the fields.
   function fields(f) {
-    return { install: f.install.join("\n"), checks: Object.entries(f.checks).map(([n, c]) => `${n} = ${c}`).join("\n"), keep: f.keep.join(" "),
+    return { install: f.install.join("\n"), checks: Object.entries(f.checks).map(([n, c]) => `${n} = ${c}`).join("\n"), keep: f.keep.join(" "), one: f.one || "",
       note: [...f.notes, ...(f.pipeline.length ? ["The project's own pipeline on GitHub runs: " + f.pipeline.join("; ") + "."] : []), "Read the commands before you save them."].join(" ") };
   }
   function form(p) {
     return { install: p.install.join("\n"), checks: Object.entries(p.checks).map(([n, c]) => `${c.tests ? "" : "*"}${n} = ${c.command}`).join("\n"),
-      keep: p.keep.join(" "), minutes: Math.max(...Object.values(p.checks).map((c) => c.minutes)) };
+      keep: p.keep.join(" "), one: p.one || "", minutes: Math.max(...Object.values(p.checks).map((c) => c.minutes)) };
   }
   if (typeof module !== "undefined" && module.exports) { module.exports = { lines, fields, form }; return; }
 
   const $ = (id) => document.getElementById(id), { act } = window.Panel;
   let last = "";
-  const put = (v) => { $("projectInstall").value = v.install; $("projectChecks").value = v.checks; $("projectKeep").value = v.keep; if (v.minutes) $("projectMinutes").value = v.minutes; };
+  const put = (v) => { $("projectInstall").value = v.install; $("projectChecks").value = v.checks; $("projectKeep").value = v.keep; $("projectOne").value = v.one; if (v.minutes) $("projectMinutes").value = v.minutes; };
   function button(text, action) { const b = document.createElement("button"); b.textContent = text; b.onclick = () => action(b); return b; }
 
   window.Panel.drawProjects = (s, work) => {
@@ -42,7 +42,7 @@
       const item = document.createElement("div"), [head, checks] = lines(p), title = document.createElement("strong"), row = document.createElement("div");
       title.textContent = head; item.append(title);
       for (const [i, text] of checks.entries()) {
-        const line = document.createElement("div"), t = p.tried[Object.keys(p.checks)[i]];
+        const line = document.createElement("div"), t = p.tried[Object.keys(p.checks)[i] || "one test file"];
         line.textContent = text; item.append(line);
         if (t && t.status !== "passed") {
           const more = document.createElement("details"), name = document.createElement("summary"), pre = document.createElement("pre");
@@ -63,6 +63,6 @@
     if (reply) { const f = fields(reply.found); put(f); $("projectFound").textContent = f.note; }
   };
   $("projectSave").onclick = () => act($("projectSave"), "/projects/add", { repo: $("projectRepo").value, where: $("projectWhere").value,
-    install: $("projectInstall").value, checks: $("projectChecks").value, keep: $("projectKeep").value, minutes: $("projectMinutes").value });
+    install: $("projectInstall").value, checks: $("projectChecks").value, keep: $("projectKeep").value, one: $("projectOne").value, minutes: $("projectMinutes").value });
   $("boxSetup").onclick = () => act($("boxSetup"), "/projects/box", {});
 })();

@@ -19,11 +19,11 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from coordinator.gate_models import PROJECT, CheckResult
 
-from . import box, project_files, proc
+from . import box, project_files, proc, test_output
 from .checks import CheckUnavailable, clean, environment
 from .gitops import commit_of
 from .paths import repo_folders
@@ -35,6 +35,12 @@ Name = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,23}$")]
 _COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 # What mocha, pytest, jest, vitest, cargo, node and go print when tests passed.
 _COUNTS = [re.compile(p, re.M) for p in (r"(\d+) (?:passing|passed)\b", r"^\S?\s*pass (\d+)$", r"^ok\s+\S+\s+[\d.(]")]
+
+
+def _names_a_file(command: str) -> str:
+    if "{file}" not in command:
+        raise ValueError("write {file} where the test file's path goes")
+    return command
 
 
 class _Strict(BaseModel):
@@ -52,6 +58,8 @@ class Project(_Strict):
     install: list[Command] = Field(default_factory=list, max_length=6)
     keep: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9._-]{1,60}$")]] = Field(default_factory=lambda: ["node_modules", ".venv"], max_length=10)
     checks: dict[Name, OwnCheck] = Field(min_length=1, max_length=4)
+    # Runs one test file alone; {file} stands for its path. Needed to show a bug with a new test (bug_test.py).
+    one: Annotated[Command, AfterValidator(_names_a_file)] | None = None
 
 
 def parse(text: str | None) -> dict[str, Project]:
@@ -156,13 +164,19 @@ class Place:
         elif self.folder.is_dir():
             project_files.empty(self.folder, [])
 
-    async def check(self, name: str, head: str, tail: bytearray | None = None) -> CheckResult:
+    async def check(self, name: str, head: str, tail: bytearray | None = None, only: str | None = None) -> CheckResult:
+        """only: one test file, run alone with the owner's command for that. Its name was checked in bug_test.spec_for."""
         own, code, seconds, output = self.project.checks.get(name), None, 0.0, ""
 
         def result(status: str) -> CheckResult:
-            return CheckResult(name=PROJECT + name, status=status, exit_code=code, duration_seconds=round(seconds, 3), output=clean(output))
+            return CheckResult(name=PROJECT + name, status=status, exit_code=code, duration_seconds=round(seconds, 3), output=clean(output),
+                               failing=test_output.failures(output) if status == "failed" else None)
 
         try:
+            if only:
+                if not self.project.one:
+                    raise CheckUnavailable("this PC has no command that runs one test file of this project")
+                own = OwnCheck(command=self.project.one.replace("{file}", only))
             if own is None:
                 raise CheckUnavailable(f"this PC has no check named {name} for this project")
             if not self.ready:
@@ -223,12 +237,12 @@ def argv(command: str, folder: Path) -> list[str]:
     return [program, *parts[1:]]
 
 
-async def run_check(setting: str | None, name: str, tree, head: str) -> CheckResult:
+async def run_check(setting: str | None, name: str, tree, head: str, only: str | None = None) -> CheckResult:
     """For checks.run_check: a check named project:<name>."""
     project, own = parse(setting).get(tree.main.name), name.removeprefix(PROJECT)
     if project is None:
         return CheckResult(name=name, status="error", duration_seconds=0, output="this PC's owner has not set up this project (Agent Worker, step 10)")
-    return await Place(tree.main.parent, tree.main.name, project).check(own, head)
+    return await Place(tree.main.parent, tree.main.name, project).check(own, head, only=only)
 
 
 def is_apart(setting: str | None, repo: str) -> bool:
@@ -240,5 +254,5 @@ def is_apart(setting: str | None, repo: str) -> bool:
 def public(setting: str | None, repos_root: Path | None) -> dict[str, dict]:
     """What the coordinator learns: names of checks, never a command."""
     there = set(repo_folders(repos_root))
-    return {repo: {"checks": list(p.checks) if Place(repos_root, repo, p).ready else [], "apart": p.where == "apart"}
+    return {repo: {"checks": list(p.checks) if Place(repos_root, repo, p).ready else [], "apart": p.where == "apart", "one": p.one is not None}
             for repo, p in parse(setting).items() if repo in there}

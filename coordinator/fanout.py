@@ -12,8 +12,8 @@ creates nothing and does not BLOCK the run: a revised schema may be submitted.
 import json
 import time
 
-from . import actions, combine, db, hierarchy, leases, plan_view, scope_overlap
-from .loop_schema import LoopSchema, Trigger
+from . import actions, bug_proof, combine, db, hierarchy, leases, plan_view, scope_overlap
+from .loop_schema import LoopSchema, Trigger, owner, proof_id
 from .role_models import dump
 
 KEY = "loop_schema"
@@ -68,9 +68,11 @@ def brief_text(brief: dict | None) -> str:
 def brief_of(conn, task) -> str:
     """The brief of the sub-loop a task belongs to, for its reviewers."""
     held = stored(conn, task.run_id) or {}
-    wanted = task.payload.get("sub_loop_id")
-    return next((brief_text(s.get("brief")) for s in held.get("schema", {}).get("sub_loops", [])
-                 if wanted and s["sub_loop_id"] == wanted), "")
+    sub = owner(held.get("schema", {}).get("sub_loops", []), task.payload.get("sub_loop_id")) or {}
+    brief = sub.get("brief")
+    if brief and task.bug_step == bug_proof.TEST:
+        brief = {**brief, "files": []}  # They are where the fix goes, not the test.
+    return brief_text(brief)
 
 
 def task_spec(topic: str, sub) -> dict:
@@ -89,12 +91,19 @@ def _fan_out(conn, run, spec: dict, schema: LoopSchema, master_key: str | None) 
                    "chain_roles": list(sub.roles)}
         if sub.depends_on:
             payload["depends_on"] = list(sub.depends_on)
+        step = None
+        if bug_proof.wanted(run, sub):  # Its test comes first, and takes over what the part waits for.
+            waits = {k: payload[k] for k in ("depends_on",) if k in payload}
+            leases.create_task(conn, f"{proof_id(sub.sub_loop_id)}: a test that shows the bug ({sub.goal})"[:200],
+                               {**base, **bug_proof.test_payload(run["topic"], sub), **waits}, run_id=run["run_id"],
+                               role="developer", master_key=master_key, bug_step=bug_proof.TEST)
+            payload["depends_on"], step = [proof_id(sub.sub_loop_id)], bug_proof.FIX
         # In a repo the part's file list is a hard limit; without one it is only advice.
         files = list(sub.brief.files) if run["repo_id"] and sub.brief else None
         # The developer's model list decides, else the run's provider.
         leases.create_task(conn, task["topic"], payload,
                            run_id=run["run_id"], role="developer", master_key=master_key,
-                           allowed_files=files)
+                           allowed_files=files, bug_step=step)
     if spec[KEY].get(combine.KEY):  # Made now, so the run cannot be completed without it.
         payload, files = combine.spec(run["topic"], schema)
         leases.create_task(conn, f"{combine.PART}: put {len(schema.sub_loops)} parts together", {**base, **payload},
@@ -117,6 +126,7 @@ def submit(conn, run_id: str, schema: LoopSchema, master_key: str | None) -> str
     clash = scope_overlap.conflict(schema.sub_loops) if run["repo_id"] else None
     if clash:
         raise leases.LeaseError(clash)
+    bug_proof.require(conn, run, schema)
     for sub in schema.sub_loops:
         hierarchy.validate(conn, dump(sub.role_models), hierarchy.repo_of(conn, run))
     spec = _spec(run)

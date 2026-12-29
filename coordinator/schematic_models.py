@@ -34,11 +34,12 @@ class Part(_Strict):
     roles: list[Literal["developer", "tester", "contrarian"]] = Field(
         default_factory=lambda: ["developer", "tester", "contrarian"], min_length=1, max_length=3)
     role_models: RunModels = Field(default_factory=dict)  # Set by the operator only.
+    fixes_bug: bool = False  # A new test must show the bug first (bug_proof.py).
 
     def sub_loop(self) -> SubLoop:
         brief = Brief(files=self.files, invariants=self.invariants, risks=self.risks)
         return SubLoop(sub_loop_id=self.id, goal=self.goal, roles=self.roles,
-                       depends_on=self.depends_on, role_models=self.role_models,
+                       depends_on=self.depends_on, fixes_bug=self.fixes_bug, role_models=self.role_models,
                        brief=brief if brief != Brief() else None)
 
 
@@ -209,6 +210,7 @@ class TaskSpec(BaseModel):
     roles: list[str]
     depends_on: list[str]
     checks: list[str]
+    fixes_bug: bool = False  # A task that writes only its test comes before this one.
 
 
 class Frozen(Session):

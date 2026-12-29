@@ -32,6 +32,9 @@ def _ask(mode: str, found: list, options: dict, own: dict[str, list[str]]) -> st
     text = ASK[mode]
     for name, checks in own.items() if mode == "draft" else ():
         text += f"\nParts of {name} should use its own checks instead: {', '.join(checks)}."
+    if mode == "draft" and found:
+        text += ('\nAdd "fixes_bug": true to a part that repairs reported wrong behaviour. Then a new test that shows the bug is written '
+                 "and checked before the fix, so put in its goal what is wrong, how to see it, and what should happen instead.")
     if mode == "draft" and len(found) > 1:
         text += ('\nThe plan covers several repos. Give every part a "source": one of '
                  + ", ".join(r["name"] for r in found)

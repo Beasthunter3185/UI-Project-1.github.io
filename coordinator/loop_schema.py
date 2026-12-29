@@ -7,6 +7,7 @@ written up in docs/loop-schema-and-checkpoints.md.
 
 import re
 from enum import StrEnum
+from pathlib import PurePosixPath
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -78,6 +79,7 @@ class SubLoop(_Strict):
     max_attempts: int = Field(default=3, ge=1, le=10)
     brief: Brief | None = None
     role_models: RunModels = Field(default_factory=dict)  # Replaces the run's list per role.
+    fixes_bug: bool = False  # In a repo: a new test must show the bug before anyone fixes it (bug_proof.py).
 
 
 class LoopSchema(_Strict):
@@ -127,6 +129,23 @@ class BranchRuleError(ValueError):
 
 def wip_branch(run_id: str, sub_loop: str) -> str:
     return f"wip/{run_id}/{sub_loop}"
+
+
+def proof_id(sub_loop: str) -> str:
+    """The sub-loop of the task that writes the test for a part that fixes a bug."""
+    return sub_loop[:34].rstrip("-_") + "-proof"
+
+
+def owner(sub_loops: list[dict], name: str | None) -> dict | None:
+    """The stored sub-loop a task's sub_loop_id belongs to; its bug's test counts as part of it."""
+    return next((s for s in sub_loops if name and (s["sub_loop_id"] == name or s.get("fixes_bug")
+                                                   and proof_id(s["sub_loop_id"]) == name)), None)
+
+
+def is_test(path: str) -> bool:
+    p = PurePosixPath(path.lower())
+    return (bool({"tests", "test", "__tests__"} & set(p.parts[:-1])) or p.name.startswith("test_")
+            or bool(re.search(r"(_test\.(py|go)|\.(test|spec)\.\w+)$", p.name)))
 
 
 def ckpt_branch(run_id: str, sub_loop: str, attempt: int) -> str:

@@ -11,7 +11,7 @@ from worker_node import box
 from worker_node.checks import CheckUnavailable
 from worker_node.gitops import commit_of
 from worker_node.paths import repo_folders
-from worker_node.project_suggest import suggest
+from worker_node.project_suggest import some_test, suggest
 from worker_node.projects import Place, Project
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -38,14 +38,15 @@ def read_form(values: dict) -> Project:
             raise ValueError(f"The check {name} is there twice.")
         checks[name.lstrip("*").strip()] = {"command": command, "minutes": int(minutes), "tests": not name.startswith("*")}
     try:
-        return Project(where=values.get("where"), install=_lines(values.get("install")), checks=checks,
+        return Project(where=values.get("where"), install=_lines(values.get("install")), checks=checks, one=str(values.get("one") or "").strip() or None,
                        keep=[k for k in re.split(r"[,\s]+", str(values.get("keep") or "")) if k])
     except ValidationError as exc:
         first = exc.errors()[0]
         where = str(first["loc"][0]) if first["loc"] else ""
         raise ValueError({"checks": "Write one to four checks. A name has small letters, digits and -, at most 24. Minutes: 1 to 60.",
                           "install": "At most six install commands, each on one line.", "keep": "Folders to keep: plain names such as node_modules, at most ten.",
-                          "where": "Choose where it runs."}.get(where, first["msg"])) from None
+                          "where": "Choose where it runs.",
+                          "one": "Write the command for one test file on one line, with {file} where the path goes."}.get(where, first["msg"])) from None
 
 
 class ProjectSetup:
@@ -119,6 +120,10 @@ class ProjectSetup:
                 self._work.text = f"Trying {repo}: {name}."
                 found = asyncio.run(place.check(name, head))
                 tried[name] = {"status": found.status, "seconds": round(found.duration_seconds), "output": found.output[-1500:]}
+            if project.one and (file := some_test(place.main, head)):
+                self._work.text = f"Trying {repo}: one test file."
+                found = asyncio.run(place.check("one", head, only=file))
+                tried["one test file"] = {"status": found.status, "seconds": round(found.duration_seconds), "output": f"{file}\n{found.output[-1500:]}"}
             place.save({**place.state(), "tried": tried, "commit": commit_of(place.main, head)})
         finally:
             self._changed()  # The worker tells the coordinator what this PC offers now.

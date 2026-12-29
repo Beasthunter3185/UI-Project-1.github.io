@@ -1,7 +1,7 @@
 # Next features
 
 Plans for the four "Next Objectives" in `CLAUDE.md`, checked against the code on 2026-12-26, after step 1 (schema v23).
-**Steps 0 to 17, 19 and 21a are built.** Steps 18, 20, 21b and 22 to 29 are plans. Each step gets its own branch, so you can try it, debug it and accept it
+**Steps 0 to 17, 19, 21a and 21b are built.** Steps 18, 20 and 22 to 29 are plans. Each step gets its own branch, so you can try it, debug it and accept it
 before the next one starts.
 
 | Step | Feature | Size | When you have tried it, say |
@@ -425,7 +425,7 @@ and stops at conditions fixed beforehand. The example is `PrismarineJS/mineflaye
 **No cloud environment.** The VM manages, the PCs work, and GitHub runs the large test matrix on a public fork. Claude helps to build this and
 may take a hard issue by hand; it is never part of the running system.
 
-**Order:** 21a (built), 21b, 26, 22, 27, 25, 28, 23, 24, 29. Without 21 no fix in such a repo can be proven. Step 20 can come before or between them and decides how hard an issue the PCs manage.
+**Order:** 21a and 21b (built), 26, 22, 27, 25, 28, 23, 24, 29. Without 21 no fix in such a repo can be proven. Step 20 can come before or between them and decides how hard an issue the PCs manage.
 
 ### The loop
 | Stage | What happens | It goes on when | It stops when |
@@ -468,7 +468,11 @@ existing tests about its files, each with file and line, and which checks will r
 with Mojang's server (55 tests on 1.21.6), one test there 12 s. So a time limit of 10 minutes is enough for one version. Two tests with the simulated server fail
 now and then on the untouched code too (2 of 24 runs): step 21b must repeat a failing test before it counts.
 
-## Step 21b. Proof that a bug existed
+## Step 21b. Proof that a bug existed: built
+Built on 2026-12-29 on branch `step-21b-bug-proof`; how to use it is in `docs/bug-proof.md`. Tried on the real mineflayer in a cloud session, with written answers in place of a
+model: the reported bug #4147 was shown and fixed. A first test that only crashed while being set up was accepted by a tester that always says yes, so the PC now points
+that out. Not tried: how well the PCs' models write such tests, and the Linux box. The plan it followed:
+
 - A part may be marked **fixes a bug**. It then has two tasks: one writes only a new test, the next one only the fix.
 - The worker runs the new test on the start commit. It must fail; the output is kept. After the fix the same test, unchanged, must pass.
   `gates.require_passed` asks for both results.

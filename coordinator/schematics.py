@@ -149,7 +149,7 @@ def freeze(conn, session_id: str, version: int, accept_open_questions: bool) -> 
     _set(conn, session_id, status="frozen", frozen_version=version)
     sources.refresh(conn, session_id)  # So the runs start from the newest commit (handoff._base).
     db.add_event(conn, "schematic.frozen", session_id=session_id, version=version)
-    specs = [TaskSpec(sub_loop_id=p.id, roles=p.roles, depends_on=p.depends_on, checks=p.checks,
+    specs = [TaskSpec(sub_loop_id=p.id, roles=p.roles, depends_on=p.depends_on, checks=p.checks, fixes_bug=p.fixes_bug,
                       **fanout.task_spec(session.title, p.sub_loop())) for p in plan.parts]
     return Frozen(**get(conn, session_id).model_dump(), task_specs=specs,
                   warnings=scope_overlap.warnings([p.sub_loop() for p in plan.parts])

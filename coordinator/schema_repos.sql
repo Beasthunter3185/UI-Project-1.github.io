@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS gate_results (
     output           TEXT NOT NULL DEFAULT '',
     head_sha         TEXT NOT NULL,                 -- the commit that was checked
     created_at       REAL NOT NULL,
+    known            INTEGER NOT NULL DEFAULT 0,    -- 1: failed only in tests that failed before the work (bug_proof.py)
     UNIQUE (task_id, attempt, check_name)
 );
 CREATE INDEX IF NOT EXISTS idx_gate_results_run ON gate_results(run_id, gate_id);

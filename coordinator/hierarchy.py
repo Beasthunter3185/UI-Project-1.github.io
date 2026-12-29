@@ -21,6 +21,7 @@ import json
 import time
 
 from . import allowance, db, providers, repos, routing, runtime_keys
+from .loop_schema import owner
 from .models import NODE_ONLINE_TTL_SECONDS, TaskStatus
 
 KEY = "role_models"
@@ -32,10 +33,9 @@ def wanted(run, role: str | None, payload: dict) -> list[dict]:
     """The role's list for this task: its sub-loop's own, else the run's, else empty."""
     spec = json.loads(run["spec"]) if run else {}
     held = (spec.get("loop_schema") or {}).get("schema") or {}
-    sub_loop = payload.get("sub_loop_id")
-    for sub in held.get("sub_loops", []) if sub_loop else []:
-        if sub["sub_loop_id"] == sub_loop and (sub.get(KEY) or {}).get(role):
-            return sub[KEY][role]
+    own = (owner(held.get("sub_loops", []), payload.get("sub_loop_id")) or {}).get(KEY) or {}
+    if own.get(role):
+        return own[role]
     found = spec.get(KEY)
     return (found.get(role) or []) if isinstance(found, dict) else []
 

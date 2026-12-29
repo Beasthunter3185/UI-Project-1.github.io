@@ -21,6 +21,7 @@ CAN_CHECK = ("NOT EXISTS (SELECT 1 FROM json_each(r.stop_hook_policy, '$.checks'
 class _Reported(BaseModel):
     checks: list[str] = Field(default_factory=list, max_length=MOST)
     apart: bool = False
+    one: bool = False  # It can run one test file alone.
 
 
 def offers(conn, folder: str) -> dict[str, _Reported]:

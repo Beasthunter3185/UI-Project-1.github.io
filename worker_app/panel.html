@@ -120,6 +120,7 @@
     <label>Where it runs <select id="projectWhere"><option value="apart">In the separate Linux box: for code of strangers</option><option value="here">In my Windows account: only for code I trust</option></select></label>
     <label>Commands that install it, one per line <textarea id="projectInstall" rows="3" placeholder="npm ci"></textarea></label>
     <label>Checks, one per line: name = command. Put * before a name if it runs no tests <textarea id="projectChecks" rows="4" placeholder="*lint = npm run lint&#10;test = npm test"></textarea></label>
+    <label>One test file: the command that runs a single one, with {file} where its path goes. Needed for fixing bugs with a new test first; may stay empty <input id="projectOne" maxlength="300" placeholder="npx --no-install mocha {file}" /></label>
     <label>Folders to keep between checks <input id="projectKeep" maxlength="300" /></label>
     <label>Minutes a check may take <input id="projectMinutes" inputmode="numeric" maxlength="2" value="10" /></label>
     <div class="row"><button id="projectSave">Save, install and try it</button></div>

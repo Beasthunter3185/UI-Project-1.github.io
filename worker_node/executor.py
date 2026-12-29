@@ -170,7 +170,7 @@ class Executor:
             results = await work.verify(head)
             self.jobs.check(job)
             outcome = await self.client.gate(job.task_id, job.lease_id, head, results,
-                                             work.changed)
+                                             work.changed, work.failing(results))
             if not outcome.passed:
                 log.info("task %s: checks failed on attempt %d", task.task_id, outcome.attempt)
                 return  # The coordinator ended this attempt.

@@ -19,6 +19,8 @@ def record(conn, task: Task, report: BaselineReport) -> None:
     """The first report for a run and commit is final; later ones are ignored."""
     if task.run_id is None or task.repo_id is None:
         raise LeaseError("only a task that changes files in a repo run has a baseline")
+    if task.bug_step == "fix":  # It starts from a commit whose new test fails on purpose.
+        raise LeaseError("the fix of a bug has no baseline of its own")
     if task.base_sha and task.base_sha != report.base_sha:
         raise LeaseError("report names a different base commit than this task's")
     checks = [{**c.model_dump(), "failing": [snippet(n) for n in c.failing],

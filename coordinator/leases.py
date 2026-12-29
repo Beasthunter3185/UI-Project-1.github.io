@@ -182,7 +182,7 @@ def create_task(conn: sqlite3.Connection, topic: str, payload: dict,
                 parent_task_id: str | None = None, provider_id: str | None = None,
                 preferred_backend: str | None = None,
                 master_key: str | None = None, require_key: bool = True,
-                allowed_files: list[str] | None = None) -> Task:
+                allowed_files: list[str] | None = None, bug_step: str | None = None) -> Task:
     if run_id is not None and db.run_row(conn, run_id) is None:
         raise NotFound("unknown run")
     if parent_task_id is not None and get_task(conn, parent_task_id).run_id != run_id:
@@ -200,7 +200,7 @@ def create_task(conn: sqlite3.Connection, topic: str, payload: dict,
         if require_key:
             runtime_keys.require_usable(conn, route["provider_id"], master_key)
     bound = repos.bind_new_task(conn, run_id, payload, route["provider_id"], allowed_files)
-    task = Task(**route, **bound, task_id=uuid.uuid4().hex, topic=topic, payload=payload,
+    task = Task(**route, **bound, bug_step=bug_step, task_id=uuid.uuid4().hex, topic=topic, payload=payload,
                 created_at=time.time(), run_id=run_id, role=role,
                 parent_task_id=parent_task_id)
     db.insert_task(conn, {**task.model_dump(mode="json"),

@@ -85,6 +85,8 @@ def facts(conn, run_id: str) -> dict:
     plan = spec[KEY]["schema"]
     return {"digest": digest(run), "repo": _repo(conn, run),
             "models": {s["sub_loop_id"]: _models(conn, run, spec, s) for s in plan["sub_loops"]},
+            "proofs": {s["sub_loop_id"]: _models(conn, run, spec, {**s, "roles": ["tester"]})["tester"]
+                       for s in plan["sub_loops"] if s.get("fixes_bug")},  # Who says whether the test shows the bug.
             "take_turns": spec.get("take_turns", []),
             "combine": _combined(spec[KEY], plan),
             "new_files": _new_files(conn, run, plan),

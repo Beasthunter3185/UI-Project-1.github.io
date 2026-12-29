@@ -9,6 +9,11 @@
       const lines = [];
       if (repo) lines.push(files.length ? "May change only: " + files.join(", ") : "May change any file");
       else if (files.length) lines.push("Suggested files: " + files.join(", "));
+      if (s.fixes_bug) {
+        const readers = (held.proofs || {})[s.sub_loop_id];
+        lines.push("Fixes a bug, in two steps. First a new test is written that must fail on the code as it is; it may add new test files" + (files.length ? ", also ones the list above does not name" : "") + ", and nothing else.");
+        lines.push("A tester" + (readers ? " (" + readers.join(", then ") + ")" : "") + " says whether it shows this bug. Only then is the bug fixed, and that test may not be changed.");
+      }
       for (const role of s.roles || []) if (models[role]) lines.push(role + " uses " + ((held.take_turns || []).includes(role) && models[role].length > 1 ? models[role].join(" or ") + ", in turns" : models[role].join(", then ")));
       if (((held.new_files || {})[s.sub_loop_id] || []).length) lines.push("New files, not in the repo now: " + held.new_files[s.sub_loop_id].join(", "));
       if ((brief.invariants || []).length) lines.push("Must stay true: " + brief.invariants.join("; "));

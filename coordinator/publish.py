@@ -8,7 +8,7 @@ commit can be asked for. Functions take a connection inside Database.transaction
 import time
 import uuid
 
-from . import combine, db, gates, leases, overrides, removal, repos, runtime_keys
+from . import bug_proof, combine, db, gates, leases, overrides, removal, repos, runtime_keys
 from .errors import LeaseError, NotFound
 from .loop_schema import DEFAULT_SUB_LOOP, ckpt_branch
 from .publish_models import Job, PublisherJob, PublisherResult, ReadyPart, github_name
@@ -19,6 +19,7 @@ EXPIRE_SECONDS = 600
 _READY = """SELECT t.task_id FROM tasks t JOIN runs r USING (run_id)
     WHERE t.repo_id IS NOT NULL AND t.status = 'done' AND t.verdict IN ('PASS', 'WARN')
     AND r.status = 'completed' AND r.removed_at IS NULL
+    AND IFNULL(t.bug_step, '') != 'test'  -- Its commit is in the fix, and a failing test alone is no use to anyone.
     AND (IFNULL(json_extract(t.payload, '$.sub_loop_id'), '') = 'combined' OR NOT EXISTS (
         SELECT 1 FROM tasks c WHERE c.run_id = t.run_id AND c.repo_id IS NOT NULL  -- Its parts are in it.
         AND json_extract(c.payload, '$.sub_loop_id') = 'combined'))
@@ -51,6 +52,8 @@ def _part(conn, task_id: str) -> ReadyPart:
     removal.require_present(conn, task.run_id)
     if run["status"] != "completed" or task.status != "done" or not gates.passed(conn, task):
         raise LeaseError("the run must be completed, with its checks passed, before publishing")
+    if task.bug_step == bug_proof.TEST:
+        raise LeaseError("this is only the test that shows the bug; publish the fix, which contains it")
     if not combine.is_combined(task) and repos._work_task(conn, task.run_id, combine.PART):
         raise LeaseError("this part is in the run's combined branch; publish that one")
     repo = repos.row(conn, task.repo_id)
@@ -193,10 +196,10 @@ def claim(conn, folders: list[str]) -> PublisherJob | None:
 
 
 def _body(conn, part: ReadyPart, task) -> str:
-    checks = conn.execute("SELECT check_name, status FROM gate_results WHERE task_id = ? AND attempt = ? "
+    checks = conn.execute("SELECT check_name, status, output, known FROM gate_results WHERE task_id = ? AND attempt = ? "
                           "ORDER BY gate_id", (task.task_id, task.attempt)).fetchall()
     lines = [f"Part `{part.part}` of agent run `{part.run_id}`, written by AI agents.", "",
-             "Checks on the agent's PC: " + ", ".join(f"{c['check_name']} {c['status']}" for c in checks) + "."]
+             "Checks on the agent's PC: " + ", ".join(f"{c['check_name']} {gates.words(c)}" for c in checks) + "."]
     for o in overrides.of_work(conn, task.task_id):
         # As code, so that nothing in it can mention someone, link or hide text on GitHub.
         lines += ["", f"The {o.role or 'reviewer'} blocked this work. The operator accepted it anyway: "

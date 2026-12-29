@@ -14,7 +14,7 @@
 
   // The newest failed check output of a task: { names, output, check } or null.
   function lastFailure(gates, task) {
-    const mine = (gates || []).filter((g) => g.task_id === task.task_id && g.status !== "passed");
+    const mine = (gates || []).filter((g) => g.task_id === task.task_id && g.status !== "passed" && !g.known);
     if (!mine.length) return null;
     const newest = Math.max(...mine.map((g) => g.attempt)), now = mine.filter((g) => g.attempt === newest);
     return { check: now.map((g) => g.check_name).join(", "), output: now.map((g) => g.output).join("\n\n"),
@@ -43,6 +43,8 @@
     const critique = (task.payload && task.payload.critique) || "";
     const behind = (items || []).some((i) => i.id === "github" && i.level === "warn");
     const tail = behind ? " Your PC may also be behind GitHub: run git pull in the repo folder first." : "";
+    if (bad && task.bug_step === "test") return { tone: "fail", text: "No test was found that shows this bug every time. The last try said: " + String(bad.output).split("\n")[0].slice(0, 300),
+      next: "Say in the goal what is wrong, how to see it and what should happen instead, in a copy of the plan. Unblock tries again with fresh attempts." };
     if (bad && bad.names.length && bad.names.every((n) => before.has(n)))
       return { tone: "warn", text: `These tests already failed before any agent changed anything: ${bad.names.join(", ")}. The change did not cause it.`,
         next: "Fix them in the repo, then Remove this run and make a new one. Unblock would start from the same commit." + tail };

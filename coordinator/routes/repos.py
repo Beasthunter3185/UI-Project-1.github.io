@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request, Response
 
-from .. import db, file_scope, gates, leases, outcomes, repos, tools
+from .. import bug_proof, db, file_scope, gates, leases, outcomes, repos, tools
 from ..gate_models import GateOutcome, Repo, RepoCreate, RepoUpdate
 from ..models import GateReport, Verdict
 from .common import DASHBOARD, WORKER, tx
@@ -49,12 +49,14 @@ def report_gate(task_id: str, body: GateReport, request: Request):
     with tx(request) as conn:
         leases.require_running(conn, task_id, body.node_id, body.lease_id)
         task = leases.get_task(conn, task_id)
-        refused = file_scope.problem(body.changed_files, task.allowed_files)
+        refused = file_scope.problem(body.changed_files, task.allowed_files) or bug_proof.problem(task, body.changed_files)
         if refused:  # Before anything is recorded, so these results can never count as passed.
             outcomes.record_verdict(conn, task_id, body.node_id, body.lease_id, Verdict.FAIL,
                                     refused[:500], refused)
             return GateOutcome(passed=False, attempt=task.attempt)
-        outcome = gates.record(conn, task, body.node_id, body.head_sha, body.results)
+        outcome = gates.record(conn, task, body.node_id, body.head_sha, body.results, body.failing)
+        if outcome.passed and task.bug_step == bug_proof.TEST:
+            bug_proof.shown(conn, task, body.changed_files)
         if not outcome.passed:
             reason, critique = gates.critique(conn, task)
             outcomes.record_verdict(conn, task_id, body.node_id, body.lease_id, Verdict.FAIL,

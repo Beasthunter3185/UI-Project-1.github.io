@@ -30,6 +30,7 @@ class SchemaStatus(BaseModel):
     repo: dict | None = None
     models: dict[str, dict[str, list[str]]] = Field(default_factory=dict)
     new_files: dict[str, list[str]] = Field(default_factory=dict)
+    proofs: dict[str, list[str]] = Field(default_factory=dict)  # Parts that fix a bug: who judges the test that shows it.
     combine: str = ""  # Who reviews the combined parts; "": nothing is combined.
     take_turns: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
