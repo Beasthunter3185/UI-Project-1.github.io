@@ -64,6 +64,8 @@ An example for a 20 GB card. Use the names `ollama list` shows on your PC:
 - **After an answer that ran out of room** it goes one step down: thinking uses the same context as the answer.
 - Models name their levels differently. The worker asks Ollama which ones a model has and takes the nearest. If Ollama
   lists none, it only switches thinking on or off, and it sends nothing to a model that cannot think.
+- Many downloads from Hugging Face do not tell Ollama where the thinking ends, so it arrives as part of the answer. The worker then takes
+  everything up to `</think>` out, so that drafts and notes in it are never used.
 
 **What counts as hard:** a second attempt, a merge conflict, four or more files, or a task over 3,000 characters. A short task for one named
 file is easy, and one to three named files are otherwise normal. A review goes by the length of the work: easy under 2,000 characters,

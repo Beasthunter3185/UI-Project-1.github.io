@@ -11,6 +11,7 @@ from test_swarm_loop import enable as enable_pc
 from test_swarm_loop import work as work_plain
 
 from coordinator.usage import Completion
+from worker_node import edits
 from worker_node.config import WorkerSettings, load_settings
 from worker_node.runner import OllamaRunner, PromptTooLong
 
@@ -91,3 +92,33 @@ def test_the_setting(tmp_path, monkeypatch):
     assert load_settings().context_tokens == 16384 and worker_settings(tmp_path).context_tokens is None
     with pytest.raises(ValueError):
         WorkerSettings(coordinator_url="http://test", worker_auth_token="t", node_id="pc", context_tokens=100)
+
+
+# --- reasoning that Ollama left in the answer (downloads whose template does not name it) ---
+DRAFT = "=== FILE: pages.py ===\n...\n=== END FILE ===\n"
+FINAL = "=== FILE: pages.py ===\nstart = (number - 1) * size\n=== END FILE ===\n"
+
+
+def replied(*chunks):
+    return ollama(httpx.Response(200, text="\n".join(map(json.dumps, chunks))))[0]
+
+
+@pytest.mark.parametrize("text, thought, answer", [
+    (f"I will return this:\n{DRAFT}READ secrets.py\n</think>\n\n{FINAL}", f"I will return this:\n{DRAFT}READ secrets.py", FINAL),
+    (f"<think>\nhm</think>{FINAL}", "hm", FINAL),
+    ("<think>\nnever closed", "never closed", ""),
+    ("done\r\n</think>\r\n\r\nVERDICT: PASS", "done", "VERDICT: PASS"),
+    (FINAL, "", FINAL),
+    ('=== FILE: a.py ===\nTAG = "</think>"\n=== END FILE ===\n', "", '=== FILE: a.py ===\nTAG = "</think>"\n=== END FILE ===\n')])
+def test_leaked_reasoning_is_no_part_of_the_answer(text, thought, answer):
+    found = replied({"response": text, "done": True})
+    assert (found.thinking, str(found)) == (thought, answer)
+
+
+def test_what_ollama_took_apart_is_left_alone():
+    found = replied({"thinking": "hm"}, {"response": "about\n</think>\ntags", "done": True})
+    assert (found.thinking, str(found)) == ("hm", "about\n</think>\ntags")
+
+
+def test_a_draft_in_leaked_reasoning_does_not_spoil_the_change():
+    assert edits.parse(replied({"response": f"First:\n{DRAFT}</think>\n{FINAL}", "done": True})).write == {"pages.py": "start = (number - 1) * size\n"}

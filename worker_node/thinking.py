@@ -5,6 +5,7 @@ value the model really has (`/api/show`, "thinking"), because every model names 
 differently and Ollama refuses a level on a model that cannot think.
 """
 
+import re
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -49,6 +50,22 @@ _BASE = {  # Easy, normal, hard.
 # Names models use, on one scale. Others are ignored: their place on it is unknown.
 _RANK = {"off": 0, "none": 0, "minimal": 0.5, "low": 1, "medium": 2, "high": 3, "xhigh": 4, "max": 5}
 _WANTED = {Level.OFF: 0, Level.LOW: 1, Level.MEDIUM: 2, Level.HIGH: 3, Level.MAX: 5}
+
+
+_CLOSED = re.compile(r"^[ \t]*</think>[ \t]*\r?$", re.MULTILINE)
+
+
+def split(text: str) -> tuple[str, str]:
+    """(reasoning, answer) of a text in which Ollama left the reasoning. It takes it out only if the
+    model's template names it, which many downloads from Hugging Face do not. The opening tag is
+    usually missing: it was the end of the prompt. Then only a closing tag on a line of its own
+    counts, because an answer may well write about such tags."""
+    start = text.lstrip()
+    if start.startswith("<think>"):
+        thought, _, answer = start.removeprefix("<think>").partition("</think>")
+        return thought.strip(), answer.lstrip()  # Never closed: there is no answer.
+    found = _CLOSED.search(text)
+    return (text[:found.start()].strip(), text[found.end():].lstrip()) if found else ("", text)
 
 
 def decide(skill: Skill, effort: Effort, failures: int = 0, cut_off: bool = False) -> Level:

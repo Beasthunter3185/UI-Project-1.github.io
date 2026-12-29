@@ -9,7 +9,7 @@ import httpx
 
 from coordinator.usage import Completion, from_ollama
 
-from .thinking import Abilities
+from .thinking import Abilities, split
 
 
 class RunnerError(Exception):
@@ -138,10 +138,13 @@ class OllamaRunner:
                     calls += [c["function"] for c in chunk.get("tool_calls") or []
                               if isinstance(c, dict) and isinstance(c.get("function"), dict)]
                     if chunk.get("done"):
-                        answer = Completion("".join(parts),
+                        text, thought = "".join(parts), "".join(thinking)
+                        if not thought:  # Drafts in it must not be taken for the answer.
+                            thought, text = split(text)
+                        answer = Completion(text,
                                             from_ollama(chunk, time.monotonic() - started),
                                             truncated=chunk.get("done_reason") == "length")
-                        answer.thinking, answer.calls = "".join(thinking), tuple(calls)
+                        answer.thinking, answer.calls = thought, tuple(calls)
                         return answer
         except httpx.TransportError as exc:  # Refused, reset or timed out.
             raise TransientRunnerError(f"Ollama unreachable: {exc!r}") from exc
