@@ -35,6 +35,8 @@ Copy `dist\CommandCenterSetup.exe` to the stick; it needs nothing else. Build it
    folder that holds your repos; if you choose a repo itself, the folder around it is used.
 8. Optional: add tools in step 6 of the panel (`docs/tools.md`), choose a voice and switch on listening in step 7 (`docs/voice.md`), and allow
    the assistant to read folders in step 8 (`docs/assistant.md`).
+9. Optional: for a repo with its own tests (`npm test` and the like), or with code of strangers, fill in step 10, **Projects**
+   (`docs/projects.md`).
 
 Opening **Agent Worker** again brings the panel back. Closing the panel does not stop the worker; use
 **Pause this PC** for that. An update is the same setup again: a running task goes back in the queue

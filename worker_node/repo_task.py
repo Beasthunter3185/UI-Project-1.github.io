@@ -5,11 +5,11 @@ import logging
 import re
 
 from coordinator import file_scope, project_rules
-from coordinator.gate_models import CheckResult, RepoAssignment
+from coordinator.gate_models import PROJECT, CheckResult, RepoAssignment
 from coordinator.loop_schema import DEFAULT_SUB_LOOP, ProgressReport
 from coordinator.models import Stage, Task
 
-from . import checks, context, edits, merging, notes, planning_looks
+from . import checks, context, edits, merging, notes, planning_looks, test_list
 from .paths import UnsafePath, inside
 from .schemas import TaskPayload
 from .worktrees import Worktree
@@ -59,8 +59,9 @@ class CannotStart(NotVerified):
 
 class RepoTask:
     def __init__(self, repos_root, task: Task, repo: RepoAssignment, payload: TaskPayload,
-                 context_tokens: int | None = None):
+                 context_tokens: int | None = None, projects: str | None = None):
         self.task, self.repo, self.payload = task, repo, payload
+        self._projects = projects  # The owner's setting for this PC (projects.py).
         self.context_tokens = context_tokens  # File contents get what room is left (context.py).
         self.tree = Worktree(repos_root, repo)
         self.base_files: list[str] = []
@@ -151,10 +152,10 @@ class RepoTask:
         about = "".join(f"\n\n{text.strip()}" for text in noted)
         if about:
             about = "\n\nNotes on the sections you build on:" + about
-        head = f"{about}\n\nFiles in the repository:\n{listed}{more}"
+        head = f"{test_list.checks(self.repo.policy, self.repo.root_path, self._projects)}{about}\n\nFiles in the repository:\n{listed}{more}"
         # The critique is added after this by build_prompt, so it is counted here too.
         used = self.payload.prompt + self.notes + project_rules.section(self.rules) + self._open_merge() + FORMAT + self._scope() + head + (self.payload.critique or "")
-        out, left = "", context.chars_left(self.context_tokens, used + " " * 200, MAX_CONTEXT)
+        out, left, about = "", context.chars_left(self.context_tokens, used + " " * 200, MAX_CONTEXT), []
         for path in sorted(files, key=lambda p: (p not in broken, p not in changed, p not in self.allowed)):
             if path not in changed and path not in self.allowed and path not in known and not named(path):
                 continue
@@ -162,13 +163,15 @@ class RepoTask:
                 text = inside(tree.path, path).read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError, UnsafePath):
                 continue  # Not shown, so it cannot be replaced either.
+            about.append(path)
             cost = len(text) + len(path) + 40  # The text and the lines around it.
             if cost > left:
                 continue
             left -= cost
             self.shown.add(path)
             out += f"\n\n=== FILE: {path} ===\n{text.rstrip()}\n=== END FILE ==="
-        return head + out
+        # Last, so that it never takes room from a file.
+        return head + out + test_list.related(tree.path, files, [*about, *self.allowed], asked, left)
 
     def _open_merge(self) -> str:
         if self.conflict is None:
@@ -202,7 +205,7 @@ class RepoTask:
             found = edits.parse(answer)
             self._check_scope([*found.write, *found.delete])  # Before anything is written.
             edits.apply(self.tree.path, found, self.base_files, self.shown,
-                        self.repo.policy.allow_test_edits)
+                        self.repo.policy.allow_test_edits, any(c.name.startswith(PROJECT) for c in self.repo.policy.checks))
         except edits.EditRejected as exc:
             raise NotVerified(f"your change was not applied: {exc}") from None
         if self.conflict:
@@ -251,7 +254,7 @@ class RepoTask:
         results = []
         for spec in self.repo.policy.checks:
             await asyncio.to_thread(self.tree.restore)
-            results.append(await checks.run_check(spec, self.tree, head))
+            results.append(await checks.run_check(spec, self.tree, head, self._projects))
             log.info("task %s: check %s %s", self.task.task_id, spec.name, results[-1].status)
         return results
 

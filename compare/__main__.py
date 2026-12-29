@@ -18,7 +18,7 @@ from .lab import Lab
 from .report import TITLES, Row, render
 from .two_pcs import TwoPcs
 
-VERSION = 3  # Raise it when the tasks, or how the app treats an answer, change: older results then no longer count.
+VERSION = 4  # Raise it when the tasks, or how the app treats an answer, change: older results then no longer count.
 HERE = "http://127.0.0.1:11434"
 
 

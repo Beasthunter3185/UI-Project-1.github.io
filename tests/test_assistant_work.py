@@ -1,4 +1,5 @@
 """The assistant works through several steps on its own, within limits, and suggests from facts."""
+import json
 import time
 
 import pytest
@@ -8,7 +9,7 @@ from test_cloud_routing import env, get  # noqa: F401 (env is a fixture)
 from test_desk import cloudy
 from test_workspaces import CHECK, FIX, NEW, desk  # noqa: F401 (desk is a fixture)
 
-from coordinator import assistant_work
+from coordinator import assistant_prompt, assistant_work
 
 PLAN = cmd("todo", points=["Read calc.py", "Correct add", "Run pytest"])
 READ = cmd("read_file", place="demo", path="calc.py")
@@ -127,3 +128,17 @@ def test_suggestions_come_from_facts(desk):  # noqa: F811
     assert texts[1:] == ['Why did "Parser <b>" stop?', "pytest failed in demo before the last run began. Find out why?"]
     desk.client.post("/runs/remove", json={"run_ids": [made]}, headers=DASH)
     assert len(found()) == 1
+
+
+def test_long_test_output_is_shortened_and_never_ends_the_work(desk):  # noqa: F811
+    """A PC's model has room for 8,000 characters. Tests on Windows wrote so much that the assistant gave up."""
+    desk.ask("Fix add")
+    step(desk, FIX, "chat")
+    step(desk, CHECK, "chat")
+    step(desk, CHECK)
+    with desk.app.state.db.transaction() as conn:
+        message = dict(conn.execute("SELECT * FROM assistant_messages ORDER BY message_id DESC LIMIT 1").fetchone())
+        looks = json.loads(message["lookups"])
+        looks[-1]["lines"][0]["text"] = "pytest: failed.\n" + "E  assert 6 == 5\n" * 400
+        prompt, about = assistant_prompt.build(conn, {**message, "lookups": json.dumps(looks[:1] + looks[-1:] * 8)}, False)
+    assert len(prompt) <= 8_000 and "Fix add" in prompt and "pytest: failed." in prompt and "[cut here]" in prompt and about

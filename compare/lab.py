@@ -43,7 +43,7 @@ class _Folder:
     """The final files with the hidden check instead of any other test, as checks.run_check wants them."""
 
     def __init__(self, path: Path):
-        self.path = path
+        self.path = self.main = path
 
     def tracked(self) -> list[str]:
         return []

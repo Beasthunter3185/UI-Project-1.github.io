@@ -8,10 +8,10 @@ import json
 import time
 import uuid
 
-from . import combine, db, tools
+from . import combine, db, project_checks, tools
 from .app_config import allowed_checks as config_checks
 from .errors import LeaseError, NotFound
-from .gate_models import Repo, RepoAssignment, RepoCreate, RepoUpdate, StopHookPolicy
+from .gate_models import PROJECT, Repo, RepoAssignment, RepoCreate, RepoUpdate, StopHookPolicy
 from .loop_schema import DEFAULT_SUB_LOOP, wip_branch
 from .providers import ProviderConflict
 
@@ -25,7 +25,7 @@ CLAIMABLE = ("(t.repo_id IS NULL OR EXISTS (SELECT 1 FROM repos rp JOIN json_eac
              "ON have.value = rp.root_path COLLATE BINARY JOIN nodes n ON n.node_id = ? "
              "WHERE rp.repo_id = t.repo_id AND IFNULL(r.repo_node_id, n.node_id) = ? "
              "AND (t.run_id IS NOT NULL OR json_extract(n.hardware, '$.repo_listing') = 1) "
-             f"AND {combine.CAN_MERGE} AND {CAN_LOOK}))")
+             f"AND {combine.CAN_MERGE} AND {CAN_LOOK} AND {project_checks.CAN_CHECK}))")
 
 
 def row(conn, repo_id: str):
@@ -36,7 +36,7 @@ def row(conn, repo_id: str):
 
 
 def list_all(conn) -> list[Repo]:
-    return [Repo(**dict(r)) for r in conn.execute("SELECT * FROM repos ORDER BY name")]
+    return [project_checks.add(conn, Repo(**dict(r))) for r in conn.execute("SELECT * FROM repos ORDER BY name").fetchall()]
 
 
 def create(conn, body: RepoCreate) -> Repo:
@@ -44,7 +44,7 @@ def create(conn, body: RepoCreate) -> Repo:
                     (body.name, body.root_path)).fetchone():
         raise LeaseError("a repo with that name or root_path already exists")
     repo = Repo(repo_id=uuid.uuid4().hex, created_at=time.time(), **body.model_dump())
-    db._insert(conn, "repos", {**repo.model_dump(), "tools": "[]"})
+    db._insert(conn, "repos", {**repo.model_dump(exclude={"project_checks", "apart"}), "tools": "[]"})
     db.add_event(conn, "repo.created", repo_id=repo.repo_id, name=repo.name)
     return repo
 
@@ -55,7 +55,7 @@ def update(conn, repo_id: str, body: RepoUpdate) -> Repo:
         tools.set_for_repo(conn, found, body.tools)
     conn.execute("UPDATE repos SET allow_cloud_review = IFNULL(?, allow_cloud_review), "
                  "url = IFNULL(?, url) WHERE repo_id = ?", (body.allow_cloud_review, body.url, repo_id))
-    return Repo(**dict(row(conn, repo_id)))
+    return project_checks.add(conn, Repo(**dict(row(conn, repo_id))))
 
 
 def delete(conn, repo_id: str) -> None:
@@ -74,9 +74,12 @@ def check_run(conn, body, route: dict) -> None:
         return
     repo = row(conn, body.repo_id)
     allowed = config_checks(conn)
-    extra = [c.name for c in body.stop_hook_policy.checks if c.name not in allowed]
+    wanted = [c.name for c in body.stop_hook_policy.checks]
+    # allowed_checks is about the fixed ones. A project's own were allowed by the owner of the PC that offers them.
+    extra = [c for c in wanted if not c.startswith(PROJECT) and c not in allowed]
     if extra:
         raise ProviderConflict(f"checks not allowed by the saved settings: {', '.join(extra)}")
+    project_checks.require(conn, repo, wanted)
     for role in ("developer", "tester", "contrarian"):
         if role in body.role_models:
             continue  # hierarchy.validate checks each entry of a model list.

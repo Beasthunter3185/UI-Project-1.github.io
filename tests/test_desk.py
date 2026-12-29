@@ -18,7 +18,9 @@ from worker_node.desk_trees import FolderTree, check
 
 
 @pytest.fixture
-def notes(tmp_path):
+def notes(tmp_path, monkeypatch):
+    for name in ("LOCALAPPDATA", "APPDATA"):  # Windows keeps pytest's own folders there, and such a place is rightly refused.
+        monkeypatch.delenv(name, raising=False)
     folder = tmp_path / "notes"
     (folder / "plans").mkdir(parents=True)
     (folder / "todo.txt").write_text("buy milk\nadd tests\n")

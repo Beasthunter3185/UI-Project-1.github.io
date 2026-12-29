@@ -77,13 +77,15 @@
       [...["/nodes", "/providers", "/limits", "/action-items"].map((path) => api(path)), loadRunList()]);
     const runs = found.runs;
     const waiting = await api("/nodes/waiting").catch(() => []);  // An older coordinator has none.
-    const limitsAt = performance.now(), id = Stage.chooseRun(runs, App.pinned ? App.runId : null);
+    const picked = () => (App.pinned ? App.runId : null), wanted = picked();
+    const limitsAt = performance.now(), id = Stage.chooseRun(runs, wanted);
     const [run, held] = id ? await Promise.all([api(`/runs/${encodeURIComponent(id)}`),
       api(`/runs/${encodeURIComponent(id)}/loop-schema`).catch(() => null)]) : [null, null];
     // A PC can be busy on a run that is not on show, so the map also reads the other running ones.
     const busy = MapView.on() ? runs.filter((r) => r.status === "running" && r.run_id !== id).slice(0, 3) : [];
     App.others = (await Promise.all(busy.map((r) => api(`/runs/${encodeURIComponent(r.run_id)}`).catch(() => null))))
       .flatMap((r) => (r ? r.tasks : []));
+    if (picked() !== wanted) return load();  // Another run was opened meanwhile: never put the old one back.
     Object.assign(App, { nodes, waiting, limits, limitsAt, items, runs, run, runId: id,
       olderRuns: found.older, removedRuns: found.removed, display: found.display, blocked: found.blocked || runs.filter((r) => r.stage === "BLOCKED"),
       schema: held && held.schema, loaded: true, staleSince: null });

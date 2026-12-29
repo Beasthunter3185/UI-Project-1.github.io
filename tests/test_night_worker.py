@@ -129,7 +129,7 @@ def test_switching_off_or_too_long_without_contact_stops_the_model(env, tmp_path
         await until(lambda: runner.asked == 2)
         client.post("/nodes/pc/compute", json={"enabled": False}, headers=DASH)
         await until(lambda: runner.stopped == 2, "switched off")
-        assert agent.executor.answers._writing is None
+        await until(lambda: agent.executor.answers._writing is None, "the stopped answer is let go")
 
     night(app, tmp_path, story)
     assert status(app) == "queued"

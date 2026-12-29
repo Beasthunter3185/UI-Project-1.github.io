@@ -55,6 +55,7 @@ def list_repos(conn, app) -> Found:
                             "ORDER BY updated_at DESC LIMIT 1", (repo.repo_id,)).fetchone()
         text = f"- {repo.name}: branch {repo.default_branch}, " + (f"on {', '.join(on)}" if on else "on no PC that is on now")
         text += ", cloud reviewers may read it" if repo.allow_cloud_review else ", private"
+        text += f", its own checks: {', '.join(repo.project_checks)}" if repo.project_checks else ""
         text += f", last run {last['stage']}" if last else ", no runs yet"
         lines.append(Line(text=text, repo=repo.repo_id, public="- a private repo"))
         private = private or (None if repo.allow_cloud_review else repo.repo_id)

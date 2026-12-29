@@ -15,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from coordinator.gate_models import OUTPUT_LIMIT, CheckResult, CheckSpec
+from coordinator.gate_models import OUTPUT_LIMIT, PROJECT, RUNS_CODE, CheckResult, CheckSpec
 from coordinator.runtime_keys import redact
 
 from . import proc
@@ -84,13 +84,20 @@ def clean(text: str) -> str:
     return _GIT_TOKEN.sub("[redacted]", redact(text)).strip()[-OUTPUT_LIMIT:]
 
 
-async def run_check(spec: CheckSpec, tree: Worktree, head: str) -> CheckResult:
+async def run_check(spec: CheckSpec, tree: Worktree, head: str, own: str | None = None) -> CheckResult:
+    """own: the owner's setting for projects (projects.py)."""
+    from . import projects  # Lazy: it uses this module.
+    if spec.name.startswith(PROJECT):
+        return await projects.run_check(own, spec.name, tree, head)
     seconds, code, output, mark = 0.0, None, "", secrets.token_hex(8)
 
     def result(status: str) -> CheckResult:
         return CheckResult(name=spec.name, status=status, exit_code=code,
                            duration_seconds=round(seconds, 3), output=clean(output))
 
+    if spec.name in RUNS_CODE and projects.is_apart(own, tree.main.name):
+        output = "this repo's code runs only in the separate Linux box on this PC; use its project checks"
+        return result("error")
     try:
         todo = commands(spec.name, await asyncio.to_thread(tree.tracked), mark)
     except CheckUnavailable as exc:

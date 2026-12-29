@@ -43,6 +43,8 @@ class WorkerSettings(BaseModel):
     folders: str | None = None
     # Apps the assistant may start (apps.py), as a JSON object {repo folder: {command, port}}.
     apps: str | None = None
+    # A repo's own install and test commands (projects.py), as a JSON object {repo folder: Project}.
+    projects: str | None = None
     # When to leave new work alone (load.py). Off unless set, as in Worker.exe.
     hours: str | None = None  # "22-7": from 22:00 until 07:00.
     pause_on_battery: bool = False
@@ -75,6 +77,16 @@ class WorkerSettings(BaseModel):
             parse(value)
         except (AttributeError, TypeError, ValueError):
             raise ValueError("must be a JSON object of repo folders, each with a command and a port") from None
+        return value
+
+    @field_validator("projects")
+    @classmethod
+    def known_projects(cls, value):
+        from .projects import parse  # Lazy, as above.
+        try:
+            parse(value)
+        except (AttributeError, TypeError, ValueError):
+            raise ValueError("must be a JSON object of repo folders, each with its commands") from None
         return value
 
     @field_validator("tool_keys")
@@ -134,6 +146,7 @@ ENV_NAMES = {
     "crew_file": "WORKER_CREW_FILE",
     "folders": "WORKER_FOLDERS",
     "apps": "WORKER_APPS",
+    "projects": "WORKER_PROJECTS",
 }
 
 

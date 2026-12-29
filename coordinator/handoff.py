@@ -6,7 +6,7 @@ again makes only the missing runs. Functions take a connection inside Database.t
 
 import time
 
-from . import app_config, db, fanout, repo_listing, schematics, sources
+from . import app_config, db, fanout, project_checks, repo_listing, repos, schematics, sources
 from .errors import LeaseError
 from .gate_models import CheckSpec, StopHookPolicy
 from .loop_schema import LoopSchema
@@ -17,12 +17,15 @@ from .schematic_models import HandOff, Part
 FRESH_SECONDS = 600  # How long a reading of the newest commit counts as current.
 
 
-def _policy(conn, parts: list[Part], body: HandOff) -> StopHookPolicy:
+def _policy(conn, parts: list[Part], body: HandOff, folder: str) -> StopHookPolicy:
     if body.stop_hook_policy is not None:
         return body.stop_hook_policy
     settings = app_config.load(conn)
-    proposed = [n for n in app_config.CHECK_NAMES if any(n in p.checks for p in parts)]
-    names = proposed or settings.default_checks
+    proposed = [n for n in [*app_config.CHECK_NAMES, *project_checks.names(conn, folder)] if any(n in p.checks for p in parts)]
+    proposed += sorted({n for p in parts for n in p.checks} - set(proposed))  # No PC offers them any more; creating the run says so.
+    names = proposed or project_checks.usual(conn, folder, settings.default_checks)
+    if len(names) > project_checks.MOST:
+        raise ProviderConflict(f"the parts name {len(names)} different checks, and a run can have {project_checks.MOST}: {', '.join(names)}")
     if not names:
         raise ProviderConflict("no checks: propose some in the plan, save default_checks, "
                                "or send a stop_hook_policy")
@@ -63,7 +66,7 @@ def requests(conn, session_id: str, body: HandOff) -> list[tuple[str | None, Run
             wanted.append((source["repo_id"], RunCreate(
                 topic=session.title[:200 - len(suffix)] + suffix, repo_id=source["repo_id"],
                 base_ref=_base(conn, session, source, body), max_rounds=body.max_rounds,
-                stop_hook_policy=_policy(conn, parts, body), **common)))
+                stop_hook_policy=_policy(conn, parts, body, repos.row(conn, source["repo_id"])["root_path"]), **common)))
     return wanted
 
 

@@ -18,19 +18,23 @@ _SETTINGS = {
 _KEEP = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG")
 
 
-def git(cwd: Path, *args: str, timeout: float = 120) -> str:
+def git_bytes(cwd: Path, *args: str, stdin: bytes = b"", timeout: float = 120) -> bytes:
     env = {k: v for k, v in os.environ.items() if k.upper() in _KEEP}  # No GIT_* or tokens.
     env |= {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
     settings = [part for k, v in _SETTINGS.items() for part in ("-c", f"{k}={v}")]
     try:
         done = subprocess.run(["git", *settings, *args], cwd=cwd, env=env, timeout=timeout,
-                              stdin=subprocess.DEVNULL, capture_output=True)
+                              input=stdin, capture_output=True)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise GitError(f"git {args[0]}: {type(exc).__name__}") from exc
     if done.returncode:
         detail = done.stderr.decode(errors="replace").strip()[-200:]
         raise GitError(f"git {args[0]} failed: {detail}")
-    return done.stdout.decode("utf-8", errors="replace")
+    return done.stdout
+
+
+def git(cwd: Path, *args: str, timeout: float = 120) -> str:
+    return git_bytes(cwd, *args, timeout=timeout).decode("utf-8", errors="replace")
 
 
 def commit_of(cwd: Path, ref: str) -> str | None:

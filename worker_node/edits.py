@@ -16,6 +16,11 @@ _CHECK_FILES = {"conftest.py", "pytest.ini", ".pytest.ini", "pyproject.toml", "t
                 "sitecustomize.py", "usercustomize.py"}
 
 
+# Only with a project's own checks (projects.py), whose commands go through these files.
+_PROJECT_FILES = re.compile(r"(package\.json|npm-shrinkwrap\.json|package-lock\.json|yarn\.lock|pnpm-lock\.yaml|\.npmrc|\.mocharc\.\w+|cargo\.toml|makefile|justfile"
+                            r"|(jest|vitest|vite|playwright|cypress|eslint|babel)\.config\.\w+|\.eslintrc(\.\w+)?|tsconfig[\w.-]*\.json)")
+
+
 class EditRejected(ValueError):
     """The answer cannot be applied. The message is shown to the model on its next attempt."""
 
@@ -77,7 +82,7 @@ def new_tests(found: Edits, base_files: list[str]) -> Edits:
 
 
 def apply(root: Path, edits: Edits, base_files: list[str], shown: set[str],
-          allow_test_edits: bool) -> None:
+          allow_test_edits: bool, project: bool = False) -> None:
     """Write the edits, or raise EditRejected before anything is written.
 
     base_files: tracked at the base commit. shown: files whose content the model was given;
@@ -90,7 +95,8 @@ def apply(root: Path, edits: Edits, base_files: list[str], shown: set[str],
         except UnsafePath as exc:
             raise EditRejected(str(exc)) from None
         if not allow_test_edits:
-            if PurePosixPath(path.lower()).name in _CHECK_FILES:
+            name = PurePosixPath(path.lower()).name
+            if name in _CHECK_FILES or project and _PROJECT_FILES.fullmatch(name):
                 raise EditRejected(f"{path} controls the automatic checks and may not be changed")
             if path.lower() in base and is_test(path):
                 raise EditRejected(f"{path} is an existing test and may not be changed; add a new one")

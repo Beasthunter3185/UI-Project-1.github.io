@@ -29,14 +29,15 @@ Speaking never allows anything: the yes is a button on the screen.
    '<!doctype html><title>My apps</title><h1>My apps</h1>' | Set-Content index.html -Encoding ascii
    git add -A; git commit -m "Start"
    ```
-2. **Add it:** dashboard, **Settings > GitHub**, folder name `my-apps`. It does not have to be on GitHub.
-3. **The hidden browser:** see "Looking at the app it built" in `docs/assistant.md`, step 1 there.
-4. **How it starts:** Agent Worker, step 9, repo `my-apps`, port `8123`, and this command with the full path of your Python
+2. **Allow it:** tick "Let agents change these repos and run their tests" in the same step 5. It runs code a model wrote, with your Windows account.
+3. **Add it:** dashboard, **Settings > GitHub**, folder name `my-apps`. It does not have to be on GitHub.
+4. **The hidden browser:** see "Looking at the app it built" in `docs/assistant.md`, step 1 there.
+5. **How it starts:** Agent Worker, step 9, repo `my-apps`, port `8123`, and this command with the full path of your Python
    (`(Get-Command python).Source` shows it):
    ```
    C:\path\to\python.exe -m http.server 8123 --bind 127.0.0.1
    ```
-5. **The model:** **Settings > Models**, list "Assistant (Ask tab), does the steps": the model of your PC. Set its context in Agent Worker, step 2,
+6. **The model:** **Settings > Models**, list "Assistant (Ask tab), does the steps": the model of your PC. Set its context in Agent Worker, step 2,
    to 32768.
 
 ## Ask for it

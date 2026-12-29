@@ -1,5 +1,5 @@
 """Freezing a schematic and handing it off: no task or worktree until the plan is approved."""
-from conftest import WORKER
+from conftest import DASH, WORKER
 from test_cloud_routing import env, get  # noqa: F401 (env is a fixture)
 from test_hierarchy import pc
 from test_schematics import PLAN, call, counts, session
@@ -95,3 +95,23 @@ def test_repo_hand_off_binds_the_checks_and_rounds(env):
     sid = frozen(client, other, repo_id=repo)
     assert "not allowed" in call(client, "POST", f"/schematics/{sid}/hand-off", {}, 422)["detail"]
     assert get(client, f"/schematics/{sid}")["status"] == "frozen"
+
+
+def test_a_repo_with_its_own_checks_uses_them(env):
+    app, client, _ = env
+    repo = call(client, "POST", "/repos", {"name": "r", "root_path": "r"}, 201)["repo_id"]
+    offered = {"r": {"checks": ["lint", "test"], "apart": True}}
+    client.post("/nodes/register", json={"node_id": "pc", "hardware": {"projects": offered}}, headers=WORKER)
+    part = {"id": "a", "goal": "g"}
+
+    def checks(*names, second=()):
+        parts = [{**part, "checks": list(names)}, *([{"id": "b", "goal": "g", "depends_on": ["a"], "checks": list(second)}] if second else [])]
+        sid = frozen(client, {"parts": parts}, repo_id=repo)
+        reply = client.post(f"/schematics/{sid}/hand-off", json={}, headers=DASH)
+        return reply.text if reply.status_code != 201 else [
+            c["name"] for c in get(client, f"/runs/{reply.json()['run_id']}")["stop_hook_policy"]["checks"]]
+
+    assert checks() == ["project:lint", "project:test"]  # Not the saved default, pytest: it would run strangers' code outside the box.
+    assert checks("project:test", "ruff") == ["ruff", "project:test"]
+    assert "separate Linux box" in checks("pytest") and "no PC offers project:gone" in checks("project:gone")
+    assert "5 different checks" in checks("project:lint", "project:test", "ruff", second=["pytest", "node-check"])

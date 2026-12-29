@@ -5,7 +5,7 @@ Functions take a connection inside Database.transaction().
 
 import json
 
-from . import (app_config, model_options, project_rules, prompt_budget, providers, repo_listing, repo_looks, schematics,
+from . import (app_config, model_options, project_checks, project_rules, prompt_budget, providers, repo_listing, repo_looks, repos, schematics,
                sources)
 
 RULES = ("You help plan a software task before anyone starts it. You cannot run anything, and you know only the "
@@ -27,8 +27,11 @@ NAMES_SHARE = 4  # File names may take a quarter of the prompt.
 SMALLEST = 200   # Fewer characters than this are not worth a list.
 
 
-def _ask(mode: str, found: list, options: dict) -> str:
+def _ask(mode: str, found: list, options: dict, own: dict[str, list[str]]) -> str:
+    """own: the checks a repo brings along (project_checks.py), by the repo's name."""
     text = ASK[mode]
+    for name, checks in own.items() if mode == "draft" else ():
+        text += f"\nParts of {name} should use its own checks instead: {', '.join(checks)}."
     if mode == "draft" and len(found) > 1:
         text += ('\nThe plan covers several repos. Give every part a "source": one of '
                  + ", ".join(r["name"] for r in found)
@@ -80,7 +83,8 @@ def build(conn, message, options: dict, limit: int, chat_limit: int | None = Non
         for r in found:
             listed = repo_listing.names(conn, r["repo_id"], repo_listing.ref_of(r))
             before += project_rules.section(listed["rules"]).lstrip() + "\n\n" if listed and listed["rules"] else ""
-    after = f"\n\n{_ask(message['mode'], found, options)}"
+    own = {r["name"]: checks for r in found if (checks := project_checks.names(conn, repos.row(conn, r["repo_id"])["root_path"]))}
+    after = f"\n\n{_ask(message['mode'], found, options, own)}"
     room = limit - len(before) - len(after) - min(len(chat), prompt_budget.MIN_CHAT) - len(repo_looks.OFFER) - 200
     after = repo_looks.text(conn, message, found, cloud, room) + after
     # Names are a help, not a must: they only take room the plan and the newest chat leave.

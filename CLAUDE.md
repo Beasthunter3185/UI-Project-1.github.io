@@ -8,7 +8,9 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 
 ## Budget & Runtime Rules (CRITICAL)
 - Claude Code Pro is used ONLY during interactive development—NEVER inside runtime code or background workers.
-- ZERO paid runtime dependencies: runtime inference must use free-tier APIs (e.g., Gemini Flash, Groq) or local models on the secondary PC.
+- The system must work fully without paying: free-tier APIs (e.g., Gemini Flash, Groq) and local models on the PCs are the default, and nothing may depend on a paid model.
+- Paid models may be planned and offered as a choice (allowed by the operator on 2026-12-29), through step 25 of `docs/next-features.md` only. Until its spending limits exist, no code may call one, and `free_only` and the
+  refusal of non-free OpenRouter models stay. With step 25: off until the operator sets a limit per day and in total, never chosen by default or by the system itself, never for a private repo's code.
 - Secondary PC jobs MUST verify `compute_enabled == True` and an active lease TTL (e.g., 60s lease, 20s heartbeat) before and during execution; release leased tasks cleanly on toggle-off, disconnect, or lease expiry. One exception, approved by the operator: after a lost connection a model may finish its text (see Long Runs).
 
 ## Architecture & Directory Layout
@@ -109,13 +111,16 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 ## Testing
 - `pip install -r coordinator/requirements-dev.txt`, then `python -m pytest` from the repo root.
 - Tests and smoke runs use temporary DB and runs-root paths (`create_app(db_path=..., runs_root=...)`), never `coordinator/state.db` or `runs/`.
+- A test must fail when the thing it names breaks. Show the damage a rule prevents (a second PC gets the lease, a file is overwritten), not that a line or a word exists. After a new rule, remove it once and see a test fail.
+- `python scripts/try_the_tests.py --rules --only <changed files>` does that by itself in copies: it breaks the code and lists what no test notices. Read each miss; some make no difference.
+- `tests/test_dashboard_browser.py` opens the real dashboard in a browser and presses its buttons. It is skipped without `TEST_BROWSER_PYTHON` (a Python with Playwright), so say so when it did not run. `tests/test_worker_app.py` runs on Windows only.
 
 ## Coding Conventions
 - Keep modules small, clear, and ideally under 250 lines.
 - Use explicit Pydantic v2 models / typed JSON schemas for tasks, nodes, leases, and stage transitions.
 - Comment non-obvious networking, async loops, lease/TTL checks, and state transitions.
 - Before editing multiple files, propose a 3-5 bullet plan and wait for confirmation if the scope is large.
-- Do not introduce paid APIs, heavy containers, or extra frameworks without asking first.
+- Do not introduce a paid API (other than as the rule above allows), heavy containers, or extra frameworks without asking first.
 
 ## Review Chain (`chain.py`)
 - `POST /runs` with `auto_fan_out` (default) seeds a `developer` task; with `chain_reviews` (default) it also stores `spec.orchestration`, which turns the chain on. `chain_reviews: false` is single-task mode.
@@ -207,6 +212,15 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Prompts use the stored description, never the live one. `jobs.check` runs before anything leaves the PC. Keys go to the worker as `WORKER_TOOL_KEYS` and are never logged; a failing tool is logged by exception type only.
 - `mcp` is imported lazily: the worker must run without it. Its Windows part needs pywin32, so `apps/worker/build.py` adds its folders to the `_pth` file and tests the import.
 
+## Projects with their own checks (`docs/projects.md`)
+- A repo's install and test commands are written, installed and tried only in the panel on a PC (`worker_app/project_setup.py`, `WORKER_PROJECTS`). The coordinator learns names (`HardwareProfile.projects`),
+  never a command; a policy names them as `project:<name>`. `project_checks.CAN_CHECK` gives the run only to a PC that has all of them. A task never installs.
+- `worker_node/projects.py`: a check gets one commit's files in a folder that keeps what was installed. A check that ran no test is an error, never a pass.
+- `apart` means the code of strangers: it runs only through `worker_node/box.py`, in a WSL2 system without Windows drives or programs, as a user without rights. Never add a
+  way to run such code outside it: `pytest`, `svg-build` and `try_app` are refused. A change to `worker_app/box_setup.sh` needs a new `VERSION` there and in `box.py`.
+- With project checks in the policy, a model may not change the files that say what they mean (`edits._PROJECT_FILES`).
+- `test_list.py` tells the developer model which checks run and which existing tests are about its files. Read from the repo, never written by a model; last in the prompt, so it takes no room from a file.
+
 ## Assistant, Project Rules, Corrections (`docs/assistant.md`, schema v27)
 - `assistant_commands.py` is the fixed list. A look only reads; everything else is a card the operator presses, and the button calls the normal route from the browser. Never add a command for approving, accepting, keeping, publishing, keys, permissions or compute on, and never build a card from the model's words.
 - `assistant_looks.py` marks every line about a repo; `assistant_prompt` leaves lines of private repos out for a cloud model. A new look must do the same.
@@ -244,6 +258,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `docs/live-assistant.md` and `docs/live-mode.md` hold the plan of steps 11 to 17 and what is built. Speech must never count as permission.
 
 ## Dashboard (`dashboard/`)
+- `shell.load` checks after loading that the operator still wants the same run; a refresh that was already under way must never put the old one back.
 - Plain HTML, CSS and classic scripts, no build step. Tabs: Stage (default), Nodes & Tok/s, DAG & Loops, Ask (`assistant.js`), Build, Alerts, Settings. `shell.OLD` keeps `#plan` and `#deploy` links working. `core.js` (helpers, `App` state) loads first, `shell.js` (tabs, run bar, polling) last.
 - `server.py` serves only the names in `ASSET_NAMES` and `ORBITAL_NAMES`; a new file must be added there and in `index.html` (a test compares them). The orbital modules are served from `docs/orbital/`, their only copy, so deploy that directory too.
 - Server text goes in with `textContent`, never `innerHTML`. Colours in `dashboard.css` must equal `OrbitalRender.T` (tested).
@@ -307,6 +322,9 @@ Plans, what already exists and the open decisions are in `docs/next-features.md`
 
 **Later steps**
 - Step 5 (try a cloud model) is built on branch `step-5-model-check`, waiting for the operator's test. So are steps 6 to 9: `step-6-take-turns`, `step-7-combine`, `step-8-build-tab`, `step-9-assistant`.
+
+- Step 21a (a project's own checks, the separate Linux box) is built on branch `step-21a-project-checks`, waiting for the operator's test.
+- Planned, not started: steps 18, 20, 21b, 22 to 24 (issues, forks and player tests, new projects) and 25 to 29 (stronger model, working in rounds, fitting tests, finding the right place, more PCs).
 
 **4. Reviews that block over a guess** (goes with permissions and decision levels)
 - Built on branch `step-1-accept-review`, waiting for the operator's test (`docs/next-features.md`, step 1). First live case: a contrarian blocked a correct one-line fix because `add` might have been meant to subtract.

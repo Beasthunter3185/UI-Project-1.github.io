@@ -11,10 +11,10 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from .gate_models import CheckName
+from .gate_models import FixedCheck
 from .role_models import Choices, PlanRole, RunRole, TurnRole
 
-CHECK_NAMES: tuple[str, ...] = CheckName.__args__
+CHECK_NAMES: tuple[str, ...] = FixedCheck.__args__
 
 
 def _unique(names: list) -> list:
@@ -23,7 +23,7 @@ def _unique(names: list) -> list:
     return names
 
 
-Checks = Annotated[list[CheckName], Field(max_length=len(CHECK_NAMES)), AfterValidator(_unique)]
+Checks = Annotated[list[FixedCheck], Field(max_length=len(CHECK_NAMES)), AfterValidator(_unique)]
 Rounds = Annotated[int, Field(ge=1, le=11)]
 Hold = Annotated[float, Field(ge=5, le=300, allow_inf_nan=False)]
 Decay = Annotated[float, Field(ge=1, le=300, allow_inf_nan=False)]

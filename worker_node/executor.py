@@ -129,7 +129,7 @@ class Executor:
         await self._advance(job, Stage.ISOLATE)
         payload = TaskPayload.model_validate(task.payload)
         model = self.choose_model(payload)
-        work = RepoTask(self.settings.repos_root, task, repo, payload, self.settings.context_tokens)
+        work = RepoTask(self.settings.repos_root, task, repo, payload, self.settings.context_tokens, self.settings.projects)
         response, steps = "", []
 
         async def write() -> tuple[str, str]:

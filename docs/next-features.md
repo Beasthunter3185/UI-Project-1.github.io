@@ -1,7 +1,7 @@
 # Next features
 
 Plans for the four "Next Objectives" in `CLAUDE.md`, checked against the code on 2026-12-26, after step 1 (schema v23).
-**All steps are built.** Each step gets its own branch, so you can try it, debug it and accept it
+**Steps 0 to 17, 19 and 21a are built.** Steps 18, 20, 21b and 22 to 29 are plans. Each step gets its own branch, so you can try it, debug it and accept it
 before the next one starts.
 
 | Step | Feature | Size | When you have tried it, say |
@@ -417,6 +417,190 @@ writes a to-do list, so plain questions cost no cloud request, and only failed c
 - **Mixture models** use only a few billion of their parameters for each word, so they stay usable when a part lies in normal memory. Fit
   and speed on the 20 GB card have to be measured.
 - Agent Worker starts Ollama if it is closed while compute is on (a tick, on by default), and says so.
+
+## Steps 21 to 24. Fixing issues in other people's repos, and new projects
+Asked for on 2026-12-29. The goal: name a GitHub repo or an idea in the Ask tab or by voice, and the system sorts the work, splits it, proves each part
+and stops at conditions fixed beforehand. The example is `PrismarineJS/mineflayer`, read at `34bcfd2`.
+
+**No cloud environment.** The VM manages, the PCs work, and GitHub runs the large test matrix on a public fork. Claude helps to build this and
+may take a hard issue by hand; it is never part of the running system.
+
+**Order:** 21a (built), 21b, 26, 22, 27, 25, 28, 23, 24, 29. Without 21 no fix in such a repo can be proven. Step 20 can come before or between them and decides how hard an issue the PCs manage.
+
+### The loop
+| Stage | What happens | It goes on when | It stops when |
+|---|---|---|---|
+| Sort | each issue gets a group and a reason | you picked issues | nothing is picked |
+| Reproduce | a new test shows the bug | the test fails on the untouched code, for the reason in the issue | 3 tries without such a test: "could not reproduce" |
+| Fix | one part, only its listed files | the new test passes | 3 failed tries (`max_retries`) |
+| Check | linter and existing tests | nothing that passed before fails now | as above: it counts as a failed try |
+| Review | tester, then contrarian | both pass | `BLOCK`, as today |
+| You | read it, accept it, send it to the fork | GitHub's tests pass there | you say no |
+
+- **An issue is finished** when it is fixed and accepted, waits for a player, or was closed with a reason. **A project is finished** when that holds
+  for every issue you picked. A model saying "done" never counts.
+- Each list of issues also has a time limit you set (default 8 hours of work). When it is reached, the task at hand ends and a report is written.
+- Every task starts fresh from files and records, as today, not from a long chat.
+
+## Step 21a. Project profiles: built
+Built on 2026-12-29 on branch `step-21a-project-checks`; how to use it is in `docs/projects.md`. Tried with mineflayer in a cloud session: suggested its
+commands, installed in 17 s, linter 4 s, the quick test for 1.21.6 in 24 s; it passes with the fix for #4147 and fails without it. **Not tried yet:**
+Windows, real WSL2 (the box's script ran in a throwaway Ubuntu), your models.
+Different from the plan below: a way to run only one test comes with step 21b; a changed lock file is only mentioned in the check's output, you press **Install and
+try again**; Mojang's terms are not asked for, because the suggested quick test needs no server. Added on your wish: the developer model gets a list of the
+existing tests about its files, each with file and line, and which checks will run (`worker_node/test_list.py`).
+
+**Before:** `gate_models.CheckName` knows pytest, ruff, a JavaScript syntax check and svg-build. A project with `npm test` cannot be checked.
+- Agent Worker gets a section **Projects**: per repo folder, an install command and up to four named checks (such as `lint`, `test`), each with a time
+  limit and a way to run only one test. It suggests them from `package.json`, `pyproject.toml` and the project's workflows; you read and save them.
+- The coordinator learns the repo and the names of its checks, never a command, as with `WORKER_APPS`. A policy may name these checks for that repo only.
+- Installing runs only when you press it, or after a yes when the lock file changed. Tasks use the result; they never install.
+- **A check that ran no test is an error, not a pass.** The profile says how the number of tests is read from the output.
+- Checks that need a long start (mineflayer starts a Minecraft server) get their own time limit, up to 60 minutes, one at a time per PC.
+- **Strangers' code runs apart from your Windows account:** in WSL2, under a user without access to your Windows drives, with only the copy of the
+  repo. The panel checks that this holds before it accepts a profile. Your own repos stay as they are.
+- **Mineflayer:** Node 22 or newer and Java in WSL2; `npm run lint`, the internal tests, and the external tests for one version, such as
+  `npm run mocha_test -- -g "mineflayer_external 1.21.6v"`. The tests download Mojang's server; you accept Mojang's terms once, in the panel.
+
+**Decision:** WSL2 (default; it needs about 10 GB and one restart), or a second Windows account, which is weaker but needs no Linux.
+**To try:** does the worker reach WSL2 reliably from its Windows session?
+**Measured on 2026-12-29** in a cloud session (4 cores) with `scripts/mineflayer_lab.sh`: one version takes about 20 s with the simulated server and 1 min
+with Mojang's server (55 tests on 1.21.6), one test there 12 s. So a time limit of 10 minutes is enough for one version. Two tests with the simulated server fail
+now and then on the untouched code too (2 of 24 runs): step 21b must repeat a failing test before it counts.
+
+## Step 21b. Proof that a bug existed
+- A part may be marked **fixes a bug**. It then has two tasks: one writes only a new test, the next one only the fix.
+- The worker runs the new test on the start commit. It must fail; the output is kept. After the fix the same test, unchanged, must pass.
+  `gates.require_passed` asks for both results.
+- The tester is shown the issue and the failing output and answers one question: is this the bug that was reported?
+- Tests that already failed before the work are known from `baselines` and never count against the fix. A test that fails only sometimes is run
+  three times and shown as unsteady.
+
+## Step 22. Issue desk
+**Now:** issues are not read anywhere.
+- In the Build tab, a repo gets **Issues**. The coordinator reads public issues from GitHub without a token, slowly and cached, like `github_ref.py`.
+  Without a token GitHub allows few requests per hour, so it reads new and changed issues only.
+- A model puts each into a group and says why. Code checks what can be checked: a linked open fix, a version, a code sample.
+
+| Group | When | What you can press |
+|---|---|---|
+| Fix now | a bot or a test can show it | **Make a plan** |
+| Needs a player | feel, looks, anti-cheat, a real client | **Make a plan**, ends with a player test (step 23) |
+| Needs information | no version, steps or error | **Write a question** (text to copy) |
+| Skip | an open fix exists, or it is a question or a wish | **Move** to another group |
+
+- You can move an issue at any time; your choice stays. Several picked issues become one plan each, worked through in your order.
+- **One yes for a whole list:** you may approve several picked issues at once, with limits for all of them: hours, tries, and which checks. Each is still its own run, and nothing is published.
+- The assistant gets one look, `issues`, and one card, "make a plan from issue 4147". Approving stays in Alerts.
+- **Issue text is written by strangers.** It is data: marked as such in every prompt, never followed, no links opened, no code from it run outside
+  the profile's separate place. A plan shows the issue's own words next to what the model made of them.
+- **First tries in mineflayer,** as of 2026-12-29: #4147 (`bot.game.difficulty` is undefined) is fixed by hand, not sent: the test failed before
+  on the 5 versions tried and passes after on all 28 (simulated), and the same on a real 1.21.6 server; look at the fix in a fork before sending it. To skip: #4160 and #4161, open fixes exist. Needs information: #3768.
+
+**Decision:** only issues you name or filter (default), or all open ones. Mineflayer has about 450.
+
+## Step 23. Forks and player tests
+**Now:** the publisher pushes to a repo you own and opens the pull request there.
+- A repo may have two addresses: **from** (the original, read only) and **to** (your fork). You make the fork on GitHub; the publisher's token covers
+  only the fork. Everything `bare.py` refuses today stays refused.
+- After pushing, the dashboard shows whether GitHub's tests passed on the fork. For mineflayer that is 28 Minecraft versions. Actions must be
+  switched on once in the fork.
+- **The pull request to the original is yours:** the dashboard gives you GitHub's page with the text filled in: the issue, the cause, the failing and passing
+  test, and that AI helped. Nothing sends it for you. One open pull request per project at a time; the project's own rules on AI are shown first.
+- **Player test:** a card with the branch, a start command for that PC, and at most five things to look at. **Works**, **Still broken** with a note, or
+  **Later**. "Still broken" is one failed try, and the note goes to the developer as `payload.critique`. The card is an action item, so it needs a schema change.
+
+## Steps 25 to 29. As smooth as the big coding agents, on your own PCs
+Asked for on 2026-12-29. What makes those agents feel smooth is less the model than the way of working: they gather context, act, check the
+result and repeat, and you can steer them at any moment ([Claude Code](https://code.claude.com/docs/en/how-claude-code-works)). Here a developer model gets a prompt,
+may look things up four times, writes whole files once, and hears about the checks only in its next attempt.
+
+| What they do | Here today | Step |
+|---|---|---|
+| Change, run a test, read the error, change again | one answer per attempt; the assistant can, developers cannot | 26 |
+| Small edits instead of whole files | assistant only (`change_file`) | 26 |
+| You can say something while it works | assistant only, between steps | 26 |
+| Know which tests matter | a list with file and line (21a); every check always runs in full | 27 |
+| Find the right place in a large repo | file names, plain search | 28 |
+| Look things up in other repos and on the internet | documentation tool only | 28 |
+| Use a strong model where it counts | reviews and plans only | 25 |
+| Many at once | one task per PC; the parts of one repo run share one PC | 29 |
+
+## Step 25. A place for a stronger model
+**Now:** `repos.check_cloud` refuses every cloud model for work on a repo. Cloud models plan and review.
+- **Only the question to the model leaves the PC.** The PC keeps the copy, the file limits, the checks and git, exactly as for its own model. The new part is a
+  second `Runner` (`worker_node/runner.py`) that sends the prompt to the coordinator, which asks the provider. Keys never go to a PC.
+- Allowed per repo, off at first, and only for a repo you mark as public. Private repos stay on your PCs. The approval card says so.
+- **Used last:** a list may say "after two failed tries on a PC". Free cloud models can be used the same way, so this helps before you have any credit.
+- Any provider with the usual interface works. Claude gets a connection of its own, because Anthropic describes its OpenAI-compatible one
+  [as meant for testing](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk).
+- **Money:** a price per million tokens, a limit per day and one in total. Each request reserves its largest possible cost before it is sent, and nothing is sent once a limit
+  is reached. A provider that costs money is off until you set both limits.
+- **Entrance exam:** ten bugs that are already fixed, such as #4147. The model gets the code from before the fix; the test decides. The result, with
+  time and cost, stands next to the model's name. The same exam tells you which model on a PC is worth using (step 20).
+
+**Decided on 2026-12-29:** paid models are allowed as a choice. The rule in `CLAUDE.md` says so: off until you set both limits, never needed, never used for a private repo's code.
+**Order of building:** the spending limits first, then the connection.
+
+## Step 26. Working in rounds
+- Within one attempt a developer may change something, run a check and read the result, up to 12 rounds and 30 minutes. Today a failed check costs a whole attempt.
+- Three requests are added next to `READ`, `SEARCH` and `LIST`: `CHANGE` (replace one place), `RUN` (a check of this run, by name, optionally one test) and `DONE`.
+  A name that is not on the list is refused; no model writes a command.
+- Rounds never decide anything. After `DONE` the full checks run on the commit as today, and `gates.require_passed` stays the only way through.
+- Output is shortened to the first error and the last lines. Older rounds shrink to one line each, so a small model does not lose the task.
+- Two rounds with the same error, and the prompt says so; three, and the attempt ends. That stops a model going in circles.
+- **You can write to a running task.** The note is read before the next round. The dashboard shows each round in one line: "changed game.js, test failed: ...".
+- After a restart the PC goes on from the last round: every round is a commit on the `wip/` branch.
+
+## Step 27. Tests that fit themselves
+- **Which tests:** first the new test, then those in the list of 21a, then everything once at the end. The order comes from which test files name or import the changed
+  files, and from which files changed together in git's history.
+- One study with two models on their own PCs reports that telling an agent which tests to look at cut broken tests by 70 percent, while telling it
+  only to work test-first did not ([TDAD, 2026](https://arxiv.org/abs/2603.17973); small sample, read in a search result, not in full).
+- **Unsteady tests:** a failing test outside the change is repeated three times, also on the start commit. Mineflayer has two of them.
+- **Commands that repair themselves, up to a point:** if installing fails, the PC names the usual causes (wrong Node version, missing Java, no lock file) and suggests a
+  changed command. You press **Save**; no model and no repo changes a command.
+- **No tests at all:** the first part of a plan writes a few for what is about to change, and they must pass on the untouched code.
+- **For you:** the assistant answers "which tests does mineflayer have for digging?" with names, files, lines and their last result.
+
+## Step 28. Finding the right place, here and elsewhere
+- **A map of the repo:** each PC keeps a list of functions and classes with file and line, and who uses them, per commit. A task gets the part around its words, cut to size, as
+  [Aider does](https://aider.chat/docs/repomap.html). Python's own parser and plain patterns first; a parser library (tree-sitter) only after asking you.
+- **The error leads:** file names and lines in an error or an issue are looked up before a model is asked, with the last commits that changed them.
+- **Installed packages count as readable:** their source is already in the project's folder, in exactly the version that runs. Many mineflayer bugs come from
+  `minecraft-data` or `prismarine-*`. This needs no internet.
+- **Related repos:** the packages' own public repos and the project's issues, pull requests and releases: "was this reported or fixed before?" Read by the coordinator,
+  slowly and cached. GitHub allows few searches per minute, and searching code needs a sign-in; so code is searched in a read-only copy on the PC.
+- **The internet:** documentation pages of packages the project uses, and pages you name. A free general search needs a service with a key; you choose it.
+- **What may go out:** words from public issues and package names. For a private repo nothing goes out unless you press **Search for this** and see the words.
+- **What comes in is data.** Every find is marked with its address, never followed as an instruction, and no code from it runs. If a fix copies from elsewhere, the closing report
+  names the source and its licence.
+
+## Step 29. More PCs, more at once
+- **A new PC says what it can do,** as it does today: model, memory, checks, tools. New: which programs it has (Node, Java, the Linux box) and how fast its model
+  was in the exam. The task looks for the PC, so nothing has to be set up per PC in the dashboard.
+- **A PC without a graphics card is useful:** it installs, runs tests, repeats unsteady ones and answers searches. Running checks apart from the PC that wrote the code
+  also frees the graphics card for the next question.
+- **Work moves between PCs:** today a repo run stays where it began, because the commits are only there. A PC would upload its `wip/` commits as one file (`git bundle`), checked
+  against the commit names the coordinator knows, and another PC loads it. Then parts that do not depend on each other run on several PCs.
+- **Setting up the next PC in a minute:** a profile can be saved to a file and opened in the panel of the next PC, where you read it and press **Save**. The dashboard shows which PC still
+  lacks which project. Commands never come over the network.
+- **Several issues at once:** one per PC, each with its own copy. This works with 21a as soon as two PCs have the project.
+- **Two tries for a hard one:** two PCs with different models work on the same bug; the first whose test passes goes to review.
+
+**Order:** 26 brings the most, because every other step gets better with it. 27 needs 21b. 28 can be built in halves: the repo itself, then the outside.
+25 is worth it once the exam bugs exist. 29 is worth it once a list of issues is waiting (step 22).
+
+## Step 24. New projects
+**Now:** the Folders picker saves a run without a repo; a repo must exist before agents can work in it.
+- In Build: **New project**, with a kind (web page, Python program, Node program, Minecraft bot) and a name. Agent Worker makes the folder in the repos
+  folder after a yes on that PC: git, a start commit, an `AGENTS.md`, one passing test and a finished profile from step 21a.
+- The idea goes to the planner, which asks at most three questions and writes "finished when" conditions. Each must name a check or a player test.
+  You approve them with the plan.
+- Default tools per kind are suggested, not switched on. Your own rules go into `AGENTS.md`; the dashboard can change it through a normal run.
+- GitHub stays your choice: a button opens GitHub's page for a new repo. Nothing creates one by itself.
+
+**Decision:** which kinds come first. Default: Python program and Node program, then the other two.
 
 ## After that
 Two loops at once on one PC, `llama.cpp` for larger models, and limiting how long a review model thinks. They wait for

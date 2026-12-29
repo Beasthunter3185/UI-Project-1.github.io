@@ -155,7 +155,7 @@ WORKS: dict[str, tuple[type[_Command], str]] = {
     "change_file": (ChangeFile, '{"command": "change_file", "place": "practice", "path": "src/calc.py"}  then one ``` block with: a line <<<<<<< OLD, the exact old lines, a line =======, the new lines, a line >>>>>>> NEW'),
     "delete_file": (DeleteFile, '{"command": "delete_file", "place": "practice", "path": "src/old.py"}'),
     "rename_file": (RenameFile, '{"command": "rename_file", "place": "practice", "path": "a.py", "to": "b.py"}'),
-    "run_check": (RunCheck, '{"command": "run_check", "place": "practice", "check": "pytest"}  or ruff, node-check, svg-build'),
+    "run_check": (RunCheck, '{"command": "run_check", "place": "practice", "check": "pytest"}  or ruff, node-check, svg-build, or better one of the repo\'s own checks if list_repos names some'),
     "try_app": (TryApp, '{"command": "try_app", "place": "practice", "steps": ["open /login", "fill Name: Ann", "click Save"], "phone": false}  starts the app and tells you what is on the page and which errors it has; steps may be empty'),
 }
 _BODY = re.compile(r"^(?P<fence>`{3,}|~{3,})[^\n]*\n(?P<body>.*)^(?P=fence)[ \t]*$", re.M | re.S)

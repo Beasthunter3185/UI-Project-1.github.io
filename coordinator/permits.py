@@ -12,11 +12,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from . import db, desk, repos, workspaces
+from . import db, desk, project_checks, repos, workspaces
 from .assistant_commands import WORKS
 from .assistant_looks import Found, Line
 from .assistant_looks import NotFound as NothingThere
 from .errors import LeaseError, NotFound
+from .gate_models import PROJECT, RUNS_CODE
 from .requests import DeskJob
 
 EXPIRE_SECONDS = 600
@@ -51,6 +52,8 @@ def start(conn, app, message, command: str, fields: dict) -> Found | None:
     """Do it if this is already allowed, else ask. Something to tell the model instead, if it cannot be done."""
     try:
         space = workspaces.find(conn, app, message["chat_id"], fields["place"], app_needed=command == "try_app")
+        if command == "run_check":
+            _known(conn, space, fields["check"])
     except NothingThere as exc:
         return Found(lines=[Line(text=f"Not possible: {exc}.")])
     more = {k: v for k, v in fields.items() if k in ("path", "to", "text", "old", "check", "steps", "phone")}
@@ -67,6 +70,16 @@ def start(conn, app, message, command: str, fields: dict) -> Found | None:
     conn.execute("UPDATE assistant_messages SET started_at = ?, task_id = NULL WHERE message_id = ?", (time.time(), message["message_id"]))
     workspaces.note(conn, space, f"Asked: {_does(command, fields)}")
     return None
+
+
+def _known(conn, space, check: str) -> None:
+    """Asked before the operator is, so that they never allow something that cannot run."""
+    said = project_checks.offers(conn, repos.row(conn, space["repo_id"])["root_path"]).get(space["node_id"])
+    own = ", ".join(said.checks) if said else ""
+    if check.startswith(PROJECT) and check not in (said.checks if said else []):
+        raise NothingThere(f"{space['node_id']} has no check {check} for this repo" + (f"; it has {own}" if own else ""))
+    if said and said.apart and check in RUNS_CODE:
+        raise NothingThere(f"the code of this repo runs only in a separate Linux box; use {own or 'one of its own checks, once its owner has installed it'}")
 
 
 def _go(conn, message, command: str, fields: dict, wanted: DeskJob, space) -> None:
@@ -96,8 +109,10 @@ def _view(conn, permit) -> Permit:
                   "This runs the project's code, also what the model just wrote, with your Windows account. The copy is no wall against that."]
         for_chat = f"It may start the app of {name} and click through it without asking again."
     else:
-        lines.append("This runs the project's code, also what the model just wrote, with your Windows account. The copy is no wall against that.")
-        for_chat = f"It may run the fixed checks (pytest, ruff, node-check, svg-build) in this copy of {name} without asking again."
+        said = project_checks.offers(conn, repos.row(conn, space["repo_id"])["root_path"]).get(space["node_id"])
+        lines.append("This runs the project's code, also what the model just wrote, in the separate Linux box of that PC, away from your files." if said and said.apart else
+                     "This runs the project's code, also what the model just wrote, with your Windows account. The copy is no wall against that.")
+        for_chat = f"It may run the fixed checks (pytest, ruff, node-check, svg-build) and the project's own checks in this copy of {name} without asking again."
     text = f"Replace:\n{wanted.old}\n\nWith:\n{wanted.text}" if permit["command"] == "change_file" else "\n".join(wanted.steps) or wanted.text
     return Permit(permit_id=permit["permit_id"], chat_id=permit["chat_id"], title=f"May the assistant {_does(permit['command'], fields)}?", lines=lines,
                   text=text, for_chat=for_chat, expires_at=permit["created_at"] + EXPIRE_SECONDS)
