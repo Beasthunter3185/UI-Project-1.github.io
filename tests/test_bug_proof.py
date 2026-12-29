@@ -122,6 +122,7 @@ def test_a_test_that_shows_nothing_is_sent_back(client, app, tmp_path, repo):
         go(app, tmp_path, answer)
         proof = task(client, run_id, "total-proof")
         assert proof["status"] == "queued" and proof["failures"] == n and why in proof["payload"]["critique"], (answer, proof["payload"]["critique"])
+        assert n < 6 or "do not fix the bug" in proof["payload"]["critique"]  # Otherwise "the checks failed" reads like a call to fix it.
     go(app, tmp_path, SHOWS)
     proof = task(client, run_id, "total-proof")
     assert proof["status"] == "done"
@@ -333,6 +334,55 @@ def test_the_command_for_one_file(tmp_path):
         sh(repo, "add", "-A")
         sh(repo, "commit", "-qm", tool)
         assert project_suggest.suggest(repo)["one"] == command
+
+
+def test_an_ordinary_part_is_not_excused_for_old_failures(client, app, tmp_path, repo, monkeypatch):
+    from worker_node.repo_task import RepoTask
+    monkeypatch.setattr(RepoTask, "failing", lambda self, results: {"pytest": ["tests/test_calc.py::test_old"]})  # A worker that claims it.
+    run_id = plan(client, part("other", bug=False), part(deps=("other",)))
+    go(app, tmp_path, FIXED)
+    with app.state.db.transaction() as conn:
+        assert "test_old" in conn.execute("SELECT checks FROM baselines").fetchone()[0]
+    assert task(client, run_id, "other")["status"] == "queued" and not any(g["known"] for g in gates(client, run_id))
+    assert "written before the fix" not in task(client, run_id, "other")["payload"]["critique"]
+
+
+def test_a_worker_that_does_not_say_what_it_changed_proves_nothing(client, app, tmp_path, repo, monkeypatch):
+    from worker_node.client import CoordinatorClient
+    real = CoordinatorClient.gate
+
+    async def silent(self, task_id, lease_id, head, results, changed, failing):
+        assert changed == ["tests/test_total.py"]
+        said.append(1)
+        return await real(self, task_id, lease_id, head, results, [], failing)
+    said = []
+    monkeypatch.setattr(CoordinatorClient, "gate", silent)
+    run_id = plan(client)
+    go(app, tmp_path, SHOWS)
+    assert task(client, run_id, "total-proof")["status"] != "done" and not gates(client, run_id) and said
+
+
+@pytest.mark.parametrize("which, says, runs, status, failing", [
+    ("steady", ["", "x"], 1, "passed", None),  # A check that passes is not run again.
+    ("steady", ["old"], 1, "failed", ["old"]),
+    ("steady", ["new", "", "new"], 3, "failed", ["new"]),
+    ("twice", ["new", ""], 2, "passed", None),
+    ("twice", ["new old", "old"], 2, "failed", ["old"]),
+])
+def test_how_often_a_check_runs(which, says, runs, status, failing):
+    import asyncio
+    from types import SimpleNamespace
+
+    from coordinator.gate_models import CheckResult, CheckSpec
+    from worker_node import bug_test
+    left, ran = list(says), []
+
+    async def check(spec, head, only=None):
+        ran.append(left.pop(0))
+        return CheckResult(name="pytest", status="failed" if ran[-1] else "passed", exit_code=int(bool(ran[-1])), duration_seconds=0, output="x", failing=ran[-1].split() or None)
+    job = SimpleNamespace(check=check, projects=None, repo=SimpleNamespace(known={"pytest": ["old"]}, root_path="demo"))
+    result = asyncio.run(getattr(bug_test, which)(job, CheckSpec(name="pytest"), "a" * 40))
+    assert (len(ran), result.status, result.failing) == (runs, status, failing)
 
 
 def js(file, code):

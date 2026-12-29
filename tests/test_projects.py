@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from conftest import DASH, WORKER
@@ -205,6 +206,17 @@ def test_strangers_code_runs_in_the_box(linux, repo, monkeypatch):
     assert (linux / "box" / place.name / "work" / "node_modules" / "x" / "empty").is_dir()
     place.clear()
     assert not (linux / "box" / place.name).exists()
+
+
+def test_plain_pytest_never_runs_the_code_of_strangers_outside_the_box(tmp_path, repo):
+    from worker_node import checks
+    ran = tmp_path / "ran"
+    head = add(repo, tests__test_x_dot_py=f"open({ran.as_posix()!r}, 'w')\ndef test_x(): pass\n")
+    tree = SimpleNamespace(main=repo, path=repo, tracked=lambda: ["tests/test_x.py"], head=lambda: head, dirty=lambda: False)
+    for where in ("apart", "here"):
+        setting = json.dumps({"demo": project(where, test="python t.py").model_dump()})
+        found = asyncio.run(checks.run_check(CheckSpec(name="pytest"), tree, head, setting))
+        assert (found.status == "error", ran.exists()) == (where == "apart", where == "here"), found.output
 
 
 def test_nothing_enters_a_box_that_is_not_apart(linux, repo, monkeypatch):
