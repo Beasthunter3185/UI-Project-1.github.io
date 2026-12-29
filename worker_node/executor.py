@@ -11,7 +11,7 @@ from coordinator.prompting import NO_VERDICT, build_prompt, judge, verdict_quest
 from coordinator.role_models import is_cloud_model
 from coordinator.usage import Completion
 
-from . import baseline, desk, listing, live_report, lookups, planning_looks, replies, tools, workspace
+from . import baseline, desk, listing, live_report, lookups, planning_looks, replies, tests_first, tools, workspace
 from .client import CoordinatorClient, CoordinatorError
 from .config import WorkerSettings
 from .crew import Crew
@@ -136,7 +136,9 @@ class Executor:
             """Ask the model and commit its answer. Returns the commit and what it looked at first."""
             nonlocal response, model, steps
             ready = await self.crew.prepare(job, task, payload, work=work)
-            model, steps, work.notes = ready.model, ready.steps, ready.notes
+            tests = await tests_first.add(self, job, task, work, payload, ready)
+            model, steps = ready.model, [*(["tests first: " + ready.model] if tests else []), *ready.steps]
+            work.notes = ready.notes + (tests_first.NOTE.format(names=", ".join(tests)) if tests else "")
             prompt = build_prompt(await work.prompt(), payload.critique, False, "")
             # Not the whole prompt: it shows this branch, which the same answer may have changed.
             question = [payload.prompt, payload.critique, work.allowed, work.tree.base_sha]

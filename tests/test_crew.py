@@ -4,7 +4,7 @@ import json
 
 import httpx
 import pytest
-from repo_helpers import GOOD, detail, enable, make_repo, register, repo_run, sh, work
+from repo_helpers import BAD, GOOD, Runner, block, detail, enable, make_repo, register, repo_run, sh, work
 from test_swarm_loop import add_task
 from test_swarm_loop import enable as enable_pc
 
@@ -304,3 +304,49 @@ def test_preflight_names_what_is_wrong_with_the_crew(tmp_path):
     assert "Larger" in str(look(tmp_path, mini, {**good, "eyes:1": 30_000 * 1024**2}))
     assert "WORKER_CONTEXT_TOKENS" in str(look(tmp_path, mini, good, context_tokens=None))
     assert "cannot be used" in str(look(tmp_path, {"router": "a-cloud"}, good))
+
+
+# --- tests first ---
+SPEC = "from calc import add\n\n\ndef test_spec():\n    assert add(1, 1) == 2\n"
+FIRST = {"tests_first": True}
+
+
+def repo_task(client, app, tmp_path, crew_file, replies, rounds=1, **extra):
+    """One developer task on the demo repo. Returns it as it stands, and the pretend model."""
+    make_repo(tmp_path / "repos")
+    enable(client)
+    run_id = repo_run(client, register(client), chain_reviews=False, **extra)
+    runner = Runner(*replies)
+    for _ in range(rounds):
+        work(app, tmp_path, runner, crew_file=file(tmp_path, crew_file))
+    return next(t for t in detail(client, run_id)["tasks"] if t["role"] == "developer"), runner
+
+
+def test_tests_are_written_and_committed_before_the_code(client, app, tmp_path):
+    task, runner = repo_task(client, app, tmp_path, FIRST, [block("tests/test_add_spec.py", SPEC) + BAD, GOOD])
+    assert "Do NOT do the task yet" in runner.prompts[0] and "return a - b" in runner.prompts[0]
+    assert "tests/test_add_spec.py. They are shown below" in runner.prompts[1] and "assert add(1, 1) == 2" in runner.prompts[1]
+    assert "return a - b" in runner.prompts[1]  # The code that came with the tests was left out.
+    assert task["status"] == "done" and task["attempt"] == 1
+
+
+def test_a_failing_first_test_sends_the_code_back_and_may_be_corrected(client, app, tmp_path):
+    wrong = SPEC.replace("== 2", "== 3")
+    task, runner = repo_task(client, app, tmp_path, FIRST, [block("tests/test_add_spec.py", wrong), GOOD], rounds=1)
+    assert task["status"] == "queued"  # Sent back.
+    again = Runner(GOOD + block("tests/test_add_spec.py", SPEC))
+    work(app, tmp_path, again, crew_file=file(tmp_path, FIRST))
+    assert len(again.prompts) == 1 and "assert add(1, 1) == 3" in again.prompts[0]  # Only written before the first try.
+
+
+@pytest.mark.parametrize("useless", [
+    "I would test add.\n", block("tests/test_add_spec.py", "def broken(:\n"), block("tests/test_calc.py", SPEC), block("tests/conftest.py", "x = 1\n"),
+    block("tests/other.py", SPEC)])
+def test_useless_first_tests_cost_nothing(client, app, tmp_path, useless):
+    replies = [useless, *([useless] if "===" not in useless else []), GOOD]
+    task, runner = repo_task(client, app, tmp_path, FIRST, replies)
+    assert task["status"] == "done" and task["attempt"] == 1 and "were written first" not in runner.prompts[-1]
+
+
+def test_no_first_tests_when_off_or_out_of_scope(client, app, tmp_path):
+    assert len(repo_task(client, app, tmp_path, {}, [GOOD])[1].prompts) == 1

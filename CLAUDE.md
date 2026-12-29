@@ -88,6 +88,9 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `RepoTask.brief` must not add to `RepoTask.shown`: the writer may replace only files it saw itself.
 - `Crew._ready` is kept over a lost connection, because running a step again would stop the answer still being written.
 
+## Tests Before the Code (`worker_node/tests_first.py`)
+- Off unless the crew file says `tests_first`. It only adds new pytest files, in a commit of their own, before the first try. It must never cost an attempt, change an existing test or add code.
+
 ## Comparing One Model With a Crew (`docs/compare.md`)
 - `python -m compare` runs 20 tasks through the real coordinator and worker in one process, with a temporary database, repos and tokens. Never point it at `state.db`, `runs/` or `WORKER_REPOS_ROOT`, and never import it from the app.
 - The hidden check in `compare/tasks/*.json` must never reach a prompt, a repo or a visible test. Every task needs a solution that passes it and a start that fails it (tested).

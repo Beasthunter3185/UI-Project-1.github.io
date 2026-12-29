@@ -42,6 +42,7 @@ An example for a 20 GB card. Use the names `ollama list` shows on your PC:
 |---|---|
 | `router` | the small model that sorts what the rules leave open. Leave it out to use rules only |
 | `models` | who does `see`, `plan`, `code`, `review`, `chat`. Anything not listed is done by the PC's normal model |
+| `tests_first` | `true`: before the code, the same model writes tests from the words of the task. Default: `false` |
 | `thinking` | `false` leaves every model at its own setting. Default: `true` |
 | `levels` | fixed levels, such as `{"code": "high"}`: `off`, `low`, `medium`, `high` or `max` |
 
@@ -52,6 +53,14 @@ An example for a 20 GB card. Use the names `ollama list` shows on your PC:
 - For `see`, choose a model that describes pictures. Pure text readers such as GLM-OCR copy text but explain little.
 
 - **Is it worth it?** Measure it on your own PC first: `docs/compare.md`.
+
+## Tests before the code
+With `"tests_first": true` the model that writes the code first writes tests, from the words of the task only. They are committed, the checks
+run them, and then the code is written.
+- Only on the first try, only in repo tasks whose checks include pytest, and only if the task may add a test file.
+- A test that contradicts the task may be corrected while the code is written, but not simply deleted.
+- If nothing usable comes back, the task goes on without it and no attempt is lost. It costs one more answer of the model.
+- It can misread the task the same way twice. Measure it first: `python -m compare ... --ways one,tests` (`docs/compare.md`).
 
 ## How the thinking level is chosen
 | | easy | normal | hard |

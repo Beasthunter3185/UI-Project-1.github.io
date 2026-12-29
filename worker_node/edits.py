@@ -60,6 +60,22 @@ def is_test(path: str) -> bool:
             or bool(re.search(r"(_test\.py|\.(test|spec)\.\w+)$", p.name)))
 
 
+def new_tests(found: Edits, base_files: list[str]) -> Edits:
+    """Only what tests_first.py may add: new Python files that pytest finds and Python can read."""
+    names = {PurePosixPath(p.lower()).name for p in base_files}  # Pytest refuses two of one name in plain folders.
+    keep = {}
+    for path, text in found.write.items():
+        name = PurePosixPath(path.lower()).name
+        if not re.fullmatch(r"test_.+\.py|.+_test\.py", name) or name in names:
+            continue
+        try:
+            compile(text, path, "exec", dont_inherit=True)
+        except (SyntaxError, ValueError):
+            continue
+        keep[path] = text
+    return Edits(write=keep)
+
+
 def apply(root: Path, edits: Edits, base_files: list[str], shown: set[str],
           allow_test_edits: bool) -> None:
     """Write the edits, or raise EditRejected before anything is written.

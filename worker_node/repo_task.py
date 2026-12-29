@@ -16,6 +16,7 @@ from .worktrees import Worktree
 
 log = logging.getLogger(__name__)
 MAX_LISTED, MAX_CONTEXT, MAX_DIFF = 400, 60_000, 100_000
+MAX_TESTS_FIRST = 20_000  # Characters. They take room from the files in the next prompt.
 
 FORMAT = """
 
@@ -224,6 +225,23 @@ class RepoTask:
         if not self.repo.combine and len(self.tree.diff(head)) > MAX_DIFF:
             raise NotVerified(f"the change is over {MAX_DIFF} characters, too large to review")
         return head
+
+    def may_add_tests(self) -> bool:
+        return any(edits.is_test(path) and not (self.tree.path / path).exists() for path in self.allowed)
+
+    def add_tests(self, answer: str) -> list[str]:
+        """Commit the new tests in an answer of tests_first.py. Anything else in it is left out."""
+        try:
+            found = edits.new_tests(edits.parse(answer), self.base_files)
+            if self.allowed:
+                found.write = {p: t for p, t in found.write.items() if not file_scope.problem([p], self.allowed)}
+            if not found.write or sum(map(len, found.write.values())) > MAX_TESTS_FIRST:
+                return []
+            edits.apply(self.tree.path, found, self.base_files, set(), False)
+        except edits.EditRejected as exc:
+            log.info("task %s: the tests written first were not used: %s", self.task.task_id, exc)
+            return []
+        return sorted(found.write) if self.tree.commit(f"tests first: {self.task.topic[:60]}") else []
 
     async def write(self, answer: str) -> str:
         """Apply and commit the answer. Returns the commit the checks will look at."""

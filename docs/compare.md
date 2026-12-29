@@ -1,10 +1,11 @@
 # Is a crew of small models better than one?
 
-`python -m compare` lets your models solve the same 20 small coding tasks in up to three ways and counts what really works:
+`python -m compare` lets your models solve the same 20 small coding tasks in up to four ways and counts what really works:
 
 | Way | What it is |
 |---|---|
 | One model | the model listed for `code` in your crew file, alone, with tests and up to three attempts |
+| One model, tests first | the same model, but it writes tests from the words of the task before the code. Only with `--ways one,tests` |
 | Crew on this PC | the whole crew file, one model after another, with reviews if it lists `review` |
 | Crew on two PCs | the same, but every model except the one that writes runs on your other PC |
 

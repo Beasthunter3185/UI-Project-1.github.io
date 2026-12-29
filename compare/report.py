@@ -6,7 +6,7 @@ from statistics import median
 
 from .lab import Result
 
-TITLES = {"one": "One model", "crew": "Crew on this PC", "two": "Crew on two PCs"}
+TITLES = {"one": "One model", "tests": "One model, tests first", "crew": "Crew on this PC", "two": "Crew on two PCs"}
 SURE = 0.05
 
 
@@ -46,7 +46,7 @@ def verdict(rows: list[Row], way: str) -> str:
     head = f"{TITLES[way]} against one model, {count} tasks: better in {better}, worse in {worse}. "
     if luck >= SURE:
         return head + "Too close to call: luck alone could do this. More rounds may settle it."
-    return head + ("The crew is better at these tasks." if better > worse else "One model alone is better at these tasks.")
+    return head + (f"{TITLES[way]} is better at these tasks." if better > worse else "One model alone is better at these tasks.")
 
 
 def render(rows: list[Row]) -> str:

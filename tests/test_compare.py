@@ -80,6 +80,21 @@ def test_both_ways_through_the_real_app(tmp_path):
     assert len(compare(tmp_path, {}, ["leap"])) == 2
 
 
+def test_tests_first_is_measured_with_the_same_one_model(tmp_path):
+    right = blocks(SAMPLES["leap"].solution)
+    own = blocks({"tests/test_leap_spec.py": "from dates import is_leap\n\n\ndef test_1900():\n    assert not is_leap(1900)\n"})
+    models = Models(own, right.replace("or year % 400 == 0", "or year % 400"), right)
+    (row,) = compare(tmp_path, {"tests": models}, ["leap"], ["tests"])
+    assert (row.way, row.outcome, row.attempts) == ("tests", "solved", 2) and models.asked == ["coder"] * 3
+
+
+def test_older_results_still_count():
+    file = command.crew.CrewFile.model_validate(CREW)
+    setups = {way: command._setup(file, 32768, way) for way in ("one", "tests", "crew")}
+    assert len(set(setups.values())) == 3
+    assert setups["crew"] != command._setup(file.model_copy(update={"tests_first": True}), 32768, "crew")
+
+
 def test_giving_up_is_not_solved(tmp_path):
     rows = compare(tmp_path, {"one": Models(*["nothing"] * 6)}, ["mean"], ["one"])
     assert [(r.outcome, r.attempts) for r in rows] == [("stopped", 3)] and "no file blocks" in rows[0].note
@@ -119,7 +134,7 @@ def rows(way, solved, count=20):
 def test_a_small_lead_is_not_called_a_win():
     assert chance(0, 0) == 1 and chance(5, 0) == 0.0625 and chance(6, 0) < 0.05 and chance(0, 6) == chance(6, 0)
     assert "Too close to call" in verdict(rows("one", 10) + rows("crew", 13), "crew")
-    assert "The crew is better" in verdict(rows("one", 10) + rows("crew", 18), "crew")
+    assert "Crew on this PC is better" in verdict(rows("one", 10) + rows("crew", 18), "crew")
     assert "One model alone is better" in verdict(rows("one", 18) + rows("crew", 10), "crew")
     text = render(rows("one", 10) + rows("crew", 13))
     assert "| One model | 10 of 20 | 10 | 0 | 1.0 | 5 s |" in text and "| t0 | easy | solved (5 s) | solved (5 s) |" in text

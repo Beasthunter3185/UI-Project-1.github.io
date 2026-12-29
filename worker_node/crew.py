@@ -36,6 +36,7 @@ class CrewFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     thinking: bool = True  # False: every model thinks as it is set up in Ollama.
+    tests_first: bool = False  # Tests from the words of the task, before the code (tests_first.py).
     router: str | None = Field(default=None, min_length=1, max_length=200)
     models: dict[Skill, str] = Field(default_factory=dict)
     levels: dict[Skill, Level] = Field(default_factory=dict)  # Fixed levels, instead of the rules.
