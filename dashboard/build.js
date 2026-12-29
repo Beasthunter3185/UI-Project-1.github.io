@@ -61,6 +61,7 @@
 
   async function start() {
     say("");
+    if (!picker) { say("Still reading your repos and models. Press again in a moment."); return false; }
     let body;
     try { body = request({ ...form(), models: picker.value() }); } catch (err) { say(err.message); return false; }
     if (body.repo_id && !confirm(`Start on ${repo().name} right away? Your PC runs the checks on code a model wrote. The work stays on its own branch; ${repo().default_branch} is not changed.`)) return false;
