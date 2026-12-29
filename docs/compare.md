@@ -22,7 +22,7 @@ nothing goes to the internet. Both sides use the same thinking levels, so only t
 4. Try `--tasks mean,leap` first: two tasks show whether everything is set up.
 
 Ctrl+C stops it. The same command goes on where it stopped. After changing the crew file it starts again for what changed.
-The table is saved in `compare/results/summary.md`.
+The table is saved in `compare/results/summary.md`. Answers the app could not use are in `compare/results/refused/`.
 
 ## With the second PC
 The other PC's Ollama listens only to itself. On that PC, open it to your own Tailscale devices, and close it again afterwards:

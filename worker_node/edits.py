@@ -34,7 +34,7 @@ def parse(answer: str) -> Edits:
     edits, text = Edits(), answer.replace("\r\n", "\n")
     for found in _BLOCK.finditer(text):
         path = (found["path"] or found["gone"]).strip()
-        if path in edits.write or path in edits.delete:
+        if path in edits.delete or (found["gone"] and path in edits.write):
             raise EditRejected(f"{path} appears twice")
         if found["gone"]:
             edits.delete.append(path)
@@ -42,6 +42,10 @@ def parse(answer: str) -> Edits:
         body, fenced = found["body"], _FENCED.match(found["body"])
         if fenced and not path.endswith(".md"):  # Models often wrap a file in a code fence.
             body = fenced["body"]
+        # Some models write their whole answer twice. The same content is no question; of two
+        # different ones nobody can say which was meant.
+        if edits.write.get(path, body) != body:
+            raise EditRejected(f"{path} appears twice with different content; give each file once")
         edits.write[path] = body
     if not edits.write and not edits.delete:
         raise EditRejected("the answer has no file blocks in the required format")

@@ -18,6 +18,7 @@ from .lab import Lab
 from .report import TITLES, Row, render
 from .two_pcs import TwoPcs
 
+VERSION = 2  # Raise it when the tasks, or how the app treats an answer, change: older results then no longer count.
 HERE = "http://127.0.0.1:11434"
 
 
@@ -38,9 +39,9 @@ def _arguments(argv):
 def _setup(file: crew.CrewFile, context: int, way: str) -> str:
     """Results of other models or settings must not be mixed in, so they get another name. The one model
     alone does not depend on the rest of the crew."""
-    said = {"context": context, "thinking": file.thinking, "code": file.models[Skill.CODE], "levels": file.levels.get(Skill.CODE)}
+    said = {"version": VERSION, "context": context, "thinking": file.thinking, "code": file.models[Skill.CODE], "levels": file.levels.get(Skill.CODE)}
     if way != "one":
-        said = {"context": context, "crew": file.model_dump(mode="json")}
+        said = {"version": VERSION, "context": context, "crew": file.model_dump(mode="json")}
     return hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()[:12]
 
 
@@ -87,9 +88,9 @@ async def run(args, file: crew.CrewFile, samples: list[tasks.Sample], ways: list
                 continue
             print(f"\n{TITLES[way]}: {len(todo)} to do" + (f", {len(done)} done before" if done else ""), flush=True)
             async with Lab((make_runner or runner)(way), writer, alone if way == "one" else args.crew.resolve(), args.context,
-                           reviews=way != "one" and Skill.REVIEW in file.models) as lab:
+                           reviews=way != "one" and Skill.REVIEW in file.models, refused=args.out / "refused") as lab:
                 for at, (number, sample) in enumerate(todo, 1):
-                    result = await lab.solve(sample)
+                    result = await lab.solve(sample, f"{way}-{sample.name}-round-{number}")
                     row = Row(**result.model_dump(), setup=setups[way], way=way, task=sample.name, level=sample.level, round=number)
                     with path.open("a", encoding="utf-8") as out:  # At once: a stopped comparison goes on here.
                         out.write(row.model_dump_json() + "\n")

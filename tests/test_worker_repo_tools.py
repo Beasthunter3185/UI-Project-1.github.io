@@ -67,12 +67,14 @@ def test_edit_rules(repos):
         edits.apply(root, edits.parse(answer), base, set(shown), allow)
 
     for answer, why in ((block("../x.py", "x\n"), "not a usable path"), ("just prose", "no file blocks"),
-                        (block("calc.py", "a\n") * 2, "twice"), (block("tests", "x\n"), "folder"),
+                        (block("calc.py", "a\n") + block("calc.py", "b\n"), "twice with different"), (block("calc.py", "a\n") + "=== DELETE: calc.py ===", "twice"), (block("tests", "x\n"), "folder"),
                         (block("tests/test_calc.py", "x\n"), "existing test"), (block("TESTS/Test_Calc.py", "x\n"), "existing test"),
                         ("=== DELETE: tests/test_calc.py ===", "existing test"), (block("sub/conftest.py", "x\n"), "controls"),
                         (block("pyproject.toml", "x\n"), "controls"), ("=== DELETE: nope.py ===", "does not exist")):
         with pytest.raises(edits.EditRejected, match=why):
             apply(answer)
+    twice = block("calc.py", "a\n") + "Here it is again:\n" + block("calc.py", "```python\na\n```\n")
+    assert edits.parse(twice).write == {"calc.py": "a\n"}  # The same content is no question.
     # A test this run added: correcting or renaming it is fine, deleting it to get past the checks is not.
     own = root / "tests" / "test_own.py"
     own.write_text("def test_own():\n    assert False\n")

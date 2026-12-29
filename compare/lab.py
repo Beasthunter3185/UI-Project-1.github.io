@@ -86,9 +86,10 @@ def _short(critique: str | None) -> str:
 
 
 class Lab:
-    def __init__(self, runner, model: str, crew_file: Path, context_tokens: int, reviews: bool, minutes: float = 30):
+    def __init__(self, runner, model: str, crew_file: Path, context_tokens: int, reviews: bool, refused: Path,
+                 minutes: float = 30):
         self._runner, self._model, self._crew, self._context = runner, model, crew_file, context_tokens
-        self._reviews, self._minutes = reviews, minutes
+        self._reviews, self._refused, self._minutes = reviews, refused, minutes
 
     async def __aenter__(self) -> "Lab":
         self._folder = Path(tempfile.mkdtemp(prefix="compare-lab-"))
@@ -135,7 +136,13 @@ class Lab:
             raise RuntimeError(f"{method} {path}: {reply.status_code} {reply.text[:300]}")
         return reply.json() if reply.content else None
 
-    async def solve(self, sample: Sample) -> Result:
+    def _keep_refused(self, task_id: str, label: str) -> None:
+        """Answers that could not be used, next to the results: the lab's own folder is removed."""
+        for file in sorted((self._folder / "output" / "rejected").glob(f"{task_id}-attempt-*.txt")):
+            self._refused.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, self._refused / f"{label}-{file.stem.removeprefix(task_id + '-')}.txt")
+
+    async def solve(self, sample: Sample, label: str) -> Result:
         name = f"{sample.name}-{secrets.token_hex(3)}"
         _make_repo(self.repos / name, sample)
         repo = await self._ask("POST", "/repos", {"name": name, "root_path": name})
@@ -155,6 +162,7 @@ class Lab:
         seconds = time.monotonic() - started
         writer = next(t for t in found["tasks"] if t["role"] == "developer")
         attempts = writer["attempt"]
+        await asyncio.to_thread(self._keep_refused, writer["task_id"], label)
         passed = [g["head_sha"] for g in await self._ask("GET", f"/runs/{run}/gates") if g["status"] == "passed"]
         good = bool(passed) and await hidden_check(
             await asyncio.to_thread(_files_at, self.repos / name, passed[-1]), sample.hidden)

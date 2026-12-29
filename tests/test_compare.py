@@ -83,6 +83,8 @@ def test_both_ways_through_the_real_app(tmp_path):
 def test_giving_up_is_not_solved(tmp_path):
     rows = compare(tmp_path, {"one": Models(*["nothing"] * 6)}, ["mean"], ["one"])
     assert [(r.outcome, r.attempts) for r in rows] == [("stopped", 3)] and "no file blocks" in rows[0].note
+    kept = sorted((tmp_path / "out" / "refused").iterdir())
+    assert [f.name for f in kept] == [f"one-mean-round-1-attempt-{n}.txt" for n in (1, 2, 3)] and kept[0].read_text() == "nothing"
 
 
 def test_two_pcs_keep_their_own_models():
