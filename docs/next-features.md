@@ -456,7 +456,10 @@ may take a hard issue by hand; it is never part of the running system.
   `npm run mocha_test -- -g "mineflayer_external 1.21.6v"`. The tests download Mojang's server; you accept Mojang's terms once, in the panel.
 
 **Decision:** WSL2 (default; it needs about 10 GB and one restart), or a second Windows account, which is weaker but needs no Linux.
-**To try:** does the worker reach WSL2 reliably from its Windows session, and how long does one version take?
+**To try:** does the worker reach WSL2 reliably from its Windows session?
+**Measured on 2026-12-29** in a cloud session (4 cores) with `scripts/mineflayer_lab.sh`: one version takes about 20 s with the simulated server and 1 min
+with Mojang's server (55 tests on 1.21.6), one test there 12 s. So a time limit of 10 minutes is enough for one version. Two tests with the simulated server fail
+now and then on the untouched code too (2 of 24 runs): step 21b must repeat a failing test before it counts.
 
 ## Step 21b. Proof that a bug existed
 - A part may be marked **fixes a bug**. It then has two tasks: one writes only a new test, the next one only the fix.
@@ -483,8 +486,8 @@ may take a hard issue by hand; it is never part of the running system.
 - The assistant gets one look, `issues`, and one card, "make a plan from issue 4147". Approving stays in Alerts.
 - **Issue text is written by strangers.** It is data: marked as such in every prompt, never followed, no links opened, no code from it run outside
   the profile's separate place. A plan shows the issue's own words next to what the model made of them.
-- **First tries in mineflayer,** as of 2026-12-29: #4147 (`bot.game.difficulty` is undefined on 1.21; `lib/plugins/game.js` line 86 uses the value as a
-  number; look first at the fix in a fork). To skip: #4160 and #4161, open fixes exist. Needs information: #3768.
+- **First tries in mineflayer,** as of 2026-12-29: #4147 (`bot.game.difficulty` is undefined) is fixed by hand, not sent: the test failed before and
+  passes after, on 28 versions simulated and on a real 1.21.6 server; look at the fix in a fork before sending it. To skip: #4160 and #4161, open fixes exist. Needs information: #3768.
 
 **Decision:** only issues you name or filter (default), or all open ones. Mineflayer has about 450.
 
