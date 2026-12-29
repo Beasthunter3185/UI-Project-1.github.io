@@ -8,7 +8,9 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 
 ## Budget & Runtime Rules (CRITICAL)
 - Claude Code Pro is used ONLY during interactive development—NEVER inside runtime code or background workers.
-- ZERO paid runtime dependencies: runtime inference must use free-tier APIs (e.g., Gemini Flash, Groq) or local models on the secondary PC.
+- The system must work fully without paying: free-tier APIs (e.g., Gemini Flash, Groq) and local models on the PCs are the default, and nothing may depend on a paid model.
+- Paid models may be planned and offered as a choice (allowed by the operator on 2026-12-29), through step 25 of `docs/next-features.md` only. Until its spending limits exist, no code may call one, and `free_only` and the
+  refusal of non-free OpenRouter models stay. With step 25: off until the operator sets a limit per day and in total, never chosen by default or by the system itself, never for a private repo's code.
 - Secondary PC jobs MUST verify `compute_enabled == True` and an active lease TTL (e.g., 60s lease, 20s heartbeat) before and during execution; release leased tasks cleanly on toggle-off, disconnect, or lease expiry. One exception, approved by the operator: after a lost connection a model may finish its text (see Long Runs).
 
 ## Architecture & Directory Layout
@@ -98,7 +100,7 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - Use explicit Pydantic v2 models / typed JSON schemas for tasks, nodes, leases, and stage transitions.
 - Comment non-obvious networking, async loops, lease/TTL checks, and state transitions.
 - Before editing multiple files, propose a 3-5 bullet plan and wait for confirmation if the scope is large.
-- Do not introduce paid APIs, heavy containers, or extra frameworks without asking first.
+- Do not introduce a paid API (other than as the rule above allows), heavy containers, or extra frameworks without asking first.
 
 ## Review Chain (`chain.py`)
 - `POST /runs` with `auto_fan_out` (default) seeds a `developer` task; with `chain_reviews` (default) it also stores `spec.orchestration`, which turns the chain on. `chain_reviews: false` is single-task mode.

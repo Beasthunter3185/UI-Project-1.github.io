@@ -539,7 +539,8 @@ may look things up four times, writes whole files once, and hears about the chec
 - **Entrance exam:** ten bugs that are already fixed, such as #4147. The model gets the code from before the fix; the test decides. The result, with
   time and cost, stands next to the model's name. The same exam tells you which model on a PC is worth using (step 20).
 
-**Decision:** the project's rules forbid paid services while it runs. The step is built with free models only, until you change that rule in `CLAUDE.md`.
+**Decided on 2026-12-29:** paid models are allowed as a choice. The rule in `CLAUDE.md` says so: off until you set both limits, never needed, never used for a private repo's code.
+**Order of building:** the spending limits first, then the connection.
 
 ## Step 26. Working in rounds
 - Within one attempt a developer may change something, run a check and read the result, up to 12 rounds and 30 minutes. Today a failed check costs a whole attempt.
