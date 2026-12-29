@@ -1,0 +1,12 @@
+{
+ "level": "normal",
+ "prompt": "Write split in money.py as its docstring describes.",
+ "files": {
+  "money.py": "def split(cents, people):\n    \"\"\"Shares an amount in whole cents as evenly as possible, as a list with one share per person.\n\n    The shares add up to the amount exactly. Cents left over go one each to the first people: split(100, 3) is\n    [34, 33, 33]. A refund is negative and is shared the same way: split(-100, 3) is [-34, -33, -33].\n    Fewer than one person raises ValueError.\n    \"\"\"\n    raise NotImplementedError\n",
+  "tests/test_visible.py": "from money import split\n\n\ndef test_example():\n    assert split(100, 3) == [34, 33, 33]\n"
+ },
+ "hidden": "import pytest\nfrom money import split\n\n\ndef test_all():\n    assert split(100, 3) == [34, 33, 33] and split(-100, 3) == [-34, -33, -33]\n    assert split(2, 4) == [1, 1, 0, 0] and split(0, 2) == [0, 0] and split(-1, 2) == [-1, 0]\n    assert all(sum(split(c, p)) == c for c in range(-50, 50) for p in range(1, 8))\n    for people in (0, -2):\n        with pytest.raises(ValueError):\n            split(10, people)\n",
+ "solution": {
+  "money.py": "def split(cents, people):\n    \"\"\"Shares an amount in whole cents as evenly as possible, as a list with one share per person.\n\n    The shares add up to the amount exactly. Cents left over go one each to the first people: split(100, 3) is\n    [34, 33, 33]. A refund is negative and is shared the same way: split(-100, 3) is [-34, -33, -33].\n    Fewer than one person raises ValueError.\n    \"\"\"\n    if people < 1:\n        raise ValueError(people)\n    sign = -1 if cents < 0 else 1\n    each, over = divmod(abs(cents), people)\n    return [sign * (each + (n < over)) for n in range(people)]\n"
+ }
+}

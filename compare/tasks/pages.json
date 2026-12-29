@@ -1,0 +1,12 @@
+{
+ "level": "easy",
+ "prompt": "page() in pages.py skips the first items: page number 1 must be the first page. Correct it.",
+ "files": {
+  "pages.py": "def page(items, number, size):\n    \"\"\"The items on one page. The first page has number 1.\"\"\"\n    start = number * size\n    return items[start:start + size]\n\n\ndef page_count(items, size):\n    return len(items) // size\n",
+  "tests/test_visible.py": "from pages import page\n\n\ndef test_first_page():\n    assert page([\"a\", \"b\", \"c\"], 1, 2) == [\"a\", \"b\"]\n"
+ },
+ "hidden": "from pages import page\n\n\ndef test_all():\n    items = list(range(7))\n    assert [page(items, n, 3) for n in (1, 2, 3, 4)] == [[0, 1, 2], [3, 4, 5], [6], []]\n",
+ "solution": {
+  "pages.py": "def page(items, number, size):\n    \"\"\"The items on one page. The first page has number 1.\"\"\"\n    start = (number - 1) * size\n    return items[start:start + size]\n\n\ndef page_count(items, size):\n    return len(items) // size\n"
+ }
+}

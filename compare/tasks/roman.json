@@ -1,0 +1,12 @@
+{
+ "level": "normal",
+ "prompt": "Write to_roman and from_roman in roman.py as their docstrings describe.",
+ "files": {
+  "roman.py": "def to_roman(number):\n    \"\"\"4 becomes \"IV\". Only whole numbers from 1 to 3999; anything else raises ValueError.\"\"\"\n    raise NotImplementedError\n\n\ndef from_roman(text):\n    \"\"\"The number of a Roman numeral, in capitals or not. Only the usual spelling counts: \"IIII\", \"VX\" and \"\" raise ValueError.\"\"\"\n    raise NotImplementedError\n",
+  "tests/test_visible.py": "from roman import to_roman\n\n\ndef test_four():\n    assert to_roman(4) == \"IV\"\n"
+ },
+ "hidden": "import pytest\nfrom roman import from_roman, to_roman\n\n\ndef test_there_and_back():\n    assert [to_roman(n) for n in (1, 4, 9, 40, 90, 400, 1994, 3999)] == [\"I\", \"IV\", \"IX\", \"XL\", \"XC\", \"CD\", \"MCMXCIV\", \"MMMCMXCIX\"]\n    assert all(from_roman(to_roman(n)) == n for n in range(1, 4000)) and from_roman(\"xiv\") == 14\n\n\n@pytest.mark.parametrize(\"number\", [0, -1, 4000, 1.5])\ndef test_bad_numbers(number):\n    with pytest.raises(ValueError):\n        to_roman(number)\n\n\n@pytest.mark.parametrize(\"text\", [\"\", \"IIII\", \"VX\", \"IC\", \"ABC\", \"VV\", \"MMMM\", \"IXI\"])\ndef test_bad_text(text):\n    with pytest.raises(ValueError):\n        from_roman(text)\n",
+ "solution": {
+  "roman.py": "PARTS = [(1000, \"M\"), (900, \"CM\"), (500, \"D\"), (400, \"CD\"), (100, \"C\"), (90, \"XC\"), (50, \"L\"), (40, \"XL\"), (10, \"X\"),\n         (9, \"IX\"), (5, \"V\"), (4, \"IV\"), (1, \"I\")]\n\n\ndef to_roman(number):\n    \"\"\"4 becomes \"IV\". Only whole numbers from 1 to 3999; anything else raises ValueError.\"\"\"\n    if not isinstance(number, int) or not 1 <= number <= 3999:\n        raise ValueError(number)\n    out = \"\"\n    for value, letters in PARTS:\n        out += letters * (number // value)\n        number %= value\n    return out\n\n\ndef from_roman(text):\n    \"\"\"The number of a Roman numeral, in capitals or not. Only the usual spelling counts: \"IIII\", \"VX\" and \"\" raise ValueError.\"\"\"\n    left, number = text.upper(), 0\n    for value, letters in PARTS:\n        while left.startswith(letters):\n            number, left = number + value, left[len(letters):]\n    if left or not number or number > 3999 or to_roman(number) != text.upper():\n        raise ValueError(text)\n    return number\n"
+ }
+}

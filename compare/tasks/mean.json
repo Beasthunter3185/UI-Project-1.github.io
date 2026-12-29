@@ -1,0 +1,12 @@
+{
+ "level": "easy",
+ "prompt": "mean([]) in stats.py crashes. It should return 0.0.",
+ "files": {
+  "stats.py": "def mean(numbers):\n    return sum(numbers) / len(numbers)\n\n\ndef spread(numbers):\n    return max(numbers) - min(numbers)\n",
+  "tests/test_visible.py": "from stats import mean\n\n\ndef test_mean():\n    assert mean([1, 2, 3]) == 2\n"
+ },
+ "hidden": "from stats import mean, spread\n\n\ndef test_all():\n    assert mean([]) == 0.0 and mean([1, 2]) == 1.5 and mean([-3]) == -3\n    assert spread([1, 5]) == 4\n",
+ "solution": {
+  "stats.py": "def mean(numbers):\n    return sum(numbers) / len(numbers) if numbers else 0.0\n\n\ndef spread(numbers):\n    return max(numbers) - min(numbers)\n"
+ }
+}

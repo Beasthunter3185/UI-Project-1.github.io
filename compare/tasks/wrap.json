@@ -1,0 +1,12 @@
+{
+ "level": "normal",
+ "prompt": "Correct wrap in textwrapper.py so that it does what its docstring says.",
+ "files": {
+  "textwrapper.py": "def wrap(text, width):\n    \"\"\"Lines of at most `width` characters, broken only between words.\n\n    Any run of spaces or line ends counts as one space. A word longer than the width gets a line of its own, whole.\n    Text without words gives an empty list.\n    \"\"\"\n    lines, line = [], \"\"\n    for word in text.split(\" \"):\n        if len(line) + len(word) > width:\n            lines.append(line)\n            line = word\n        else:\n            line = line + \" \" + word\n    lines.append(line)\n    return lines\n",
+  "tests/test_visible.py": "from textwrapper import wrap\n\n\ndef test_short():\n    assert wrap(\"one two\", 10) == [\"one two\"]\n"
+ },
+ "hidden": "from textwrapper import wrap\n\n\ndef test_all():\n    assert wrap(\"a bb ccc\", 4) == [\"a bb\", \"ccc\"] and wrap(\"aa bb\", 5) == [\"aa bb\"]\n    assert wrap(\"one   two\\nthree\", 20) == [\"one two three\"]\n    assert wrap(\"a extraordinary b\", 5) == [\"a\", \"extraordinary\", \"b\"] and wrap(\"extraordinary\", 5) == [\"extraordinary\"]\n    assert wrap(\"\", 5) == [] and wrap(\" \\n \", 5) == []\n",
+ "solution": {
+  "textwrapper.py": "def wrap(text, width):\n    \"\"\"Lines of at most `width` characters, broken only between words.\n\n    Any run of spaces or line ends counts as one space. A word longer than the width gets a line of its own, whole.\n    Text without words gives an empty list.\n    \"\"\"\n    lines = []\n    for word in text.split():\n        if lines and len(lines[-1]) + 1 + len(word) <= width:\n            lines[-1] += \" \" + word\n        else:\n            lines.append(word)\n    return lines\n"
+ }
+}

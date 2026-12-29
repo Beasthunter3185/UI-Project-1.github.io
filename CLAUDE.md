@@ -88,6 +88,11 @@ Build a mobile-accessible web command center and hybrid compute mesh:
 - `RepoTask.brief` must not add to `RepoTask.shown`: the writer may replace only files it saw itself.
 - `Crew._ready` is kept over a lost connection, because running a step again would stop the answer still being written.
 
+## Comparing One Model With a Crew (`docs/compare.md`)
+- `python -m compare` runs 20 tasks through the real coordinator and worker in one process, with a temporary database, repos and tokens. Never point it at `state.db`, `runs/` or `WORKER_REPOS_ROOT`, and never import it from the app.
+- The hidden check in `compare/tasks/*.json` must never reach a prompt, a repo or a visible test. Every task needs a solution that passes it and a start that fails it (tested).
+- `report.verdict` names a winner only when luck is unlikely. Do not loosen that.
+
 ## Provider Keys
 - `COORDINATOR_MASTER_KEY` (a Fernet key) is required to add, rotate or test a provider key; without it those return 503. Never generate one at runtime, commit it or log it.
 - Create one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and keep a copy: losing it makes stored keys unreadable.

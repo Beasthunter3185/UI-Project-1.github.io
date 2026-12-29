@@ -51,6 +51,8 @@ An example for a 20 GB card. Use the names `ollama list` shows on your PC:
   chats that are left to this PC, and there it writes the answer itself.
 - For `see`, choose a model that describes pictures. Pure text readers such as GLM-OCR copy text but explain little.
 
+- **Is it worth it?** Measure it on your own PC first: `docs/compare.md`.
+
 ## How the thinking level is chosen
 | | easy | normal | hard |
 |---|---|---|---|

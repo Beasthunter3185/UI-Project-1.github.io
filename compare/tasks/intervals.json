@@ -1,0 +1,12 @@
+{
+ "level": "normal",
+ "prompt": "Correct merge in intervals.py so that it does what its docstring says.",
+ "files": {
+  "intervals.py": "def merge(intervals):\n    \"\"\"Joins (start, end) pairs that overlap or touch: (1, 3) and (3, 5) become (1, 5).\n\n    The pairs may come in any order. Returns a new sorted list of pairs and leaves the given list as it was.\n    \"\"\"\n    result = []\n    for start, end in intervals:\n        if result and start < result[-1][1]:\n            result[-1] = (result[-1][0], end)\n        else:\n            result.append((start, end))\n    return result\n",
+  "tests/test_visible.py": "from intervals import merge\n\n\ndef test_overlap():\n    assert merge([(1, 3), (2, 5), (7, 8)]) == [(1, 5), (7, 8)]\n"
+ },
+ "hidden": "from intervals import merge\n\n\ndef test_all():\n    given = [(8, 9), (1, 10), (12, 13), (2, 3)]\n    assert merge(given) == [(1, 10), (12, 13)] and given == [(8, 9), (1, 10), (12, 13), (2, 3)]\n    assert merge([(3, 5), (1, 3)]) == [(1, 5)] and merge([]) == []\n    assert merge([(1, 2), (4, 5)]) == [(1, 2), (4, 5)]\n",
+ "solution": {
+  "intervals.py": "def merge(intervals):\n    \"\"\"Joins (start, end) pairs that overlap or touch: (1, 3) and (3, 5) become (1, 5).\n\n    The pairs may come in any order. Returns a new sorted list of pairs and leaves the given list as it was.\n    \"\"\"\n    result = []\n    for start, end in sorted(intervals):\n        if result and start <= result[-1][1]:\n            result[-1] = (result[-1][0], max(result[-1][1], end))\n        else:\n            result.append((start, end))\n    return result\n"
+ }
+}

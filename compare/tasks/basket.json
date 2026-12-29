@@ -1,0 +1,12 @@
+{
+ "level": "easy",
+ "prompt": "In basket.py, a new basket sometimes already holds things from an earlier one. Find out why and correct it.",
+ "files": {
+  "basket.py": "def add(item, basket=[]):\n    \"\"\"Adds to the basket and returns it. Without a basket, a new one is started.\"\"\"\n    basket.append(item)\n    return basket\n\n\ndef total(basket):\n    return sum(price for _, price in basket)\n",
+  "tests/test_visible.py": "from basket import add, total\n\n\ndef test_total():\n    assert total(add((\"pen\", 2), [(\"ink\", 3)])) == 5\n"
+ },
+ "hidden": "from basket import add\n\n\ndef test_all():\n    assert add(\"a\") == [\"a\"] and add(\"b\") == [\"b\"]\n    mine = []\n    assert add(\"c\", mine) is mine and mine == [\"c\"]\n",
+ "solution": {
+  "basket.py": "def add(item, basket=None):\n    \"\"\"Adds to the basket and returns it. Without a basket, a new one is started.\"\"\"\n    if basket is None:\n        basket = []\n    basket.append(item)\n    return basket\n\n\ndef total(basket):\n    return sum(price for _, price in basket)\n"
+ }
+}

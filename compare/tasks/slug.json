@@ -1,0 +1,12 @@
+{
+ "level": "easy",
+ "prompt": "slugify in slugs.py does not do what its docstring says. Correct it.",
+ "files": {
+  "slugs.py": "def slugify(title):\n    \"\"\"Lower case, with one \"-\" between words and none at the ends.\n\n    Everything that is not a letter a-z or a digit separates words: \"Hello,  World!\" becomes \"hello-world\".\n    \"\"\"\n    return title.lower().replace(\" \", \"-\")\n",
+  "tests/test_visible.py": "from slugs import slugify\n\n\ndef test_example():\n    assert slugify(\"Hello,  World!\") == \"hello-world\"\n"
+ },
+ "hidden": "from slugs import slugify\n\n\ndef test_all():\n    assert slugify(\"Hello,  World!\") == \"hello-world\"\n    assert slugify(\"  --A_b 12--  \") == \"a-b-12\"\n    assert slugify(\"!!!\") == \"\" and slugify(\"\") == \"\"\n",
+ "solution": {
+  "slugs.py": "import re\n\n\ndef slugify(title):\n    \"\"\"Lower case, with one \"-\" between words and none at the ends.\n\n    Everything that is not a letter a-z or a digit separates words: \"Hello,  World!\" becomes \"hello-world\".\n    \"\"\"\n    return \"-\".join(re.findall(r\"[a-z0-9]+\", title.lower()))\n"
+ }
+}

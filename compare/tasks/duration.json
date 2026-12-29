@@ -1,0 +1,12 @@
+{
+ "level": "normal",
+ "prompt": "Write parse in durations.py as its docstring describes.",
+ "files": {
+  "durations.py": "def parse(text):\n    \"\"\"Seconds in a duration such as \"1h30m\", \"45s\" or \"2h5s\".\n\n    Units are h, m and s. Each may appear once, in that order, and each needs a whole number before it.\n    Spaces around the text are fine, spaces inside are not. Anything else, also \"\" and \"12\", raises ValueError.\n    \"\"\"\n    raise NotImplementedError\n",
+  "tests/test_visible.py": "from durations import parse\n\n\ndef test_example():\n    assert parse(\"1h30m\") == 5400\n"
+ },
+ "hidden": "import pytest\nfrom durations import parse\n\n\n@pytest.mark.parametrize(\"text, seconds\", [(\"1h30m\", 5400), (\"45s\", 45), (\"2h5s\", 7205), (\" 90m \", 5400), (\"0s\", 0), (\"1h2m3s\", 3723)])\ndef test_good(text, seconds):\n    assert parse(text) == seconds\n\n\n@pytest.mark.parametrize(\"text\", [\"\", \"12\", \"h\", \"1m1h\", \"1h1h\", \"1h 5m\", \"-5s\", \"1.5h\", \"5x\", \"5s!\", \"  \"])\ndef test_bad(text):\n    with pytest.raises(ValueError):\n        parse(text)\n",
+ "solution": {
+  "durations.py": "import re\n\n\ndef parse(text):\n    \"\"\"Seconds in a duration such as \"1h30m\", \"45s\" or \"2h5s\".\n\n    Units are h, m and s. Each may appear once, in that order, and each needs a whole number before it.\n    Spaces around the text are fine, spaces inside are not. Anything else, also \"\" and \"12\", raises ValueError.\n    \"\"\"\n    found = re.fullmatch(r\"(?:([0-9]+)h)?(?:([0-9]+)m)?(?:([0-9]+)s)?\", text.strip())\n    if not found or not found[0]:\n        raise ValueError(text)\n    hours, minutes, seconds = (int(part or 0) for part in found.groups())\n    return hours * 3600 + minutes * 60 + seconds\n"
+ }
+}

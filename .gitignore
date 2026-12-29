@@ -22,3 +22,4 @@ worker_node/output/*.json
 /dist/
 /dashboard/state/
 /build/
+/compare/results/

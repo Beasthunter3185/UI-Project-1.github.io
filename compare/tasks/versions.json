@@ -1,0 +1,12 @@
+{
+ "level": "normal",
+ "prompt": "Write newest in versions.py as its docstring describes.",
+ "files": {
+  "versions.py": "def newest(versions):\n    \"\"\"The newest of a list of version texts, as it was written. None for an empty list.\n\n    Numbers are compared as numbers, so 1.10 is newer than 1.9. Missing parts count as 0, so 1.0 equals 1; of equal\n    ones the first in the list wins. A version may end in \"-rc\" and a number: 2.0-rc1 is older than 2.0-rc2, and both\n    are older than 2.0.\n    \"\"\"\n    raise NotImplementedError\n",
+  "tests/test_visible.py": "from versions import newest\n\n\ndef test_numbers():\n    assert newest([\"1.9\", \"1.10\"]) == \"1.10\"\n"
+ },
+ "hidden": "from versions import newest\n\n\ndef test_all():\n    assert newest([]) is None and newest([\"1.9\", \"1.10\", \"1.2\"]) == \"1.10\"\n    assert newest([\"1\", \"1.0\", \"1.0.0\"]) == \"1\" and newest([\"1.0\", \"1\"]) == \"1.0\"\n    assert newest([\"2.0-rc2\", \"2.0-rc10\", \"1.9\"]) == \"2.0-rc10\" and newest([\"2.0-rc1\", \"2.0\"]) == \"2.0\"\n    assert newest([\"2\", \"2.0-rc1\"]) == \"2\" and newest([\"1.9.9\", \"2.0-rc1\"]) == \"2.0-rc1\" and newest([\"1.0\", \"1.0.1\"]) == \"1.0.1\"\n",
+ "solution": {
+  "versions.py": "def _key(version):\n    numbers, _, candidate = version.partition(\"-rc\")\n    parts = [int(part) for part in numbers.split(\".\")]\n    while parts and parts[-1] == 0:\n        parts.pop()\n    return parts, int(candidate) if candidate else float(\"inf\")\n\n\ndef newest(versions):\n    \"\"\"The newest of a list of version texts, as it was written. None for an empty list.\n\n    Numbers are compared as numbers, so 1.10 is newer than 1.9. Missing parts count as 0, so 1.0 equals 1; of equal\n    ones the first in the list wins. A version may end in \"-rc\" and a number: 2.0-rc1 is older than 2.0-rc2, and both\n    are older than 2.0.\n    \"\"\"\n    return max(versions, key=_key, default=None)\n"
+ }
+}

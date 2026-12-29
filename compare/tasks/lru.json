@@ -1,0 +1,12 @@
+{
+ "level": "normal",
+ "prompt": "Write the class Recent in recent.py as its docstring describes.",
+ "files": {
+  "recent.py": "class Recent:\n    \"\"\"Holds at most `size` values by key and forgets the one that was not used for the longest time.\n\n    get(key, default=None) and put(key, value) both count as use, also a put that replaces a value.\n    len(recent) is how many it holds, and `key in recent` tells whether it holds a key, which does not count as use.\n    A size below 1 raises ValueError.\n    \"\"\"\n",
+  "tests/test_visible.py": "from recent import Recent\n\n\ndef test_put_and_get():\n    r = Recent(2)\n    r.put(\"a\", 1)\n    assert r.get(\"a\") == 1\n"
+ },
+ "hidden": "import pytest\nfrom recent import Recent\n\n\ndef test_all():\n    r = Recent(2)\n    r.put(\"a\", 1)\n    r.put(\"b\", None)\n    assert r.get(\"a\") == 1 and r.get(\"b\", 5) is None and r.get(\"x\", 7) == 7\n    r.get(\"a\")\n    r.put(\"c\", 3)\n    assert \"b\" not in r and \"a\" in r and len(r) == 2\n    r.put(\"a\", 9)\n    r.put(\"d\", 4)\n    assert \"c\" not in r and r.get(\"a\") == 9\n\n\ndef test_looking_is_no_use_and_replacing_drops_nothing():\n    r = Recent(2)\n    r.put(\"a\", 1)\n    r.put(\"b\", 2)\n    assert \"a\" in r\n    r.put(\"b\", 3)\n    assert len(r) == 2\n    r.put(\"c\", 4)\n    assert \"a\" not in r and \"b\" in r\n    with pytest.raises(ValueError):\n        Recent(0)\n",
+ "solution": {
+  "recent.py": "class Recent:\n    \"\"\"Holds at most `size` values by key and forgets the one that was not used for the longest time.\n\n    get(key, default=None) and put(key, value) both count as use, also a put that replaces a value.\n    len(recent) is how many it holds, and `key in recent` tells whether it holds a key, which does not count as use.\n    A size below 1 raises ValueError.\n    \"\"\"\n\n    def __init__(self, size):\n        if size < 1:\n            raise ValueError(size)\n        self._size, self._held = size, {}\n\n    def get(self, key, default=None):\n        if key not in self._held:\n            return default\n        self._held[key] = self._held.pop(key)\n        return self._held[key]\n\n    def put(self, key, value):\n        self._held.pop(key, None)\n        self._held[key] = value\n        if len(self._held) > self._size:\n            del self._held[next(iter(self._held))]\n\n    def __len__(self):\n        return len(self._held)\n\n    def __contains__(self, key):\n        return key in self._held\n"
+ }
+}

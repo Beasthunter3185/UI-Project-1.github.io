@@ -1,0 +1,12 @@
+{
+ "level": "normal",
+ "prompt": "Write render in table.py as its docstring describes.",
+ "files": {
+  "table.py": "def render(rows):\n    \"\"\"Text with one line per row, columns two spaces apart and as wide as their longest cell.\n\n    rows is a list of lists; cells may be anything and are shown with str(). Whole numbers and floats stand on the right\n    of their column, everything else on the left, True and False too. A row may be shorter than others. No line ends in\n    spaces. No rows give \"\".\n    \"\"\"\n    raise NotImplementedError\n",
+  "tests/test_visible.py": "from table import render\n\n\ndef test_one_row():\n    assert render([[\"a\", \"b\"]]) == \"a  b\"\n"
+ },
+ "hidden": "from table import render\n\n\ndef test_all():\n    assert render([[\"name\", \"n\"], [\"pen\", 5], [\"paper\", 120]]) == \"name   n\\npen      5\\npaper  120\"\n    assert render([]) == \"\" and render([[\"a\"], [\"bbb\", 1.5]]) == \"a\\nbbb  1.5\"\n    assert render([[True, 1], [\"yes yes\", 22]]) == \"True      1\\nyes yes  22\"\n    assert render([[None, \"x\"], [1000000, \"y\"]]) == \"None     x\\n1000000  y\"\n",
+ "solution": {
+  "table.py": "def _is_number(cell):\n    return isinstance(cell, (int, float)) and not isinstance(cell, bool)\n\n\ndef render(rows):\n    \"\"\"Text with one line per row, columns two spaces apart and as wide as their longest cell.\n\n    rows is a list of lists; cells may be anything and are shown with str(). Whole numbers and floats stand on the right\n    of their column, everything else on the left, True and False too. A row may be shorter than others. No line ends in\n    spaces. No rows give \"\".\n    \"\"\"\n    count = max((len(row) for row in rows), default=0)\n    widths = [max(len(str(row[n])) for row in rows if n < len(row)) for n in range(count)]\n    return \"\\n\".join(\"  \".join(str(cell).rjust(width) if _is_number(cell) else str(cell).ljust(width)\n                               for cell, width in zip(row, widths)).rstrip() for row in rows)\n"
+ }
+}
