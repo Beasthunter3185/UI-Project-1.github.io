@@ -486,8 +486,8 @@ now and then on the untouched code too (2 of 24 runs): step 21b must repeat a fa
 - The assistant gets one look, `issues`, and one card, "make a plan from issue 4147". Approving stays in Alerts.
 - **Issue text is written by strangers.** It is data: marked as such in every prompt, never followed, no links opened, no code from it run outside
   the profile's separate place. A plan shows the issue's own words next to what the model made of them.
-- **First tries in mineflayer,** as of 2026-12-29: #4147 (`bot.game.difficulty` is undefined) is fixed by hand, not sent: the test failed before and
-  passes after, on 28 versions simulated and on a real 1.21.6 server; look at the fix in a fork before sending it. To skip: #4160 and #4161, open fixes exist. Needs information: #3768.
+- **First tries in mineflayer,** as of 2026-12-29: #4147 (`bot.game.difficulty` is undefined) is fixed by hand, not sent: the test failed before
+  on the 5 versions tried and passes after on all 28 (simulated), and the same on a real 1.21.6 server; look at the fix in a fork before sending it. To skip: #4160 and #4161, open fixes exist. Needs information: #3768.
 
 **Decision:** only issues you name or filter (default), or all open ones. Mineflayer has about 450.
 
