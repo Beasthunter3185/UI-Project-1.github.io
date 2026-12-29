@@ -291,6 +291,8 @@ Plans, what already exists and the open decisions are in `docs/next-features.md`
 **Later steps**
 - Step 5 (try a cloud model) is built on branch `step-5-model-check`, waiting for the operator's test. So are steps 6 to 9: `step-6-take-turns`, `step-7-combine`, `step-8-build-tab`, `step-9-assistant`.
 
+- Planned, not started: steps 18, 20, and 21 to 24 (project checks, issues, forks and player tests, new projects).
+
 **4. Reviews that block over a guess** (goes with permissions and decision levels)
 - Built on branch `step-1-accept-review`, waiting for the operator's test (`docs/next-features.md`, step 1). First live case: a contrarian blocked a correct one-line fix because `add` might have been meant to subtract.
 

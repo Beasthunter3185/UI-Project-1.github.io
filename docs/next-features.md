@@ -1,7 +1,7 @@
 # Next features
 
 Plans for the four "Next Objectives" in `CLAUDE.md`, checked against the code on 2026-12-26, after step 1 (schema v23).
-**All steps are built.** Each step gets its own branch, so you can try it, debug it and accept it
+**Steps 0 to 17 and 19 are built.** Steps 18, 20 and 21 to 24 are plans. Each step gets its own branch, so you can try it, debug it and accept it
 before the next one starts.
 
 | Step | Feature | Size | When you have tried it, say |
@@ -417,6 +417,98 @@ writes a to-do list, so plain questions cost no cloud request, and only failed c
 - **Mixture models** use only a few billion of their parameters for each word, so they stay usable when a part lies in normal memory. Fit
   and speed on the 20 GB card have to be measured.
 - Agent Worker starts Ollama if it is closed while compute is on (a tick, on by default), and says so.
+
+## Steps 21 to 24. Fixing issues in other people's repos, and new projects
+Asked for on 2026-12-29. The goal: name a GitHub repo or an idea in the Ask tab or by voice, and the system sorts the work, splits it, proves each part
+and stops at conditions fixed beforehand. The example is `PrismarineJS/mineflayer`, read at `34bcfd2`.
+
+**No cloud environment.** The VM manages, the PCs work, and GitHub runs the large test matrix on a public fork. Claude helps to build this and
+may take a hard issue by hand; it is never part of the running system.
+
+**Order:** 21a, 21b, 22, 23, 24. Without 21 no fix in such a repo can be proven. Step 20 can come before or between them and decides how hard an issue the PCs manage.
+
+### The loop
+| Stage | What happens | It goes on when | It stops when |
+|---|---|---|---|
+| Sort | each issue gets a group and a reason | you picked issues | nothing is picked |
+| Reproduce | a new test shows the bug | the test fails on the untouched code, for the reason in the issue | 3 tries without such a test: "could not reproduce" |
+| Fix | one part, only its listed files | the new test passes | 3 failed tries (`max_retries`) |
+| Check | linter and existing tests | nothing that passed before fails now | as above: it counts as a failed try |
+| Review | tester, then contrarian | both pass | `BLOCK`, as today |
+| You | read it, accept it, send it to the fork | GitHub's tests pass there | you say no |
+
+- **An issue is finished** when it is fixed and accepted, waits for a player, or was closed with a reason. **A project is finished** when that holds
+  for every issue you picked. A model saying "done" never counts.
+- Each list of issues also has a time limit you set (default 8 hours of work). When it is reached, the task at hand ends and a report is written.
+- Every task starts fresh from files and records, as today, not from a long chat.
+
+## Step 21a. Project profiles
+**Now:** `gate_models.CheckName` knows pytest, ruff, a JavaScript syntax check and svg-build. A project with `npm test` cannot be checked.
+- Agent Worker gets a section **Projects**: per repo folder, an install command and up to four named checks (such as `lint`, `test`), each with a time
+  limit and a way to run only one test. It suggests them from `package.json`, `pyproject.toml` and the project's workflows; you read and save them.
+- The coordinator learns the repo and the names of its checks, never a command, as with `WORKER_APPS`. A policy may name these checks for that repo only.
+- Installing runs only when you press it, or after a yes when the lock file changed. Tasks use the result; they never install.
+- **A check that ran no test is an error, not a pass.** The profile says how the number of tests is read from the output.
+- Checks that need a long start (mineflayer starts a Minecraft server) get their own time limit, up to 60 minutes, one at a time per PC.
+- **Strangers' code runs apart from your Windows account:** in WSL2, under a user without access to your Windows drives, with only the copy of the
+  repo. The panel checks that this holds before it accepts a profile. Your own repos stay as they are.
+- **Mineflayer:** Node 22 or newer and Java in WSL2; `npm run lint`, the internal tests, and the external tests for one version, such as
+  `npm run mocha_test -- -g "mineflayer_external 1.21.6v"`. The tests download Mojang's server; you accept Mojang's terms once, in the panel.
+
+**Decision:** WSL2 (default; it needs about 10 GB and one restart), or a second Windows account, which is weaker but needs no Linux.
+**To try:** does the worker reach WSL2 reliably from its Windows session, and how long does one version take?
+
+## Step 21b. Proof that a bug existed
+- A part may be marked **fixes a bug**. It then has two tasks: one writes only a new test, the next one only the fix.
+- The worker runs the new test on the start commit. It must fail; the output is kept. After the fix the same test, unchanged, must pass.
+  `gates.require_passed` asks for both results.
+- The tester is shown the issue and the failing output and answers one question: is this the bug that was reported?
+- Tests that already failed before the work are known from `baselines` and never count against the fix. A test that fails only sometimes is run
+  three times and shown as unsteady.
+
+## Step 22. Issue desk
+**Now:** issues are not read anywhere.
+- In the Build tab, a repo gets **Issues**. The coordinator reads public issues from GitHub without a token, slowly and cached, like `github_ref.py`.
+  Without a token GitHub allows few requests per hour, so it reads new and changed issues only.
+- A model puts each into a group and says why. Code checks what can be checked: a linked open fix, a version, a code sample.
+
+| Group | When | What you can press |
+|---|---|---|
+| Fix now | a bot or a test can show it | **Make a plan** |
+| Needs a player | feel, looks, anti-cheat, a real client | **Make a plan**, ends with a player test (step 23) |
+| Needs information | no version, steps or error | **Write a question** (text to copy) |
+| Skip | an open fix exists, or it is a question or a wish | **Move** to another group |
+
+- You can move an issue at any time; your choice stays. Several picked issues become one plan each, worked through in your order.
+- The assistant gets one look, `issues`, and one card, "make a plan from issue 4147". Approving stays in Alerts.
+- **Issue text is written by strangers.** It is data: marked as such in every prompt, never followed, no links opened, no code from it run outside
+  the profile's separate place. A plan shows the issue's own words next to what the model made of them.
+- **First tries in mineflayer,** as of 2026-12-29: #4147 (`bot.game.difficulty` is undefined on 1.21; `lib/plugins/game.js` line 86 uses the value as a
+  number; look first at the fix in a fork). To skip: #4160 and #4161, open fixes exist. Needs information: #3768.
+
+**Decision:** only issues you name or filter (default), or all open ones. Mineflayer has about 450.
+
+## Step 23. Forks and player tests
+**Now:** the publisher pushes to a repo you own and opens the pull request there.
+- A repo may have two addresses: **from** (the original, read only) and **to** (your fork). You make the fork on GitHub; the publisher's token covers
+  only the fork. Everything `bare.py` refuses today stays refused.
+- After pushing, the dashboard shows whether GitHub's tests passed on the fork. For mineflayer that is 28 Minecraft versions. Actions must be
+  switched on once in the fork.
+- **The pull request to the original is yours:** the dashboard gives you GitHub's page with the text filled in: the issue, the cause, the failing and passing
+  test, and that AI helped. Nothing sends it for you. One open pull request per project at a time; the project's own rules on AI are shown first.
+- **Player test:** a card with the branch, a start command for that PC, and at most five things to look at. **Works**, **Still broken** with a note, or
+  **Later**. "Still broken" is one failed try, and the note goes to the developer as `payload.critique`. The card is an action item, so it needs a schema change.
+
+## Step 24. New projects
+**Now:** the Folders picker saves a run without a repo; a repo must exist before agents can work in it.
+- In Build: **New project**, with a kind (web page, Python program, Node program, Minecraft bot) and a name. Agent Worker makes the folder in the repos
+  folder after a yes on that PC: git, a start commit, an `AGENTS.md`, one passing test and a finished profile from step 21a.
+- The idea goes to the planner, which asks at most three questions and writes "finished when" conditions. Each must name a check or a player test.
+  You approve them with the plan.
+- Default tools per kind are suggested, not switched on. Your own rules go into `AGENTS.md`; the dashboard can change it through a normal run.
+- GitHub stays your choice: a button opens GitHub's page for a new repo. Nothing creates one by itself.
+
+**Decision:** which kinds come first. Default: Python program and Node program, then the other two.
 
 ## After that
 Two loops at once on one PC, `llama.cpp` for larger models, and limiting how long a review model thinks. They wait for
